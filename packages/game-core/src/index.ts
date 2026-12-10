@@ -4,7 +4,7 @@ import type { BattleView, Command, Snapshot, UnitView } from '@autobattler/proto
 import { simulateBattle } from './combat.ts'
 import { auraStats } from './effects.ts'
 import { battleSeed, shopSeed } from './random.ts'
-import { endRecruitTurn, fillShop, recruit, recruitBot, returnPlayerUnits, returnShop, startRecruitTurn } from './recruit.ts'
+import { endRecruitTurn, fillShop, recruit, recruitBot, resetRecruitEffects, returnPlayerUnits, returnShop, startRecruitTurn } from './recruit.ts'
 import type { OwnedUnit, Player } from './recruit.ts'
 
 export { simulateBattle } from './combat.ts'
@@ -54,7 +54,10 @@ function startRecruit(state: MatchState, now: number) {
   // Release old offers for every un-frozen shop before drawing any new ones.
   for (const player of state.players) {
     player.ready = false
-    if (player.rank !== null) continue
+    if (player.rank !== null) {
+      resetRecruitEffects(player)
+      continue
+    }
     if (!player.frozen) returnShop(state, player)
     player.frozen = false
     player.gold = Math.min(economy.goldCap, economy.startingGold + state.round - 1)
@@ -93,7 +96,10 @@ function startCombat(state: MatchState, now: number) {
   const active = state.players.filter(player => player.rank === null)
   const beforeRecruitEffects = new Map(active.map(player => [player.seat, player.health]))
   for (const player of active) if (player.kind === 'ai') recruitBot(state, player)
-  for (const player of active) if (player.health > 0) endRecruitTurn(state, player)
+  for (const player of state.players) {
+    if (player.rank === null && player.health > 0) endRecruitTurn(state, player)
+    else resetRecruitEffects(player)
+  }
   const remaining = eliminateDefeated(state, active, beforeRecruitEffects)
   if (remaining.length <= 1) {
     finishMatch(state, remaining)
@@ -202,6 +208,7 @@ export function applyCommand(state: MatchState, seat: number, command: Command, 
     if (player.choice) return '请先完成当前选择。'
     player.ready = true
     if (state.players.every(other => other.kind === 'ai' || other.rank !== null || other.ready)) startCombat(state, now)
+    else resetRecruitEffects(player)
     return null
   }
   if (player.ready) return '你已准备，无法继续招募。'
@@ -243,6 +250,7 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
       seat: player.seat, gold: player.gold, upgradeCost: player.upgradeCost, frozen: player.frozen,
       shop: player.shop.map(offer => offer && { ...offer }), board, bench: player.bench.map(view),
       ...(player.choice ? { choice: structuredClone(player.choice.prompt) } : {}),
+      ...(player.kind === 'human' && player.effects ? { effects: structuredClone(player.effects) } : {}),
     },
     battle: battleFor(state.battles, seat),
   }

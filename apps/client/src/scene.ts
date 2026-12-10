@@ -1,6 +1,6 @@
 import { economy, units } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
-import type { BattleView, CombatEvent, UnitView } from '@autobattler/protocol'
+import type { BattleView, CombatEvent, UnitEffect, UnitView } from '@autobattler/protocol'
 import {
   ACESFilmicToneMapping, Box3, Group, MathUtils, Mesh, MeshBasicMaterial, OctahedronGeometry,
   OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace,
@@ -8,6 +8,8 @@ import {
 } from 'three'
 import { createArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
+import { EffectLayer } from './scene/effect-layer'
+import type { EffectAnchor } from './scene/effect-layer'
 
 type Attack = Extract<CombatEvent, { type: 'Attack' }>
 type Outcome = Exclude<CombatEvent, Attack>
@@ -63,8 +65,13 @@ const OUTRO_MS = 520
 const STRIKE_MS = 640
 const IMPACT = 0.43
 const cueOffsets: Record<Outcome['type'], number> = {
-  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67,
+  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
+const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
+  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, attackMultiplier: 0.24, cleave: 0.38,
+  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67,
+}
+const combatEffectDuration = (beatMs: number) => MathUtils.clamp(beatMs * 1.08, 360, 690)
 const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb86, update: 0xb7d399 }
 const clamp01 = (value: number) => MathUtils.clamp(value, 0, 1)
 const smooth = (value: number) => MathUtils.smoothstep(value, 0, 1)
@@ -79,7 +86,8 @@ function timeline(battle: BattleView, ownSeat: number, offset: number, onFinish:
       cueOffset = 0
     } else {
       if (!attacks.length) attacks.push(undefined)
-      cueOffset = Math.max(cueOffset, cueOffsets[event.type])
+      const effectOffset = event.type === 'Effect' ? triggerOffsets[event.effect.trigger] : undefined
+      cueOffset = Math.max(cueOffset, effectOffset ?? cueOffsets[event.type])
       outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
     }
   }
@@ -104,6 +112,7 @@ export class BattleScene {
   private readonly camera = new OrthographicCamera(-10, 10, 5, -5, 0.1, 120)
   private readonly arena: Group
   private readonly labels: HTMLDivElement
+  private readonly effects: EffectLayer
   private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
   private readonly goldRing = makeRing(0.735, 0.758, 0xf7c56c, 0.94)
   private readonly playTargets = Array.from({ length: BOARD_SIZE }, (_, slot) => {
@@ -165,6 +174,7 @@ export class BattleScene {
     this.labels.setAttribute('aria-hidden', 'true')
     Object.assign(this.labels.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' })
     host.append(canvas, this.labels)
+    this.effects = new EffectLayer(host)
     canvas.addEventListener('click', this.click)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
@@ -174,6 +184,7 @@ export class BattleScene {
 
   setBoard(board: Array<UnitView | null>, selectedSlot?: number): void {
     if (this.disposed) return
+    if (this.combat) this.effects.clear()
     this.playback = undefined
     this.combat = false
     this.arrange(board, [])
@@ -195,8 +206,11 @@ export class BattleScene {
     this.playTargets.forEach((ring, index) => { ring.visible = !this.combat && slots.includes(index) })
   }
 
-  play(battle: BattleView, ownSeat: number, options: { elapsedMs?: number; onFinish: () => void }): void {
+  play(battle: BattleView, ownSeat: number, options: {
+    elapsedMs?: number; recruitEffects?: readonly UnitEffect[]; onFinish: () => void
+  }): void {
     if (this.disposed) return
+    this.effects.clear()
     this.combat = true
     this.setSelected(undefined)
     this.setPlayTargets([])
@@ -205,7 +219,27 @@ export class BattleScene {
     this.playback = playback
     const enemySide = playback.ownSide === 'left' ? 'right' : 'left'
     this.arrange(battle[playback.ownSide], battle[enemySide])
+    if (options.recruitEffects && playback.offset < INTRO_MS + 680) {
+      this.addRecruitEffects(options.recruitEffects, 55, 'combat', false)
+    }
     this.advance(playback, Math.min(playback.offset, playback.duration))
+  }
+
+  showRecruitEffects(events: readonly UnitEffect[], reduced: boolean): void {
+    if (!this.disposed) this.addRecruitEffects(events, performance.now(), 'recruit', reduced)
+  }
+
+  clearEffects(): void {
+    this.effects.clear()
+  }
+
+  private addRecruitEffects(events: readonly UnitEffect[], start: number, clock: 'combat' | 'recruit', reduced: boolean): void {
+    const sourceTimes = new Map<string, number>()
+    for (const event of events) {
+      const delay = sourceTimes.get(event.sourceId) ?? Math.min(sourceTimes.size * 82, 270)
+      sourceTimes.set(event.sourceId, delay)
+      this.effects.add(event, start + delay, clock === 'combat' ? 760 : 960, clock, reduced, this.effectAnchor)
+    }
   }
 
   setSpeed(speed: number): void {
@@ -221,7 +255,8 @@ export class BattleScene {
   skip(): void {
     const playback = this.playback
     if (!playback) return
-    this.advance(playback, playback.duration)
+    this.effects.clear()
+    this.advance(playback, playback.duration, true)
     this.draw(performance.now(), playback.duration, playback)
     this.finish(playback)
   }
@@ -279,6 +314,7 @@ export class BattleScene {
     this.markerMaterial.dispose()
     this.renderer.domElement.removeEventListener('click', this.click)
     this.renderer.dispose()
+    this.effects.dispose()
     this.renderer.domElement.remove()
     this.labels.remove()
   }
@@ -303,6 +339,7 @@ export class BattleScene {
     this.camera.bottom = -halfHeight + 0.33
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(width, height, false)
+    this.effects.resize(width, height, this.renderer.getPixelRatio())
     this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp(width / 41, 8, 11)}px`)
   }
 
@@ -425,16 +462,23 @@ export class BattleScene {
     return playback.offset + Math.max(0, now - playback.startedAt) * this.speed
   }
 
-  private advance(playback: Playback, elapsed: number): void {
+  private advance(playback: Playback, elapsed: number, skipEffects = false): void {
     while (playback.cursor < playback.cues.length && playback.cues[playback.cursor].time <= elapsed) {
       const cue = playback.cues[playback.cursor++]
       this.clearRetiring(cue.time)
-      this.apply(cue, playback.ownSide)
+      if (cue.event.type === 'Effect') {
+        const duration = combatEffectDuration(cue.beatMs)
+        if (!skipEffects && elapsed < cue.time + duration) {
+          this.effects.add(cue.event.effect, cue.time, duration, 'combat', false, this.effectAnchor)
+        }
+      } else {
+        this.apply(cue, cue.event, playback.ownSide)
+      }
     }
     this.clearRetiring(elapsed)
   }
 
-  private apply({ event, time, beatMs }: Cue, ownSide: Playback['ownSide']): void {
+  private apply({ time, beatMs }: Cue, event: Exclude<Outcome, { type: 'Effect' }>, ownSide: Playback['ownSide']): void {
     if (event.type === 'Summon') {
       const actor = this.upsert(event.unit, event.slot, event.side === ownSide)
       actor.arrival = { kind: 'summon', at: time, duration: beatMs * 0.40 }
@@ -456,11 +500,11 @@ export class BattleScene {
       case 'Update': {
         const { attack, health, keywords } = event
         const previous = actor.unit
-        const changed = attack !== previous.attack || health !== previous.health
-          || keywords.length !== previous.keywords.length || keywords.some(keyword => !previous.keywords.includes(keyword))
+        const improved = attack > previous.attack || health > previous.health
+          || keywords.some(keyword => !previous.keywords.includes(keyword))
         actor.unit = { ...previous, attack, health, keywords }
         this.stats(actor)
-        if (changed && actor.reaction?.at !== time) actor.reaction = { kind: 'update', at: time, duration: beatMs * 0.45 }
+        if (improved && actor.reaction?.at !== time) actor.reaction = { kind: 'update', at: time, duration: beatMs * 0.45 }
         break
       }
       case 'Move':
@@ -492,6 +536,7 @@ export class BattleScene {
   private finish(playback: Playback): void {
     if (this.playback !== playback) return
     this.playback = undefined
+    this.effects.clear()
     playback.onFinish()
   }
 
@@ -499,6 +544,25 @@ export class BattleScene {
     const move = actor.move
     return move ? output.lerpVectors(move.from, actor.home, smooth((time - move.at) / move.duration)) : output.copy(actor.home)
   }
+
+  private readonly effectAnchor = (id: string): EffectAnchor | undefined => {
+    const actor = this.actors.get(id) ?? this.retiring.get(id)
+    if (!actor) return undefined
+    const height = Math.max(0.62, actor.character?.bounds.max.y ?? 0.62) * (actor.unit.golden ? 1.06 : 1)
+    return { id, position: actor.retired ? actor.root.position.clone() : actor.root.position, height }
+  }
+
+  private project(position: Vector3, lift = 0, depth = 0) {
+    const projected = this.projected.copy(position)
+    projected.y += lift
+    projected.z += depth
+    projected.project(this.camera)
+    return { x: (projected.x + 1) * this.width / 2, y: (1 - projected.y) * this.height / 2 }
+  }
+
+  private readonly projectEffect = ({ position, height }: EffectAnchor) => ({
+    foot: this.project(position, 0.06), head: this.project(position, height),
+  })
 
   private readonly frame = (now: number) => {
     if (this.disposed) return
@@ -511,13 +575,14 @@ export class BattleScene {
   }
 
   private draw(now: number, time: number, playback?: Playback): void {
-    if (!this.width || !this.height || this.renderer.getContext().isContextLost()) return
+    if (!this.width || !this.height) return
     const beat = playback ? (time - INTRO_MS) / playback.beatMs : -1
     const index = Math.floor(beat)
     const attack = playback?.attacks[index]
     for (const actor of this.actors.values()) this.drawActor(actor, now, time, attack, beat - index)
     for (const actor of this.retiring.values()) this.drawActor(actor, now, time, attack, beat - index)
-    this.renderer.render(this.scene, this.camera)
+    if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
+    this.effects.draw(now, time, this.width / (this.camera.right - this.camera.left) * 0.88, this.projectEffect)
   }
 
   private drawActor(actor: Actor, now: number, time: number, attack?: Attack, phase = 0): void {
@@ -583,12 +648,7 @@ export class BattleScene {
     actor.character?.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
     if (actor.marker) actor.marker.rotation.y = idleSeconds * 1.1
     if (!actor.retired) {
-      const pos = this.projected.copy(root.position)
-      pos.z += 0.81
-      pos.y += 0.06
-      pos.project(this.camera)
-      const x = (pos.x + 1) * this.width / 2
-      const y = (1 - pos.y) * this.height / 2
+      const { x, y } = this.project(root.position, 0.06, 0.81)
       actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-25%)`
     }
   }

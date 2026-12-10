@@ -26,10 +26,16 @@ const VERSIONS = {
 }
 const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
 const PREVIOUS_VERSIONS = { protocolVersion: 2, rulesVersion: '0.2.0', contentVersion: '0.3.0' }
+const PREVIOUS_PROTOCOL = { protocolVersion: 3, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
+
+function keepReplayVersions(stored: StoredRoom): StoredRoom {
+  const { protocolVersion, rulesVersion, contentVersion } = stored
+  const versions = { protocolVersion, rulesVersion, contentVersion }
+  return { ...stored, ...VERSIONS, replay: stored.replay.map(round => ({ versions, ...round })) }
+}
 
 function upgradeEffects(stored: StoredRoom): StoredRoom {
-  const { protocolVersion, rulesVersion, contentVersion, state } = stored
-  const versions = { protocolVersion, rulesVersion, contentVersion }
+  const { state } = stored
   if (state) {
     const priorRound = stored.replay.findLast(round => round.round < state.round)
     for (const battle of priorRound?.battles ?? []) {
@@ -39,7 +45,7 @@ function upgradeEffects(stored: StoredRoom): StoredRoom {
       }
     }
   }
-  return { ...stored, ...VERSIONS, replay: stored.replay.map(round => ({ versions, ...round })) }
+  return keepReplayVersions(stored)
 }
 
 function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
@@ -53,6 +59,7 @@ function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
     if (!(count === MAX_PLAYERS || (count === LEGACY_PLAYER_COUNT && stored.state)) ||
         (stored.state && stored.state.players.length !== count)) return
     if (matches(VERSIONS)) return stored
+    if (matches(PREVIOUS_PROTOCOL)) return keepReplayVersions(stored)
     if (legacy || matches(PREVIOUS_VERSIONS)) return upgradeEffects(stored)
     return
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { economy, units } from '@autobattler/content'
 import { MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
-import type { Command } from '@autobattler/protocol'
+import type { Command, UnitEffect } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
 import type { MatchState } from './index.ts'
 import type { OwnedUnit } from './recruit.ts'
@@ -28,9 +28,14 @@ function fixture(seed = 172) {
   return { state, player, add, command, play }
 }
 
+function effect(source: OwnedUnit, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'],
+  targets: UnitEffect['targets'] = []): UnitEffect {
+  return { sourceId: source.id, unitId: source.unitId, golden: source.golden, trigger, outcome, targets }
+}
+
 test('targeted battlecries validate before deployment and resolve with the strongest Brann', () => {
   const { player, add, command, play } = fixture()
-  add('LOE_077', 0, true)
+  const brann = add('LOE_077', 0, true)
   add('LOE_077', 1)
   const beast = add('CFM_315', 3)
   const hunter = add('DS1_070')
@@ -40,10 +45,16 @@ test('targeted battlecries validate before deployment and resolve with the stron
   assert.deepEqual(player, before)
   play(hunter, 2, beast)
   assert.deepEqual([beast.attack, beast.health, beast.keywords], [7, 7, ['taunt']])
+  const gain = { id: beast.id, attackGain: 2, healthGain: 2 }
+  const repeat = effect(hunter, 'battlecry', 'buff', [gain])
+  assert.deepEqual(player.effects?.events, [
+    effect(hunter, 'battlecry', 'buff', [{ ...gain, keywords: ['taunt'] }]),
+    repeat, effect(brann, 'battlecryMultiplier', 'action', [{ id: hunter.id }]), repeat,
+  ])
 })
 
 test('playing battlecry and deathrattle minions buffs the corresponding board observers', () => {
-  const { add, play } = fixture()
+  const { player, add, play } = fixture()
   const showoff = add('AT_121', 0)
   const kalecgos = add('BGS_041', 1, true)
   const dragon = add('BGS_039', 2)
@@ -52,6 +63,8 @@ test('playing battlecry and deathrattle minions buffs the corresponding board ob
   assert.deepEqual([showoff.attack, showoff.health], [5, 5])
   assert.deepEqual([kalecgos.attack, kalecgos.health], [10, 26])
   assert.deepEqual([dragon.attack, dragon.health], [4, 5])
+  assert.deepEqual(player.effects?.events.find(event => event.sourceId === kalecgos.id),
+    effect(kalecgos, 'onPlay', 'buff', [kalecgos, dragon].map(unit => ({ id: unit.id, attackGain: 2, healthGain: 2 }))))
   play(add('BOT_445'), 5)
   assert.deepEqual([saurolisk.attack, saurolisk.health], [4, 2])
 })
@@ -59,13 +72,20 @@ test('playing battlecry and deathrattle minions buffs the corresponding board ob
 test('summon watchers apply to played units and multiplied battlecry tokens', () => {
   const { player, add, play } = fixture()
   const caller = add('EX1_509', 0)
-  add('DAL_575', 1, true)
+  const khadgar = add('DAL_575', 1, true)
   const hunter = add('EX1_506', undefined, true)
   play(hunter, 3)
   assert.equal(caller.attack, 5)
   const scouts = player.board.filter(unit => unit?.unitId === 'EX1_506a')
   assert.deepEqual(scouts.map(unit => [unit?.attack, unit?.health, unit?.golden, unit?.copies]),
     Array.from({ length: 3 }, () => [2, 2, true, 0]))
+  const observed = effect(caller, 'onSummon', 'buff', [{ id: caller.id, attackGain: 1 }])
+  assert.deepEqual(player.effects?.events, [
+    observed,
+    effect(hunter, 'battlecry', 'summon', [{ id: scouts[0]!.id }]), observed,
+    effect(khadgar, 'summonMultiplier', 'summon', [{ id: scouts[1]!.id }]), observed,
+    effect(khadgar, 'summonMultiplier', 'summon', [{ id: scouts[2]!.id }]), observed,
+  ])
 })
 
 test('battlecry summons stay immediately to the right of the source through a tight formation', () => {
@@ -88,6 +108,26 @@ test('Khadgar copies summon buffs before Pack Leader and Mama Bear buff the new 
   assert.deepEqual(cubs.map(unit => [unit?.attack, unit?.health]), [[9, 6], [17, 11]])
 })
 
+test('summon feedback follows a golden token triple and omits copies stopped by board capacity', () => {
+  const { player, add, play } = fixture()
+  add('LOE_077', 0)
+  const khadgar = add('DAL_575', 1, true)
+  add('DAL_575', 2)
+  add('ICC_038', 3)
+  add('CFM_315t')
+  add('CFM_315t')
+  const hunter = add('CFM_315')
+  add('ICC_038', 5)
+  play(hunter, 4)
+  const [golden] = player.bench
+  assert.equal(golden.golden, true)
+  const cub = player.board.find(unit => unit?.unitId === 'CFM_315t')!
+  assert.deepEqual(player.effects?.events, [
+    effect(hunter, 'battlecry', 'summon', [{ id: golden.id }]),
+    effect(khadgar, 'summonMultiplier', 'summon', [{ id: cub.id }]),
+  ])
+})
+
 test('magnetic attachments work on a full board and their pool copies follow the host', () => {
   const { state, player, add, command } = fixture()
   const host = add('BOT_537', 2)
@@ -102,6 +142,9 @@ test('magnetic attachments work on a full board and their pool copies follow the
   for (const unit of [menace, module]) {
     assert.equal(command({ type: 'PlayUnit', unitId: unit.id, slot: 2, magnetic: true }), null)
   }
+  assert.deepEqual(player.effects?.events, [
+    effect(module, 'magnetic', 'buff', [{ id: host.id, attackGain: 2, healthGain: 4, keywords: ['shield', 'taunt'] }]),
+  ])
   assert.deepEqual([host.attack, host.health, host.keywords], [8, 11, ['shield', 'taunt']])
   assert.deepEqual(snapshotFor(state, 0, 0).you.board[2]?.deathrattles, [{ unitId: 'BOT_312', golden: true }])
   assertInventory(state)
@@ -112,15 +155,26 @@ test('magnetic attachments work on a full board and their pool copies follow the
 test('Pogo-Hopper tracks previously played copies and recruit damage interacts with immunity and observers', () => {
   const { state, player, add, play } = fixture()
   play(add('BGS_028'), 0)
+  assert.deepEqual(player.effects?.events, [])
   const second = add('BGS_028', undefined, true)
   play(second, 1)
   assert.deepEqual([second.attack, second.health], [6, 6])
   const weaver = add('BGS_004', 2)
   const watcher = add('GVG_100', 3)
-  play(add('LOOT_013'), 4)
+  const demon = add('LOOT_013')
+  play(demon, 4)
   assert.deepEqual([player.health, weaver.attack, watcher.attack], [economy.startingHealth - 3, 3, 8])
-  play(add('GVG_021'), 5)
+  assert.deepEqual(player.effects?.events.slice(0, 2), [
+    effect(demon, 'battlecry', 'damage'), effect(watcher, 'onHeroDamage', 'buff', [{ id: watcher.id, attackGain: 2, healthGain: 2 }]),
+  ])
+  const guardian = add('GVG_021')
+  play(guardian, 5)
   assert.deepEqual([player.health, weaver.attack, watcher.attack], [economy.startingHealth - 3, 5, 8])
+  assert.deepEqual(player.effects?.events, [
+    effect(guardian, 'heroImmune', 'action'),
+    effect(weaver, 'onPlay', 'buff', [{ id: weaver.id, attackGain: 2, healthGain: 2 }]),
+    effect(guardian, 'aura', 'buff', [watcher, demon].map(unit => ({ id: unit.id, attackGain: 2, healthGain: 2 }))),
+  ])
   assert.equal(snapshotFor(state, 0, 0).you.board[3]?.attack, 10)
   const battlemaster = add('BGS_010')
   play(battlemaster, 6)
@@ -130,7 +184,9 @@ test('Pogo-Hopper tracks previously played copies and recruit damage interacts w
 test('Time Steward buffs reserved offers through a freeze and buying keeps the bonus', () => {
   const { state, player, add, command } = fixture()
   const steward = add('BGS_037', undefined, true)
+  const offers = player.shop.flatMap(offer => offer ? [{ id: offer.id, attackGain: 2, healthGain: 2 }] : [])
   assert.equal(command({ type: 'SellUnit', unitId: steward.id }), null)
+  assert.deepEqual(player.effects?.events, [effect(steward, 'sell', 'buff', offers)])
   assert.equal(command({ type: 'SetShopFrozen', frozen: true }), null)
   assert.ok(advanceMatch(state, state.deadline!))
   assert.ok(advanceMatch(state, state.deadline!))
@@ -153,10 +209,18 @@ test('turn effects persist, Zerus transforms in reserve and returns the original
   dragon.attack = dragon.health = 50
   assert.ok(advanceMatch(state, state.deadline!))
   assert.deepEqual([engineer.attack, automaton.attack, dragon.attack], [2, 3, 50])
+  assert.deepEqual(snapshotFor(state, 0, 0).you.effects?.events, [
+    effect(engineer, 'turnEnd', 'buff', [{ id: automaton.id, attackGain: 2, healthGain: 2 }]),
+  ])
   assert.ok(advanceMatch(state, state.deadline!))
   assert.deepEqual([automaton.attack, dragon.attack, dragon.health], [4, 52, 52])
   assert.ok(turned.shiftsInBench)
   assert.equal(turned.extraCopies?.BGS_029, 1)
+  assert.deepEqual(player.effects?.events, [
+    effect(automaton, 'turnStart', 'buff', [{ id: automaton.id, attackGain: 1 }]),
+    effect(dragon, 'turnStart', 'buff', [{ id: dragon.id, attackGain: 2, healthGain: 2 }]),
+    effect({ ...turned, unitId: 'BGS_029' }, 'transform', 'action', [{ id: turned.id }]),
+  ])
   assertInventory(state)
   assert.equal(command({ type: 'SellUnit', unitId: turned.id }), null)
   assertInventory(state)
@@ -166,26 +230,44 @@ test('turn effects persist, Zerus transforms in reserve and returns the original
 test('Discover choices are private, persisted and completed at the deadline', () => {
   const { state, player, add, command, play } = fixture()
   player.tier = 2
-  add('EX1_509', 0)
-  play(add('BGS_020', undefined, true), 1)
-  const initial = snapshotSchema.parse(snapshotFor(state, 0, 0)).you.choice!
+  const caller = add('EX1_509', 0)
+  const scout = add('BGS_020', undefined, true)
+  play(scout, 1)
+  const opened = snapshotSchema.parse(snapshotFor(state, 0, 0)).you
+  const initial = opened.choice!
   assert.equal(initial.kind, 'discover')
   if (initial.kind !== 'discover') throw new Error('Expected a discovery')
+  assert.deepEqual(opened.effects?.events, [
+    effect(caller, 'onSummon', 'buff', [{ id: caller.id, attackGain: 1 }]), effect(scout, 'discover', 'action'),
+  ])
   assert.equal(snapshotFor(state, 1, 0).you.choice, undefined)
+  assert.deepEqual(snapshotFor(state, 1, 0).you.effects?.events, [])
   assert.ok(initial.options.every(option => units[option.unitId].race === 'MURLOC' && option.unitId !== 'BGS_020'))
   assert.ok(initial.options.some(option => units[option.unitId].tier > player.tier))
   assertInventory(state)
   assert.ok(command({ type: 'Ready' }))
   assert.ok(command({ type: 'ChooseOption', choiceId: initial.id, optionId: 'not-offered' }))
-  const restored = JSON.parse(JSON.stringify(state)) as MatchState
+  assert.deepEqual(player.effects, opened.effects)
   const picked = initial.options[0]
+  add(picked.unitId, 2)
+  add(picked.unitId)
+  const restored = JSON.parse(JSON.stringify(state)) as MatchState
   assert.equal(applyCommand(restored, 0, { type: 'ChooseOption', choiceId: initial.id, optionId: picked.id }, 1), null)
-  assert.ok(restored.players[0].bench.some(unit => unit.unitId === picked.unitId))
-  assert.notEqual(restored.players[0].choice?.prompt.id, initial.id)
+  const restoredPlayer = restored.players[0]
+  const rewarded = restoredPlayer.bench.find(unit => unit.unitId === picked.unitId)!
+  assert.equal(rewarded.golden, true)
+  assert.deepEqual(restoredPlayer.effects?.events, [
+    effect(scout, 'discover', 'summon', [{ id: rewarded.id }]), effect(scout, 'discover', 'action'),
+  ])
+  assert.notEqual(restoredPlayer.choice?.prompt.id, initial.id)
   assertInventory(restored)
   assert.ok(advanceMatch(restored, restored.deadline!))
-  assert.equal(restored.players[0].choice, undefined)
-  assert.equal(restored.players[0].bench.reduce((copies, unit) => copies + unit.copies, 0), 2)
+  assert.equal(restoredPlayer.choice, undefined)
+  assert.equal(restoredPlayer.bench.reduce((copies, unit) => copies + unit.copies, 0), 2)
+  const [automaticReward] = restoredPlayer.bench.filter(unit => unit.id !== rewarded.id)
+  assert.deepEqual(snapshotFor(restored, 0, 0).you.effects?.events, [
+    effect(scout, 'discover', 'summon', [{ id: automaticReward.id }]),
+  ])
   assertInventory(restored)
 })
 
@@ -197,11 +279,13 @@ test('Golden Megasaur applies two separate adaptations to every allied Murloc', 
   play(megasaur, 4)
   const initial = player.choice?.prompt
   assert.equal(initial?.kind, 'adapt')
+  assert.deepEqual(player.effects?.events, [effect(megasaur, 'adapt', 'action')])
   for (let i = 0; i < 2; i += 1) {
     const prompt = player.choice!.prompt
     assert.equal(prompt.options.length, 3)
     const option = prompt.options[0]
     assert.equal(command({ type: 'ChooseOption', choiceId: prompt.id, optionId: option.id }), null)
+    assert.deepEqual(player.effects?.events[0].targets.map(target => target.id), [left.id, right.id])
   }
   assert.equal(player.choice, undefined)
   assert.equal(left.attack - 1, right.attack - 2)
@@ -210,6 +294,76 @@ test('Golden Megasaur applies two separate adaptations to every allied Murloc', 
   assert.deepEqual(left.deathrattles, right.deathrattles)
   assert.ok(left.attack > 1 || left.health > 2 || left.keywords.length || left.deathrattles?.length)
   assert.deepEqual([megasaur.attack, megasaur.health], [10, 8])
+})
+
+test('Adapt opens for deployed allies and keeps its source and beneficiaries after a move and reload', () => {
+  const { state, player, add, command, play } = fixture()
+  const murloc = add('UNG_073')
+  murloc.keywords.push('windfury')
+  play(add('BGS_031'), 0)
+  const scout = add('BGS_020')
+  play(scout, 1)
+  assert.equal(player.choice, undefined)
+  assert.deepEqual(player.effects?.events, [])
+
+  play(murloc, 2, scout)
+  assert.equal(command({ type: 'MoveUnit', unitId: murloc.id, slot: 5 }), null)
+  const megasaur = add('BGS_031')
+  play(megasaur, 3)
+  assert.ok(command({ type: 'MoveUnit', unitId: murloc.id, slot: 6 }))
+  const restored = JSON.parse(JSON.stringify(state)) as MatchState
+  const { choice, effects } = snapshotFor(restored, 0, 1).you
+  assert.equal(choice?.kind, 'adapt')
+  assert.deepEqual(effects?.events, [effect(megasaur, 'adapt', 'action')])
+  assert.equal(applyCommand(restored, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: 'lightningSpeed' }, 1), null)
+  assert.deepEqual(snapshotFor(restored, 0, 2).you.effects?.events, [
+    effect(megasaur, 'adapt', 'buff', [{ id: scout.id, keywords: ['windfury'] }]),
+  ])
+})
+
+test('Brann gets credit for an extra choice reward during the combat prelude', () => {
+  const { state, player, add, command, play } = fixture()
+  add('UNG_073', 0)
+  const brann = add('LOE_077', 1)
+  const scout = add('BGS_020')
+  play(scout, 2)
+  const first = player.choice!.prompt
+  assert.deepEqual(player.effects?.events, [effect(scout, 'discover', 'action')])
+  assert.equal(command({ type: 'ChooseOption', choiceId: first.id, optionId: first.options[0].id }), null)
+  assert.ok(advanceMatch(state, state.deadline!))
+  assert.deepEqual(snapshotFor(state, 0, 0).you.effects?.events, [
+    effect(scout, 'discover', 'summon', [{ id: player.bench[1].id }]), effect(brann, 'battlecryMultiplier', 'action'),
+  ])
+})
+
+test('effect revisions are seat-local and combat clears prior recruit actions on reload', () => {
+  const { state, player, add, command, play } = fixture()
+  delete player.effects
+  assert.equal(snapshotFor(state, 0, 0).you.effects, undefined)
+  assert.ok(command({ type: 'SellUnit', unitId: 'missing' }))
+  assert.equal(player.effects, undefined)
+
+  const beast = add('CFM_315', 0)
+  const hunter = add('DS1_070')
+  const nextId = state.nextId
+  play(hunter, 1, beast)
+  assert.equal(state.nextId, nextId)
+  const batch = snapshotFor(state, 0, 1).you.effects!
+  assert.equal(batch.revision, 1)
+  assert.equal(applyCommand(state, 1, { type: 'SetShopFrozen', frozen: true }, 1), null)
+  assert.ok(command({ type: 'BuyUnit', slot: 0, offerId: 'stale-offer' }))
+  assert.deepEqual(snapshotFor(state, 0, 2).you.effects, batch)
+  const spectator = state.players[2]
+  spectator.rank = MAX_PLAYERS
+  spectator.effects = structuredClone(batch)
+
+  assert.ok(advanceMatch(state, state.deadline!))
+  const restored = JSON.parse(JSON.stringify(state)) as MatchState
+  for (const seat of [player.seat, spectator.seat]) {
+    const combat = snapshotSchema.parse(snapshotFor(restored, seat, restored.battleStartedAt!))
+    assert.equal(combat.phase, 'combat')
+    assert.deepEqual(combat.you.effects, { revision: batch.revision + 1, events: [] })
+  }
 })
 
 test('Murozond uses the previous opponent’s starting board and generates its golden counterpart', () => {

@@ -439,3 +439,28 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
     ],
   })
 })
+
+test('restores protocol 3 rooms and preserves their combat events and replay version', async t => {
+  const session = { roomId: '25662e04-90e6-4a69-9b77-7af888dedb69', token: '3'.repeat(64) }
+  const previousVersions = { protocolVersion: 3, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
+  const state = createMatch(13, Date.now())
+  const oldBattle: BattleView = {
+    left: state.players[0].board, right: state.players[1].board,
+    leftSeat: 0, rightSeat: 1, ghostSeat: null, winner: 'draw', playerDamage: 0, events: [],
+  }
+  Object.assign(state, { phase: 'combat', phaseId: 2, battleStartedAt: Date.now(), battles: [oldBattle] })
+  const seats = state.players.map(player => player.seat === HOST_SEAT
+    ? { kind: 'human', tokenHash: hashRoomToken(session.token) } as const : { kind: 'ai' } as const)
+  const storage = testStore(new Map([[session.roomId, {
+    roomId: session.roomId, ...previousVersions, seed: state.seed, seats, state, receipts: [],
+    replay: [{ round: 1, battles: [oldBattle] }],
+  }]]))
+  const server = startServer(t, storage.store)
+  const snapshot = await join(await server.connect(session), session)
+  assert.equal(snapshot.type, 'Snapshot')
+  assert.equal(snapshot.protocolVersion, PROTOCOL_VERSION)
+  assert.deepEqual(snapshot.battle, oldBattle)
+  assert.deepEqual((await getReplay(server.app, session)).json(), {
+    seed: state.seed, ...versions, battles: [{ round: 1, versions: previousVersions, battle: oldBattle }],
+  })
+})

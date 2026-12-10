@@ -1,8 +1,8 @@
 import { economy, effectValue, recruitUnits, units } from '@autobattler/content'
 import type { BuffEffect, Race, SummonEffect, UnitEffects } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
-import type { Command, Keyword, PlayerKind, RecruitChoice, ShopOffer, UnitView } from '@autobattler/protocol'
-import { adjacentUnits, copySummon, summonMultipliers } from './effects.ts'
+import type { Command, Keyword, PlayerKind, RecruitChoice, RecruitEffects, ShopOffer, UnitEffect, UnitView } from '@autobattler/protocol'
+import { adjacentUnits, auraContributions, copySummon, summonMultipliers } from './effects.ts'
 import type { MatchState } from './index.ts'
 import { nextInt } from './random.ts'
 
@@ -12,8 +12,15 @@ export interface OwnedUnit extends UnitView {
   shiftsInBench?: true
 }
 
+type EffectSource = Pick<OwnedUnit, 'id' | 'unitId' | 'golden'>
+type EffectTarget = UnitEffect['targets'][number]
 type ChoiceRequest = { kind: 'discover'; race: Race; exclude: string } | { kind: 'adapt'; race: Race }
-type PendingChoice = { request: ChoiceRequest; remaining: number }
+type PendingChoice = {
+  request: ChoiceRequest
+  remaining: number
+  source?: EffectSource
+  multiplier?: { source: EffectSource; extraChoices: number }
+}
 
 export interface Player {
   seat: number
@@ -32,6 +39,7 @@ export interface Player {
   pogosPlayed?: number
   lastCombat?: { won: boolean; opponent: string[] }
   choice?: PendingChoice & { prompt: RecruitChoice }
+  effects?: RecruitEffects
 }
 
 const adaptOptions: readonly { id: string; label: string; attack?: number; health?: number; keyword?: Keyword; deathrattle?: string }[] = [
@@ -54,6 +62,38 @@ function choose<T>(state: MatchState, options: readonly T[]): T {
 const deployed = (player: Player) => player.board.filter(unit => unit !== null)
 const raceOf = (unit: UnitView) => units[unit.unitId].race
 const strength = (unit: UnitView) => unit.attack + unit.health + 1.5 * unit.keywords.length
+const effectSource = ({ id, unitId, golden }: OwnedUnit): EffectSource => ({ id, unitId, golden })
+
+export function resetRecruitEffects(player: Player) {
+  if (player.kind === 'human') player.effects = { revision: (player.effects?.revision ?? 0) + 1, events: [] }
+}
+
+function recordEffect(player: Player, source: EffectSource, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'],
+  targets: EffectTarget[] = []) {
+  if (player.kind === 'human') {
+    player.effects?.events.push({ trigger, outcome, sourceId: source.id, unitId: source.unitId, golden: source.golden, targets })
+  }
+}
+
+function recordNewAuras(player: Player, before: OwnedUnit[]) {
+  const after = deployed(player)
+  // Moving an existing formation never changes these auras.
+  if (after.length === before.length && after.every(unit => before.includes(unit))) return
+  const targetsBySource = new Map<UnitView, EffectTarget[]>()
+  for (const target of after) {
+    const previous = before.includes(target) ? auraContributions(target, before) : []
+    for (const { source, attack, health } of auraContributions(target, after)) {
+      const prior = previous.find(contribution => contribution.source === source)
+      const attackGain = attack - (prior?.attack ?? 0)
+      const healthGain = health - (prior?.health ?? 0)
+      if (attackGain <= 0 && healthGain <= 0) continue
+      const targets = targetsBySource.get(source) ?? []
+      targets.push({ id: target.id, ...(attackGain > 0 && { attackGain }), ...(healthGain > 0 && { healthGain }) })
+      targetsBySource.set(source, targets)
+    }
+  }
+  for (const [source, targets] of targetsBySource) recordEffect(player, source, 'aura', 'buff', targets)
+}
 
 function statsFor(unitId: string, golden: boolean) {
   const definition = units[unitId]
@@ -96,13 +136,29 @@ function returnCopies(state: MatchState, unit: OwnedUnit) {
 }
 
 function addKeyword(unit: OwnedUnit, keyword: Keyword) {
-  if (!unit.keywords.includes(keyword)) unit.keywords.push(keyword)
+  if (unit.keywords.includes(keyword)) return false
+  unit.keywords.push(keyword)
+  return true
+}
+
+function applyGains(unit: OwnedUnit, attackGain: number, healthGain: number, keywords: readonly Keyword[] = []): EffectTarget | undefined {
+  unit.attack += attackGain
+  unit.health += healthGain
+  const added = keywords.filter(keyword => addKeyword(unit, keyword))
+  if (!attackGain && !healthGain && !added.length) return undefined
+  return {
+    id: unit.id,
+    ...(attackGain ? { attackGain } : {}),
+    ...(healthGain ? { healthGain } : {}),
+    ...(added.length ? { keywords: added } : {}),
+  }
 }
 
 function combine(state: MatchState, player: Player, unit: OwnedUnit, others: OwnedUnit[]) {
   const golden = newUnit(state, unit.unitId, 0, true)
   const base = units[unit.unitId]
-  for (const member of [...others, unit]) {
+  const members = [...others, unit]
+  for (const member of members) {
     takeUnit(player, member.id)
     golden.attack += member.attack - base.attack
     golden.health += member.health - base.health
@@ -114,6 +170,27 @@ function combine(state: MatchState, player: Player, unit: OwnedUnit, others: Own
     for (const [unitId, copies] of Object.entries(member.extraCopies ?? {})) addExtraCopies(golden, unitId, copies)
   }
   player.bench.push(golden)
+  // Gains from this batch follow the copies that merged into the golden unit.
+  if (player.kind === 'human' && player.effects) {
+    for (const event of player.effects.events) {
+      const merged = event.targets.filter(target => members.some(member => member.id === target.id))
+      if (!merged.length) continue
+      const attackGain = merged.reduce((sum, target) => sum + (target.attackGain ?? 0), 0)
+      const healthGain = merged.reduce((sum, target) => sum + (target.healthGain ?? 0), 0)
+      const keywords = [...new Set(merged.flatMap(target => target.keywords ?? []))]
+      Object.assign(merged[0], {
+        id: golden.id,
+        ...(attackGain ? { attackGain } : {}),
+        ...(healthGain ? { healthGain } : {}),
+        ...(keywords.length ? { keywords } : {}),
+      })
+      if (merged.length > 1) {
+        const duplicates = new Set(merged.slice(1))
+        event.targets = event.targets.filter(target => !duplicates.has(target))
+      }
+    }
+  }
+  return golden
 }
 
 function canReceive(player: Player, copies: OwnedUnit[]) {
@@ -123,13 +200,13 @@ function canReceive(player: Player, copies: OwnedUnit[]) {
 
 function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false, offer?: ShopOffer) {
   const duplicates = golden ? [] : matches(player, unitId).slice(0, 2)
-  if (!canReceive(player, duplicates)) return false
+  if (!canReceive(player, duplicates)) return undefined
   const unit = newUnit(state, unitId, copies, golden)
   unit.attack += offer?.attackBonus ?? 0
   unit.health += offer?.healthBonus ?? 0
-  if (duplicates.length === 2) combine(state, player, unit, duplicates)
-  else player.bench.push(unit)
-  return true
+  if (duplicates.length === 2) return combine(state, player, unit, duplicates)
+  player.bench.push(unit)
+  return unit
 }
 
 function combineOnBoard(state: MatchState, player: Player, unit: OwnedUnit) {
@@ -173,7 +250,8 @@ function buy(state: MatchState, player: Player, slot: number, offerId: string): 
   return null
 }
 
-function applyBuff(state: MatchState, player: Player, source: OwnedUnit, effect: BuffEffect, subject?: OwnedUnit) {
+function applyBuff(state: MatchState, player: Player, source: OwnedUnit, effect: BuffEffect, trigger: UnitEffect['trigger'],
+  subject?: OwnedUnit) {
   const allies = deployed(player)
   const others = allies.filter(ally => ally !== source)
   const target = effect.target
@@ -199,18 +277,19 @@ function applyBuff(state: MatchState, player: Player, source: OwnedUnit, effect:
   if (effect.scale === 'friendlyDragons') scale = allies.filter(ally => raceOf(ally) === 'DRAGON').length
   if (effect.scale === 'pastPogos') scale = player.pogosPlayed ?? 0
   if (effect.scale === 'damageTaken') scale = economy.startingHealth - player.health
-  for (const ally of targets) {
-    ally.attack += effectValue(effect.attack, source.golden) * scale
-    ally.health += effectValue(effect.health, source.golden) * scale
-    if (effect.keyword) addKeyword(ally, effect.keyword)
-  }
+  const attack = effectValue(effect.attack, source.golden) * scale
+  const health = effectValue(effect.health, source.golden) * scale
+  const keywords = effect.keyword ? [effect.keyword] : []
+  const gains = targets.flatMap(ally => applyGains(ally, attack, health, keywords) ?? [])
+  if (gains.length) recordEffect(player, source, trigger, 'buff', gains)
+  return gains.length > 0
 }
 
 function summoned(state: MatchState, player: Player, subject: OwnedUnit) {
   for (const ally of deployed(player)) {
     const trigger = units[ally.unitId].effects?.onSummon
     if (ally !== subject && trigger && !trigger.combatOnly && trigger.race === raceOf(subject)) {
-      applyBuff(state, player, ally, trigger.buff, subject)
+      applyBuff(state, player, ally, trigger.buff, 'onSummon', subject)
     }
   }
 }
@@ -222,7 +301,7 @@ function summon(state: MatchState, player: Player, source: OwnedUnit, effect: Su
   const count = effectValue(effect.count, source.golden)
   let nextSlot = slot + 1
 
-  function insert(token: OwnedUnit) {
+  function insert(token: OwnedUnit, origin: OwnedUnit, trigger: 'battlecry' | 'summonMultiplier') {
     const right = board.indexOf(null, nextSlot)
     if (right >= 0) {
       for (let empty = right; empty > nextSlot; empty -= 1) board[empty] = board[empty - 1]
@@ -232,35 +311,48 @@ function summon(state: MatchState, player: Player, source: OwnedUnit, effect: Su
       for (let empty = left; empty < nextSlot; empty += 1) board[empty] = board[empty + 1]
     }
     board[nextSlot] = token
+    recordEffect(player, origin, trigger, 'summon', [{ id: token.id }])
     summoned(state, player, token)
     combineOnBoard(state, player, token)
     if (board[nextSlot] === token) nextSlot += 1
   }
 
-  for (let i = 0; i < count && board.includes(null); i += 1) {
+  let summonedCount = 0
+  for (; summonedCount < count && board.includes(null); summonedCount += 1) {
     const token = newUnit(state, effect.pool.unitId, 0, !!effect.pool.golden && source.golden)
-    insert(token)
+    insert(token, source, 'battlecry')
     // Khadgar copies the original's summon buffs before the copy triggers those buffs again.
-    copySummon(token, multipliers, original => {
+    copySummon(token, multipliers, (original, multiplier) => {
       if (!board.includes(null)) return undefined
       const copy = { ...original, id: `unit-${++state.nextId}`, keywords: [...original.keywords] }
-      insert(copy)
+      insert(copy, multiplier, 'summonMultiplier')
       return copy
     })
   }
+  return summonedCount > 0
 }
 
-function hurtHero(state: MatchState, player: Player, amount: number) {
+function hurtHero(state: MatchState, player: Player, source: OwnedUnit, trigger: 'battlecry' | 'onPlay', amount: number) {
+  if (!amount) return false
   const allies = deployed(player)
-  if (!amount || allies.some(ally => units[ally.unitId].effects?.aura?.heroImmune)) return
+  const guardian = allies.find(ally => units[ally.unitId].effects?.aura?.heroImmune)
+  if (guardian) {
+    if (player.health > 0) recordEffect(player, guardian, 'heroImmune', 'action')
+    return false
+  }
+  const health = player.health
   player.health = Math.max(0, player.health - amount)
+  const damaged = player.health < health
+  if (damaged) recordEffect(player, source, trigger, 'damage')
   for (const ally of allies) {
     const effect = units[ally.unitId].effects?.onHeroDamage
-    if (effect) applyBuff(state, player, ally, effect)
+    if (effect) applyBuff(state, player, ally, effect, 'onHeroDamage')
   }
+  return damaged
 }
 
-function offerChoice(state: MatchState, player: Player, request: ChoiceRequest, remaining: number) {
+function offerChoice(state: MatchState, player: Player, choice: PendingChoice, announce = true) {
+  const { request, remaining, source } = choice
   if (remaining <= 0) return
   let prompt: RecruitChoice
   if (request.kind === 'discover') {
@@ -285,7 +377,8 @@ function offerChoice(state: MatchState, player: Player, request: ChoiceRequest, 
     })
     prompt = { id: `choice-${++state.nextId}`, kind: 'adapt', options }
   }
-  player.choice = { request, prompt, remaining }
+  player.choice = { ...choice, prompt }
+  if (source && announce) recordEffect(player, source, request.kind, 'action')
 }
 
 function returnChoice(state: MatchState, player: Player, keep?: string) {
@@ -296,81 +389,103 @@ function returnChoice(state: MatchState, player: Player, keep?: string) {
   delete player.choice
 }
 
-function chooseOption(state: MatchState, player: Player, choiceId: string, optionId: string): string | null {
+function chooseOption(state: MatchState, player: Player, choiceId: string, optionId: string, announceNext = true): string | null {
   const choice = player.choice
   if (!choice || choice.prompt.id !== choiceId || !choice.prompt.options.some(option => option.id === optionId)) {
     return '这个选项已失效。'
   }
-  if (choice.prompt.kind === 'discover') {
-    const { unitId } = choice.prompt.options.find(option => option.id === optionId)!
-    if (!gainUnit(state, player, unitId, 1)) return '待命区已满。'
+  const { prompt, request, source, multiplier, remaining } = choice
+  const targets: EffectTarget[] = []
+  if (prompt.kind === 'discover') {
+    const { unitId } = prompt.options.find(option => option.id === optionId)!
+    const unit = gainUnit(state, player, unitId, 1)
+    if (!unit) return '待命区已满。'
+    targets.push({ id: unit.id })
   } else {
     const option = adaptOptions.find(adapt => adapt.id === optionId)!
     for (const ally of deployed(player)) {
-      if (raceOf(ally) !== choice.request.race) continue
-      ally.attack += option.attack ?? 0
-      ally.health += option.health ?? 0
-      if (option.keyword) addKeyword(ally, option.keyword)
+      if (raceOf(ally) !== request.race) continue
+      const gain = applyGains(ally, option.attack ?? 0, option.health ?? 0, option.keyword ? [option.keyword] : [])
       if (option.deathrattle) (ally.deathrattles ??= []).push({ unitId: option.deathrattle, golden: false })
+      if (gain || option.deathrattle) targets.push(gain ?? { id: ally.id })
     }
   }
+  const appliedMultiplier = multiplier && remaining <= multiplier.extraChoices && targets.length > 0
+  if (source && targets.length) {
+    recordEffect(player, source, prompt.kind, prompt.kind === 'discover' ? 'summon' : 'buff', targets)
+    if (appliedMultiplier) recordEffect(player, multiplier.source, 'battlecryMultiplier', 'action')
+  }
   returnChoice(state, player, optionId)
-  offerChoice(state, player, choice.request, choice.remaining - 1)
+  offerChoice(state, player, { request, source, multiplier: appliedMultiplier ? undefined : multiplier, remaining: remaining - 1 }, announceNext)
   return null
 }
 
 function finishChoices(state: MatchState, player: Player) {
   while (player.choice) {
     const { id, options } = player.choice.prompt
-    if (chooseOption(state, player, id, options[0].id)) returnChoice(state, player)
+    if (chooseOption(state, player, id, options[0].id, false)) returnChoice(state, player)
   }
 }
 
 function copyOpponent(state: MatchState, player: Player, source: OwnedUnit, count: number) {
   const army = player.lastCombat?.opponent.filter(unitId => !source.golden || unitId !== source.unitId) ?? []
-  if (!army.length) return
+  if (!army.length) return false
+  let applied = false
   for (let i = 0; i < count; i += 1) {
     const unitId = choose(state, army)
     const copies = state.pool[unitId] > 0 ? 1 : 0
-    if (!gainUnit(state, player, unitId, copies, source.golden)) break
+    const unit = gainUnit(state, player, unitId, copies, source.golden)
+    if (!unit) break
     if (copies) state.pool[unitId] -= copies
+    recordEffect(player, source, 'battlecry', 'summon', [{ id: unit.id }])
+    applied = true
   }
+  return applied
 }
 
 function battlecry(state: MatchState, player: Player, unit: OwnedUnit, effect: NonNullable<UnitEffects['battlecry']>,
   slot: number, target?: OwnedUnit): PendingChoice | undefined {
-  const repeats = Math.max(1, ...deployed(player).map(ally =>
-    effectValue(units[ally.unitId].effects?.multipliers?.battlecry, ally.golden)))
-  if (effect.kind === 'discover') {
-    if (deployed(player).some(ally => ally !== unit && raceOf(ally) === effect.race)) {
-      return {
-        request: { kind: 'discover', race: effect.race, exclude: unit.unitId },
-        remaining: effectValue(effect.count, unit.golden) * repeats,
-      }
+  let repeats = 1
+  let multiplier: OwnedUnit | undefined
+  for (const ally of deployed(player)) {
+    const count = effectValue(units[ally.unitId].effects?.multipliers?.battlecry, ally.golden)
+    if (count <= repeats) continue
+    repeats = count
+    multiplier = ally
+  }
+  if (effect.kind === 'discover' || effect.kind === 'adapt') {
+    if (effect.kind === 'discover' && !deployed(player).some(ally => ally !== unit && raceOf(ally) === effect.race)) return
+    const request: ChoiceRequest = effect.kind === 'discover' ? { kind: 'discover', race: effect.race, exclude: unit.unitId }
+      : { kind: 'adapt', race: effect.race }
+    const count = effectValue(effect.count, unit.golden)
+    return {
+      request, remaining: count * repeats, source: effectSource(unit),
+      ...(multiplier ? { multiplier: { source: effectSource(multiplier), extraChoices: count * (repeats - 1) } } : {}),
     }
-    return
   }
-  if (effect.kind === 'adapt') {
-    return { request: { kind: 'adapt', race: effect.race }, remaining: effectValue(effect.count, unit.golden) * repeats }
-  }
+  let multiplied = false
   for (let i = 0; i < repeats && player.health > 0; i += 1) {
-    if (effect.kind === 'buff') applyBuff(state, player, unit, effect, target)
-    else if (effect.kind === 'summon') summon(state, player, unit, effect, slot)
-    else if (effect.kind === 'heroDamage') hurtHero(state, player, effectValue(effect.amount, unit.golden))
-    else if (effect.kind === 'copyOpponent') copyOpponent(state, player, unit, effectValue(effect.count, unit.golden))
+    let applied = false
+    if (effect.kind === 'buff') applied = applyBuff(state, player, unit, effect, 'battlecry', target)
+    else if (effect.kind === 'summon') applied = summon(state, player, unit, effect, slot)
+    else if (effect.kind === 'heroDamage') applied = hurtHero(state, player, unit, 'battlecry', effectValue(effect.amount, unit.golden))
+    else if (effect.kind === 'copyOpponent') applied = copyOpponent(state, player, unit, effectValue(effect.count, unit.golden))
+    if (multiplier && i > 0 && applied && !multiplied) {
+      recordEffect(player, multiplier, 'battlecryMultiplier', 'action', [{ id: unit.id }])
+      multiplied = true
+    }
   }
 }
 
-function magnetize(unit: OwnedUnit, host: OwnedUnit) {
-  host.attack += unit.attack
-  host.health += unit.health
-  for (const keyword of unit.keywords) if (keyword !== 'magnetic') addKeyword(host, keyword)
+function magnetize(player: Player, unit: OwnedUnit, host: OwnedUnit) {
+  const gain = applyGains(host, unit.attack, unit.health, unit.keywords.filter(keyword => keyword !== 'magnetic'))
   if (units[unit.unitId].effects?.deathrattle) {
     (host.deathrattles ??= []).push({ unitId: unit.unitId, golden: unit.golden })
   }
   if (unit.deathrattles) (host.deathrattles ??= []).push(...unit.deathrattles)
   addExtraCopies(host, unit.unitId, unit.copies)
   for (const [unitId, copies] of Object.entries(unit.extraCopies ?? {})) addExtraCopies(host, unitId, copies)
+  recordEffect(player, unit, 'magnetic', gain ? 'buff' : 'action', [gain ?? { id: host.id }])
 }
 
 function play(state: MatchState, player: Player, { unitId, slot, targetId, magnetic }: Extract<Command, { type: 'PlayUnit' }>): string | null {
@@ -394,7 +509,7 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
 
   player.bench.splice(index, 1)
   delete unit.shiftsInBench
-  if (magnetic && host) magnetize(unit, host)
+  if (magnetic && host) magnetize(player, unit, host)
   else {
     player.board[slot] = unit
     summoned(state, player, unit)
@@ -410,15 +525,28 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
     const triggered = typeof condition === 'object' ? condition.race === raceOf(unit)
       : !!effects?.[condition] || (condition === 'deathrattle' && !!unit.deathrattles?.length)
     if (!triggered) continue
-    hurtHero(state, player, effectValue(trigger.heroDamage, ally.golden))
-    applyBuff(state, player, ally, trigger.buff, unit)
+    hurtHero(state, player, ally, 'onPlay', effectValue(trigger.heroDamage, ally.golden))
+    applyBuff(state, player, ally, trigger.buff, 'onPlay', unit)
   }
   combineOnBoard(state, player, unit)
-  if (choice) offerChoice(state, player, choice.request, choice.remaining)
+  if (choice) offerChoice(state, player, choice)
   return null
 }
 
 export function recruit(state: MatchState, player: Player, command: Exclude<Command, { type: 'Ready' }>): string | null {
+  const previous = player.effects
+  const before = player.kind === 'human' ? deployed(player) : undefined
+  resetRecruitEffects(player)
+  const reason = resolveRecruitCommand(state, player, command)
+  if (before) {
+    if (reason === null) recordNewAuras(player, before)
+    else if (previous) player.effects = previous
+    else delete player.effects
+  }
+  return reason
+}
+
+function resolveRecruitCommand(state: MatchState, player: Player, command: Exclude<Command, { type: 'Ready' }>): string | null {
   if (command.type === 'ChooseOption') return chooseOption(state, player, command.choiceId, command.optionId)
   if (player.choice) return '请先完成当前选择。'
   switch (command.type) {
@@ -439,11 +567,18 @@ export function recruit(state: MatchState, player: Player, command: Exclude<Comm
       player.gold += economy.sell
       const effect = units[unit.unitId].effects?.sell
       if (effect) {
+        const attackGain = effectValue(effect.attack, unit.golden)
+        const healthGain = effectValue(effect.health, unit.golden)
+        const targets: EffectTarget[] = []
         for (const offer of player.shop) {
           if (!offer) continue
-          offer.attackBonus = (offer.attackBonus ?? 0) + effectValue(effect.attack, unit.golden)
-          offer.healthBonus = (offer.healthBonus ?? 0) + effectValue(effect.health, unit.golden)
+          offer.attackBonus = (offer.attackBonus ?? 0) + attackGain
+          offer.healthBonus = (offer.healthBonus ?? 0) + healthGain
+          if (attackGain || healthGain) {
+            targets.push({ id: offer.id, ...(attackGain ? { attackGain } : {}), ...(healthGain ? { healthGain } : {}) })
+          }
         }
+        if (targets.length) recordEffect(player, unit, 'sell', 'buff', targets)
       }
       return null
     }
@@ -468,25 +603,33 @@ export function recruit(state: MatchState, player: Player, command: Exclude<Comm
 }
 
 export function startRecruitTurn(state: MatchState, player: Player) {
+  resetRecruitEffects(player)
   for (const unit of deployed(player)) {
     const effect = units[unit.unitId].effects?.turnStart
-    if (effect && (!effect.afterWin || player.lastCombat?.won)) applyBuff(state, player, unit, effect)
+    if (effect && (!effect.afterWin || player.lastCombat?.won)) applyBuff(state, player, unit, effect, 'turnStart')
   }
   for (const unit of player.bench) {
     if (!unit.shiftsInBench && !units[unit.unitId].effects?.transformInBench) continue
+    const origin = unit.shiftsInBench ? 'BGS_029' : unit.unitId
+    const before = { attack: unit.attack, health: unit.health, keywords: unit.keywords, unitId: unit.unitId }
     addExtraCopies(unit, unit.unitId, unit.copies)
     unit.copies = 0
     unit.shiftsInBench = true
     unit.unitId = choose(state, recruitUnits).id
     Object.assign(unit, statsFor(unit.unitId, unit.golden))
+    if (unit.unitId !== before.unitId || unit.attack !== before.attack || unit.health !== before.health ||
+        unit.keywords.length !== before.keywords.length || unit.keywords.some((keyword, index) => keyword !== before.keywords[index])) {
+      recordEffect(player, { ...effectSource(unit), unitId: origin }, 'transform', 'action', [{ id: unit.id }])
+    }
   }
 }
 
 export function endRecruitTurn(state: MatchState, player: Player) {
+  resetRecruitEffects(player)
   finishChoices(state, player)
   for (const unit of deployed(player)) {
     const effect = units[unit.unitId].effects?.turnEnd
-    if (effect) applyBuff(state, player, unit, effect)
+    if (effect) applyBuff(state, player, unit, effect, 'turnEnd')
   }
 }
 

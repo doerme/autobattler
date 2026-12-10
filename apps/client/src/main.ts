@@ -5,9 +5,10 @@ import {
   BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
 } from '@autobattler/protocol'
 import type {
-  BattleView, Command, CommandMessage, Keyword, LobbyCommand, LobbySnapshot, Session, ShopOffer, Snapshot, UnitView,
+  BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, ShopOffer, Snapshot, UnitEffect, UnitView,
 } from '@autobattler/protocol'
 import { BattleScene } from './scene'
+import { effectGains, effectLook, effectTargetLook, keywordNames } from './unit-effects'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -23,6 +24,7 @@ const dom = {
   phase: element('phase'), timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'), slots: element('slots'),
+  recruitEffectStatus: element('recruit-effect-status'),
   placement: element('placement'), placementHint: element('placement-hint'), cancelPlacement: element('cancel-placement'),
   choice: element('recruit-choice'), choiceTitle: element('choice-title'), choiceOptions: element('choice-options'),
   connection: element('connection'), start: element<HTMLButtonElement>('start'), ready: element<HTMLButtonElement>('ready'),
@@ -35,10 +37,6 @@ const dom = {
 }
 
 const roles: Record<string, string> = { NONE: '中立', BEAST: '野兽', MECHANICAL: '机械', DEMON: '恶魔', DRAGON: '龙', MURLOC: '鱼人' }
-const keywordNames: Record<Keyword, string> = {
-  taunt: '嘲讽', shield: '圣盾', poisonous: '剧毒', reborn: '复生', windfury: '风怒', megaWindfury: '超级风怒',
-  charge: '冲锋', magnetic: '磁力',
-}
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
 const previewUnits = ['ICC_038', 'CFM_315', 'BGS_027']
 const previewBoard: (UnitView | null)[] = Array<null>(BOARD_SIZE).fill(null)
@@ -74,6 +72,10 @@ let noticeTimer: number | undefined
 let pendingTimer: number | undefined
 let roomRequest: 'create' | 'join' | undefined
 let scene: BattleScene | undefined
+let seenRecruitEffects = 0
+let recruitEffectTimer: number | undefined
+const recruitMarks = new Map<string, string>()
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const invites = new Map<number, string>()
 
 function readStoredSession(key: string): Session | undefined {
@@ -199,9 +201,12 @@ function resetRoom() {
   replayAvailable = false
   lastReportRound = 0
   pendingReport = undefined
+  seenRecruitEffects = 0
+  clearRecruitFeedback()
   invites.clear()
   renderChoice(undefined)
   dom.report.textContent = initialReport
+  scene?.clearEffects()
   scene?.setBoard(previewBoard)
 }
 
@@ -353,6 +358,7 @@ function connect(value: Session) {
     retryDelay = 500
     joined = true
     connection('已连接', true)
+    const previous = roomState
     roomState = message
     if (pending && (pending.accepted || pending.phaseId !== message.phaseId)) clearPending()
     if (message.type === 'Snapshot') {
@@ -360,7 +366,7 @@ function connect(value: Session) {
       clockOffset = message.serverTime - Date.now()
       dom.workspace.hidden = false
       startArena()
-      syncArena(message)
+      syncArena(message, previous)
     }
     render()
   })
@@ -413,7 +419,66 @@ function resultText(state: Snapshot, battle: BattleView): string {
   return `${prefix}${outcome}${loser === battle.ghostSeat ? '' : `，造成 ${battle.playerDamage} 点伤害`}。`
 }
 
-function syncArena(state: Snapshot) {
+function renderRecruitMarks() {
+  const cards = dom.workspace.querySelectorAll<HTMLElement>('[data-recruit-id]')
+  for (const card of cards) {
+    const color = recruitMarks.get(card.dataset.recruitId!)
+    card.classList.toggle('recruit-effect-card', !!color)
+    if (color) card.style.setProperty('--effect-ink', color)
+    else card.style.removeProperty('--effect-ink')
+  }
+}
+
+function clearRecruitFeedback() {
+  window.clearTimeout(recruitEffectTimer)
+  recruitMarks.clear()
+  dom.recruitEffectStatus.textContent = ''
+  delete dom.recruitEffectStatus.dataset.visible
+  renderRecruitMarks()
+}
+
+function showRecruitFeedback(state: Snapshot, events: readonly UnitEffect[]) {
+  if (!events.length) return
+  recruitMarks.clear()
+  const boardIds = new Set(state.you.board.flatMap(unit => unit ? [unit.id] : []))
+  const names = new Map([...state.you.board, ...state.you.bench, ...state.you.shop]
+    .flatMap(unit => unit ? [[unit.id, units[unit.unitId]?.name ?? '随从']] as const : []))
+  const descriptions = new Set<string>()
+  const visible = new Set<string>()
+  let color: string | undefined
+  for (const effect of events) {
+    const look = effectLook(effect)
+    const name = units[effect.unitId]?.name ?? '随从'
+    const label = `${effect.golden ? '金色' : ''}${name} · ${look.label}`
+    const targets = effect.targets.flatMap(target => {
+      const targetName = names.get(target.id)
+      const gains = effectGains(target)
+      return targetName && (gains || effect.outcome === 'summon') ? [`${targetName}${gains ? ` ${gains}` : ''}`] : []
+    })
+    descriptions.add([label, ...targets].join('，'))
+    const onBoard = boardIds.has(effect.sourceId) || effect.targets.some(target => boardIds.has(target.id))
+    const offBoardTargets = effect.targets.some(target => names.has(target.id) && !boardIds.has(target.id))
+    if (!scene || reducedMotion.matches || !onBoard || offBoardTargets) {
+      const gains = new Set(effect.targets.map(effectGains).filter(Boolean))
+      visible.add([label, gains.size === 1 ? [...gains][0] : ''].filter(Boolean).join(' · '))
+      color ??= look.color
+    }
+    recruitMarks.set(effect.sourceId, look.color)
+    for (const target of effect.targets) recruitMarks.set(target.id, effectTargetLook(effect, target, look).color)
+  }
+  const status = dom.recruitEffectStatus
+  status.toggleAttribute('data-visible', visible.size > 0)
+  if (color) status.style.setProperty('--effect-ink', color)
+  status.textContent = (visible.size ? [...visible].slice(0, 2) : [...descriptions]).join('　/　')
+  window.clearTimeout(recruitEffectTimer)
+  recruitEffectTimer = window.setTimeout(clearRecruitFeedback, 1450)
+}
+
+function syncArena(state: Snapshot, previous?: RoomState) {
+  if (previous?.phaseId !== state.phaseId) clearRecruitFeedback()
+  const effects = state.you.effects
+  const newEffects = effects && effects.revision > seenRecruitEffects ? effects.events : []
+  if (effects) seenRecruitEffects = Math.max(seenRecruitEffects, effects.revision)
   if (state.phase === 'combat' && state.battle) {
     if (battlePhase === state.phaseId) return
     clearSelection()
@@ -425,19 +490,25 @@ function syncArena(state: Snapshot) {
       showBattleReport()
       render()
     }
+    const elapsedMs = Math.max(0, state.serverTime - (state.battleStartedAt ?? state.serverTime))
+    if (elapsedMs < 1050) showRecruitFeedback(state, newEffects)
     if (!scene) finish()
     else {
       scene.setSpeed(speed)
       scene.play(battle, state.you.seat, {
-        elapsedMs: Math.max(0, state.serverTime - (state.battleStartedAt ?? state.serverTime)),
+        elapsedMs, recruitEffects: effects?.events,
         onFinish: finish,
       })
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) scene.skip()
+      if (reducedMotion.matches) scene.skip()
     }
     return
   }
   showBattleReport()
   scene?.setBoard(state.you.board, selectedSlot())
+  if (state.phase === 'recruit' && previous) {
+    scene?.showRecruitEffects(newEffects, reducedMotion.matches)
+    showRecruitFeedback(state, newEffects)
+  }
   if (state.phase === 'finished') {
     const rank = ownPlayer(state)?.rank
     dom.report.textContent = rank === 1 ? '你夺得了第一名。' : rank ? `本局结束，你获得第 ${rank} 名。` : '本局结束。'
@@ -726,6 +797,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
     button.classList.toggle('play-target', enabled && target)
     button.setAttribute('aria-pressed', String(!!unit && selectedId === unit.id))
     if (unit) {
+      button.dataset.recruitId = unit.id
       const action = target ? (placement ? ' · 选为战吼目标' : ' · 磁力合体') : ''
       button.setAttribute('aria-label', `${position} · ${name}${action} · ${unit.attack} 攻击 · ${unit.health} 生命`)
       button.title = [name, ...unitDetails(unit)].join('\n')
@@ -799,6 +871,7 @@ function renderShop(shop: Snapshot['you']['shop'] | undefined, enabled: boolean,
       return card
     }
     const unit = units[offer.unitId]
+    card.dataset.recruitId = offer.id
     const attack = unit.attack + (offer.attackBonus ?? 0)
     const health = unit.health + (offer.healthBonus ?? 0)
     appendUnitCard(card, unit, attack, health, economy.buy)
@@ -857,6 +930,7 @@ function renderBench(bench: UnitView[], enabled: boolean) {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'bench-unit'
+    button.dataset.recruitId = unit.id
     button.disabled = !enabled
     button.setAttribute('aria-pressed', String(selectedId === unit.id))
     button.title = unitDetails(unit).join('\n')
@@ -986,6 +1060,7 @@ function renderBattle(state?: Snapshot) {
   renderBench(bench, enabled)
   renderSelection(selected, enabled)
   renderChoice(state?.phase === 'recruit' ? state.you.choice : undefined)
+  if (recruitMarks.size) renderRecruitMarks()
   updateTimer()
 }
 

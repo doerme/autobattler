@@ -1,13 +1,15 @@
 import { economy, effectValue, summonPools, units } from '@autobattler/content'
 import type { BuffEffect, DamageEffect, SummonEffect, UnitDefinition } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
-import type { BattleView, CombatEvent, Keyword, UnitView } from '@autobattler/protocol'
-import { adjacentUnits, auraStats, copySummon, summonMultipliers } from './effects.ts'
+import type { BattleView, CombatEvent, Keyword, UnitEffect, UnitView } from '@autobattler/protocol'
+import { adjacentUnits, auraContributions, copySummon, summonMultipliers } from './effects.ts'
 import { nextInt } from './random.ts'
 
 type Side = 'left' | 'right'
 type Board = (UnitView | null)[]
 type Action = BuffEffect | DamageEffect | SummonEffect
+type EffectIdentity = Pick<UnitView, 'unitId' | 'golden'>
+type EffectTarget = UnitEffect['targets'][number]
 
 interface CombatUnit {
   definition: UnitDefinition
@@ -17,6 +19,7 @@ interface CombatUnit {
   rawAttack: number
   maxHealth: number
   auraHealth: number
+  auras: ReturnType<typeof auraContributions>
 }
 
 interface SummonPosition {
@@ -24,8 +27,13 @@ interface SummonPosition {
   after?: CombatUnit
 }
 
-interface EffectContext {
-  golden?: boolean
+interface EffectFeedback {
+  trigger: UnitEffect['trigger']
+  identity?: EffectIdentity
+  onApplied?: () => void
+}
+
+interface EffectContext extends EffectFeedback {
   subject?: CombatUnit
   position?: SummonPosition
   initialDragons?: number
@@ -36,6 +44,16 @@ interface Hit {
   source: CombatUnit
   target: CombatUnit
   amount: number
+}
+
+interface HitGroup {
+  hits: Hit[]
+  feedback?: EffectFeedback
+}
+
+interface AttackTarget {
+  unit: CombatUnit
+  changedTargets: boolean
 }
 
 interface ShieldLoss {
@@ -52,7 +70,7 @@ const hasKeyword = (unit: CombatUnit, keyword: Keyword) => unit.view.keywords.in
 
 function combatUnit(view: UnitView, side: Side, slot: number, maxHealth = view.health): CombatUnit {
   return {
-    definition: units[view.unitId], view, side, slot, rawAttack: view.attack, maxHealth, auraHealth: 0,
+    definition: units[view.unitId], view, side, slot, rawAttack: view.attack, maxHealth, auraHealth: 0, auras: [],
   }
 }
 
@@ -74,7 +92,8 @@ export function simulateBattle(
   const fallenMechs: Record<Side, CombatUnit[]> = { left: [], right: [] }
   const shieldLosses: ShieldLoss[] = []
   const events: CombatEvent[] = []
-  const withinLimit = () => events.length < maxEvents
+  let gameplayEvents = 0
+  const withinLimit = () => gameplayEvents < maxEvents
   const usedIds = new Set([...formation.left, ...formation.right].map(unit => unit.view.id))
   let random = seed
   let tokenId = 0
@@ -87,26 +106,66 @@ export function simulateBattle(
     return options[index]
   }
 
+  function emit(event: Exclude<CombatEvent, { type: 'Effect' }>) {
+    events.push(event)
+    gameplayEvents += 1
+  }
+
+  function emitEffect(source: UnitView, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'],
+    targets: EffectTarget[], { identity = source, onApplied }: Omit<EffectFeedback, 'trigger'> = {}) {
+    if (!targets.length) return
+    const { unitId, golden } = identity
+    onApplied?.()
+    events.push({ type: 'Effect', effect: { trigger, outcome, sourceId: source.id, unitId, golden, targets } })
+  }
+
   function update(unit: CombatUnit) {
     const { id, attack, health, keywords } = unit.view
-    events.push({ type: 'Update', unitId: id, attack, health, keywords: [...keywords] })
+    emit({ type: 'Update', unitId: id, attack, health, keywords: [...keywords] })
   }
 
   function reconcileAuras() {
     const views = { left: living('left').map(unit => unit.view), right: living('right').map(unit => unit.view) }
+    const targetsBySource = new Map<UnitView, EffectTarget[]>()
     for (const side of sides) {
       for (const unit of living(side)) {
-        const aura = auraStats(unit.view, views[side], views[opposite[side]])
-        const attack = stat(unit.rawAttack + aura.attack)
+        const contributions = auraContributions(unit.view, views[side], views[opposite[side]])
+        let auraAttack = 0
+        let auraHealth = 0
+        for (const contribution of contributions) {
+          auraAttack += contribution.attack
+          auraHealth += contribution.health
+        }
+        const attack = stat(unit.rawAttack + auraAttack)
         // A health gain raises current health. Losing an aura lowers the maximum and clips excess health.
-        const health = stat(Math.min(unit.maxHealth + aura.health,
-          unit.view.health + Math.max(0, aura.health - unit.auraHealth)))
-        unit.auraHealth = aura.health
+        const health = stat(Math.min(unit.maxHealth + auraHealth,
+          unit.view.health + Math.max(0, auraHealth - unit.auraHealth)))
+        const previous = unit.auras
+        unit.auras = contributions
+        unit.auraHealth = auraHealth
         if (attack === unit.view.attack && health === unit.view.health) continue
+
+        // Attribute only the visible part of each new contribution, including when stats are capped.
+        let remainingAttack = Math.max(0, attack - unit.view.attack)
+        let remainingHealth = Math.max(0, health - unit.view.health)
+        for (const contribution of contributions) {
+          const { source } = contribution
+          const prior = previous.find(aura => aura.source === source)
+          const attackGain = Math.max(0, Math.min(remainingAttack, contribution.attack - (prior?.attack ?? 0)))
+          const healthGain = Math.max(0, Math.min(remainingHealth, contribution.health - (prior?.health ?? 0)))
+          if (!attackGain && !healthGain) continue
+          remainingAttack -= attackGain
+          remainingHealth -= healthGain
+          const targets = targetsBySource.get(source) ?? []
+          targets.push({ id: unit.view.id, ...(attackGain > 0 && { attackGain }), ...(healthGain > 0 && { healthGain }) })
+          targetsBySource.set(source, targets)
+        }
+
         Object.assign(unit.view, { attack, health })
         update(unit)
       }
     }
+    for (const [source, targets] of targetsBySource) emitEffect(source, 'aura', 'buff', targets)
   }
 
   function buffTargets(source: CombatUnit, effect: BuffEffect, subject?: CombatUnit): CombatUnit[] {
@@ -137,12 +196,13 @@ export function simulateBattle(
   }
 
   function buff(source: CombatUnit, effect: BuffEffect, context: EffectContext) {
-    const golden = context.golden ?? source.view.golden
+    const { golden } = context.identity ?? source.view
     const scale = effect.scale === 'sourceAttack' ? source.view.attack
       : effect.scale === 'friendlyDragons' ? dragonCount(source.side) : 1
     const attackGain = effectValue(effect.attack, golden) * scale
     const healthGain = effectValue(effect.health, golden) * scale
     const repeats = effect.repeats === undefined ? 1 : effectValue(effect.repeats, golden)
+    const applied = new Map<string, EffectTarget>()
     for (let i = 0; i < repeats && withinLimit(); i += 1) {
       for (const target of buffTargets(source, effect, context.subject)) {
         const { view } = target
@@ -150,6 +210,15 @@ export function simulateBattle(
         const health = stat(view.health + healthGain)
         const keyword = effect.keyword && !hasKeyword(target, effect.keyword) ? effect.keyword : undefined
         if (attack === view.attack && health === view.health && !keyword) continue
+        const attackChange = attack - view.attack
+        const healthChange = health - view.health
+        if (attackChange > 0 || healthChange > 0 || keyword) {
+          const feedback = applied.get(view.id) ?? { id: view.id }
+          if (attackChange > 0) feedback.attackGain = (feedback.attackGain ?? 0) + attackChange
+          if (healthChange > 0) feedback.healthGain = (feedback.healthGain ?? 0) + healthChange
+          if (keyword) (feedback.keywords ??= []).push(keyword)
+          applied.set(view.id, feedback)
+        }
         target.rawAttack = stat(target.rawAttack + attackGain)
         target.maxHealth = stat(target.maxHealth + healthGain)
         Object.assign(view, { attack, health })
@@ -157,6 +226,7 @@ export function simulateBattle(
         update(target)
       }
     }
+    emitEffect(source.view, context.trigger, 'buff', [...applied.values()], context)
   }
 
   function insertSummon(position: SummonPosition, unit: CombatUnit) {
@@ -174,7 +244,7 @@ export function simulateBattle(
       board[to] = moved
       board[from] = null
       moved.slot = to
-      events.push({ type: 'Move', unitId: moved.view.id, slot: to })
+      emit({ type: 'Move', unitId: moved.view.id, slot: to })
     }
 
     const freeOnRight = board.indexOf(null, slot)
@@ -189,7 +259,7 @@ export function simulateBattle(
     board[slot] = unit
     order.splice(index, 0, unit)
     position.after = unit
-    events.push({ type: 'Summon', side, slot, unit: structuredClone(unit.view) })
+    emit({ type: 'Summon', side, slot, unit: structuredClone(unit.view) })
   }
 
   function spawn(position: SummonPosition, view: Omit<UnitView, 'id'>, maxHealth: number): CombatUnit | undefined {
@@ -204,7 +274,9 @@ export function simulateBattle(
     reconcileAuras()
     for (const observer of living(side)) {
       const trigger = observer.definition.effects?.onSummon
-      if (observer !== unit && trigger?.race === unit.definition.race) buff(observer, trigger.buff, { subject: unit })
+      if (observer !== unit && trigger?.race === unit.definition.race) {
+        buff(observer, trigger.buff, { trigger: 'onSummon', subject: unit })
+      }
     }
     return unit
   }
@@ -222,75 +294,99 @@ export function simulateBattle(
     }, maxHealth)
   }
 
-  function summonMinion(source: CombatUnit, position: SummonPosition, definition: UnitDefinition,
-    golden: boolean, keyword?: Keyword) {
-    const multipliers = summonMultipliers(living(source.side).map(unit => unit.view))
-    const original = spawnBase(position, definition, golden, keyword)
-    if (!original) return
-
-    // Khadgar copies the minion after summon buffs. Each copy can trigger earlier Khadgars and summon buffs again.
-    copySummon(original, multipliers, unit => {
-      const { unitId, golden, keywords, health } = unit.view
-      return spawn(position, {
-        unitId, golden, keywords, attack: unit.rawAttack, health: stat(health - unit.auraHealth),
-      }, unit.maxHealth)
-    })
-  }
-
   function summon(source: CombatUnit, effect: SummonEffect, context: EffectContext) {
-    const golden = context.golden ?? source.view.golden
+    const { golden } = context.identity ?? source.view
     const side = effect.side === 'enemy' ? opposite[source.side] : source.side
     const position = context.position?.side === side ? context.position
       : { side, after: side === source.side ? source : formation[side].at(-1) }
     const count = effectValue(effect.count, golden) * (effect.scale === 'sourceAttack' ? source.view.attack : 1)
     const pool = effect.pool
     const canSummon = () => withinLimit() && boards[side].includes(null)
+    const originals: EffectTarget[] = []
+    const copiesBySource = new Map<UnitView, EffectTarget[]>()
+
+    function summonMinion(definition: UnitDefinition, isGolden: boolean) {
+      const multipliers = summonMultipliers(living(source.side).map(unit => unit.view))
+      const original = spawnBase(position, definition, isGolden, effect.keyword)
+      if (!original) return
+      originals.push({ id: original.view.id })
+
+      // Khadgar copies the minion after summon buffs. Each copy can trigger earlier Khadgars and summon buffs again.
+      copySummon(original, multipliers, (unit, multiplier) => {
+        const { unitId, golden, keywords, health } = unit.view
+        const copy = spawn(position, {
+          unitId, golden, keywords, attack: unit.rawAttack, health: stat(health - unit.auraHealth),
+        }, unit.maxHealth)
+        if (copy) {
+          const targets = copiesBySource.get(multiplier) ?? []
+          targets.push({ id: copy.view.id })
+          copiesBySource.set(multiplier, targets)
+        }
+        return copy
+      })
+    }
+
     if (typeof pool === 'object') {
       for (let i = 0; i < count && canSummon(); i += 1) {
-        summonMinion(source, position, units[pool.unitId], golden && !!pool.golden, effect.keyword)
+        summonMinion(units[pool.unitId], golden && !!pool.golden)
       }
-      return
-    }
-    if (pool === 'fallenMechs') {
+    } else if (pool === 'fallenMechs') {
       for (const mech of fallenMechs[side].slice(0, count)) {
         if (!canSummon()) break
-        summonMinion(source, position, mech.definition, mech.view.golden, effect.keyword)
+        summonMinion(mech.definition, mech.view.golden)
       }
-      return
+    } else {
+      const choices = summonPools[pool].filter(definition => definition.id !== source.view.unitId)
+      if (!choices.length) return
+      for (let i = 0; i < count && canSummon(); i += 1) summonMinion(choose(choices)!, false)
     }
-    const choices = summonPools[pool].filter(definition => definition.id !== source.view.unitId)
-    if (!choices.length) return
-    for (let i = 0; i < count && canSummon(); i += 1) {
-      summonMinion(source, position, choose(choices)!, false, effect.keyword)
-    }
+    // All actors in the group exist after their summons and reactions have run.
+    emitEffect(source.view, context.trigger, 'summon', originals, context)
+    for (const [multiplier, targets] of copiesBySource) emitEffect(multiplier, 'summonMultiplier', 'summon', targets)
   }
 
-  function hitAll(hits: Hit[], attacker?: CombatUnit): number {
+  function hitAll(groups: HitGroup[], attacker?: CombatUnit): number {
     const damaged: Hit[] = []
     let overkills = 0
-    for (const hit of hits) {
-      const { source, target, amount } = hit
-      if (amount <= 0 || !alive(target)) continue
-      const { view } = target
-      if (hasKeyword(target, 'shield')) {
-        view.keywords = view.keywords.filter(keyword => keyword !== 'shield')
-        events.push({ type: 'ShieldBroken', unitId: view.id })
-        shieldLosses.push({ unit: target, observers: living(target.side) })
-      } else {
-        if (source === attacker && target.side !== source.side && amount > view.health) overkills += 1
-        view.health = hasKeyword(source, 'poisonous') ? 0 : Math.max(0, view.health - amount)
-        events.push({ type: 'Damage', unitId: view.id, amount, health: view.health })
-        damaged.push(hit)
+    for (const { hits, feedback } of groups) {
+      if (feedback) {
+        // Each group has distinct targets. A shield absorbs the hit and still consumes a charge.
+        const applicable = hits.filter(({ target, amount }) => amount > 0 && alive(target))
+        if (applicable.length) {
+          emitEffect(applicable[0].source.view, feedback.trigger, 'damage',
+            applicable.map(({ target }) => ({ id: target.view.id })), feedback)
+        }
+      }
+      for (const hit of hits) {
+        const { source, target, amount } = hit
+        if (amount <= 0 || !alive(target)) continue
+        const { view } = target
+        if (hasKeyword(target, 'shield')) {
+          emitEffect(view, 'shield', 'action', [{ id: view.id }])
+          view.keywords = view.keywords.filter(keyword => keyword !== 'shield')
+          emit({ type: 'ShieldBroken', unitId: view.id })
+          shieldLosses.push({ unit: target, observers: living(target.side) })
+        } else {
+          if (source === attacker && target.side !== source.side && amount > view.health) overkills += 1
+          const health = Math.max(0, view.health - amount)
+          const poisonous = hasKeyword(source, 'poisonous')
+          if (poisonous && health > 0) {
+            emitEffect(source.view, 'poisonous', 'damage', [{ id: view.id }])
+          }
+          view.health = poisonous ? 0 : health
+          emit({ type: 'Damage', unitId: view.id, amount, health: view.health })
+          damaged.push(hit)
+        }
       }
     }
     // Finish simultaneous damage before reacting. Mortally wounded units still occupy their slots here.
     for (const { source, target } of damaged) {
       const effect = target.definition.effects?.onDamage
-      if (effect) summon(target, effect, {})
+      if (effect) summon(target, effect, { trigger: 'onDamage' })
       if (target.view.health > 0 || source.side === target.side) continue
       for (const observer of living(source.side)) {
         const trigger = observer.definition.effects?.onAllyKill
-        if (trigger?.race === source.definition.race) buff(observer, trigger.buff, { subject: source })
+        if (trigger?.race === source.definition.race) buff(observer, trigger.buff, { trigger: 'onAllyKill', subject: source })
       }
     }
     return overkills
@@ -301,7 +397,7 @@ export function simulateBattle(
       for (const observer of observers) {
         const trigger = observer.definition.effects?.onShieldLost
         if (trigger && alive(observer) && (!trigger.othersOnly || observer !== unit)) {
-          buff(observer, trigger, { subject: unit })
+          buff(observer, trigger, { trigger: 'onShieldLost', subject: unit })
         }
       }
     }
@@ -312,7 +408,7 @@ export function simulateBattle(
   }
 
   function damage(source: CombatUnit, effect: DamageEffect, context: EffectContext): number {
-    const golden = context.golden ?? source.view.golden
+    const { golden } = context.identity ?? source.view
     const repeats = effect.repeats === undefined ? 1 : effectValue(effect.repeats, golden)
     const scale = effect.scale === 'friendlyDragons' ? context.initialDragons ?? dragonCount(source.side) : 1
     const amount = stat(effectValue(effect.amount, golden) * scale)
@@ -322,12 +418,12 @@ export function simulateBattle(
       const enemies = living(opposite[source.side])
       const target = effect.target === 'randomEnemy' ? choose(enemies) : enemies[0]
       const targets = effect.target === 'all' ? [...living('left'), ...living('right')] : target ? [target] : []
-      overkills += hitAll(targets.map(target => ({ source, target, amount })), context.attacker)
+      overkills += hitAll([{ hits: targets.map(target => ({ source, target, amount })), feedback: context }], context.attacker)
     }
     return overkills
   }
 
-  function applyEffect(source: CombatUnit, effect: Action, context: EffectContext = {}) {
+  function applyEffect(source: CombatUnit, effect: Action, context: EffectContext) {
     switch (effect.kind) {
       case 'buff': buff(source, effect, context); break
       case 'summon': summon(source, effect, context); break
@@ -335,9 +431,16 @@ export function simulateBattle(
     }
   }
 
-  function deathrattleMultiplier(allies: readonly CombatUnit[]): number {
-    return allies.reduce((multiplier, unit) => Math.max(multiplier,
-      effectValue(unit.definition.effects?.multipliers?.deathrattle, unit.view.golden)), 1)
+  function deathrattleMultiplier(allies: readonly CombatUnit[]) {
+    let count = 1
+    let source: UnitView | undefined
+    for (const unit of allies) {
+      const multiplier = effectValue(unit.definition.effects?.multipliers?.deathrattle, unit.view.golden)
+      if (multiplier <= count) continue
+      count = multiplier
+      source = unit.view
+    }
+    return { count, source }
   }
 
   function resolveDeaths() {
@@ -350,7 +453,7 @@ export function simulateBattle(
       const summonsBeforeDeaths = summons
       for (const unit of dead) {
         boards[unit.side][unit.slot] = null
-        events.push({ type: 'Death', unitId: unit.view.id })
+        emit({ type: 'Death', unitId: unit.view.id })
         if (unit.definition.race === 'MECHANICAL') fallenMechs[unit.side].push(unit)
       }
       const observers = { left: living('left'), right: living('right') }
@@ -360,22 +463,31 @@ export function simulateBattle(
       for (const unit of dead) {
         const position = { side: unit.side, after: unit }
         const rattles = [{ unitId: unit.view.unitId, golden: unit.view.golden }, ...(unit.view.deathrattles ?? [])]
-        for (const { unitId, golden } of rattles) {
-          const effect = units[unitId]?.effects?.deathrattle
+        for (const identity of rattles) {
+          const effect = units[identity.unitId]?.effects?.deathrattle
           if (!effect) continue
-          const repeats = summons === summonsBeforeDeaths ? multipliers[unit.side] : deathrattleMultiplier(living(unit.side))
-          for (let i = 0; i < repeats && withinLimit(); i += 1) applyEffect(unit, effect, { golden, position })
+          const { count, source } = summons === summonsBeforeDeaths ? multipliers[unit.side] : deathrattleMultiplier(living(unit.side))
+          let reported = false
+          const onApplied = source && (() => {
+            if (reported) return
+            reported = true
+            emitEffect(source, 'deathrattleMultiplier', 'action', [{ id: unit.view.id }])
+          })
+          for (let i = 0; i < count && withinLimit(); i += 1) {
+            applyEffect(unit, effect, { trigger: 'deathrattle', identity, position, onApplied: i > 0 ? onApplied : undefined })
+          }
         }
         if (hasKeyword(unit, 'reborn')) reborn.push({ unit, position })
         for (const observer of observers[unit.side]) {
           const trigger = observer.definition.effects?.onAllyDeath
           if (alive(observer) && trigger?.race === unit.definition.race) {
-            applyEffect(observer, trigger.action, { subject: unit })
+            applyEffect(observer, trigger.action, { trigger: 'onAllyDeath', subject: unit })
           }
         }
       }
       for (const { unit, position } of reborn) {
-        spawnBase(position, unit.definition, unit.view.golden, undefined, true)
+        const reborn = spawnBase(position, unit.definition, unit.view.golden, undefined, true)
+        if (reborn) emitEffect(unit.view, 'reborn', 'summon', [{ id: reborn.view.id }])
       }
     }
     for (const side of sides) formation[side] = formation[side].filter(unit => present(unit) || unit === lastAttacker[side])
@@ -396,48 +508,61 @@ export function simulateBattle(
         const unit = starters[side][i]
         const effect = unit?.definition.effects?.combatStart
         if (effect && alive(unit)) {
-          damage(unit, effect, { initialDragons: dragons[side] })
+          damage(unit, effect, { trigger: 'combatStart', initialDragons: dragons[side] })
           resolveDeaths()
         }
       }
     }
   }
 
-  function attackTarget(attacker: CombatUnit): CombatUnit | undefined {
+  function attackTarget(attacker: CombatUnit): AttackTarget | undefined {
     const enemies = living(opposite[attacker.side])
     if (!enemies.length) return undefined
+    const taunts = enemies.filter(unit => hasKeyword(unit, 'taunt'))
+    const normalTargets = taunts.length ? taunts : enemies
     if (attacker.definition.effects?.attackTarget === 'lowestAttack') {
       const minimum = Math.min(...enemies.map(unit => unit.view.attack))
-      return choose(enemies.filter(unit => unit.view.attack === minimum))
+      const targets = enemies.filter(unit => unit.view.attack === minimum)
+      return {
+        unit: choose(targets)!,
+        changedTargets: targets.length !== normalTargets.length || targets.some((unit, index) => unit !== normalTargets[index]),
+      }
     }
-    const taunts = enemies.filter(unit => hasKeyword(unit, 'taunt'))
-    return choose(taunts.length ? taunts : enemies)
+    return { unit: choose(normalTargets)!, changedTargets: false }
   }
 
-  function strike(attacker: CombatUnit, target: CombatUnit) {
-    events.push({ type: 'Attack', attackerId: attacker.view.id, targetId: target.view.id })
+  function strike(attacker: CombatUnit, { unit: target, changedTargets }: AttackTarget, extraSwing = false) {
+    emit({ type: 'Attack', attackerId: attacker.view.id, targetId: target.view.id })
+    const targets = [{ id: target.view.id }]
+    if (extraSwing) emitEffect(attacker.view, 'windfury', 'action', targets)
+    if (changedTargets) emitEffect(attacker.view, 'attackTarget', 'action', targets)
     const multiplier = effectValue(attacker.definition.effects?.attackMultiplier, attacker.view.golden)
     if (multiplier > 1) {
+      const before = attacker.view.attack
       const gain = (multiplier - 1) * attacker.view.attack
       attacker.rawAttack = stat(attacker.rawAttack + gain)
       attacker.view.attack = stat(attacker.view.attack + gain)
       update(attacker)
+      const attackGain = attacker.view.attack - before
+      if (attackGain > 0) emitEffect(attacker.view, 'attackMultiplier', 'buff', [{ id: attacker.view.id, attackGain }])
     }
-    const hits: Hit[] = [
+    const groups: HitGroup[] = [{ hits: [
       { source: attacker, target, amount: attacker.view.attack },
       { source: target, target: attacker, amount: target.view.attack },
-    ]
+    ] }]
     if (attacker.definition.effects?.cleave) {
-      for (const neighbor of adjacentUnits(boards[target.side], target.slot)) {
-        hits.push({ source: attacker, target: neighbor, amount: attacker.view.attack })
-      }
+      const neighbors = adjacentUnits(boards[target.side], target.slot)
+      groups.push({
+        hits: neighbors.map(target => ({ source: attacker, target, amount: attacker.view.attack })),
+        feedback: { trigger: 'cleave' },
+      })
     }
     const effect = attacker.definition.effects?.overkill
     const position = { side: attacker.side, after: attacker }
     // Overkill damage is still part of the attack. Its next target must already be alive before deathrattles.
-    for (let pending = hitAll(hits, attacker); effect && pending > 0 && withinLimit(); pending -= 1) {
-      if (effect.kind === 'summon') summon(attacker, effect, { position })
-      else pending += damage(attacker, effect, { attacker })
+    for (let pending = hitAll(groups, attacker); effect && pending > 0 && withinLimit(); pending -= 1) {
+      if (effect.kind === 'summon') summon(attacker, effect, { trigger: 'overkill', position })
+      else pending += damage(attacker, effect, { trigger: 'overkill', attacker })
     }
     resolveDeaths()
   }
@@ -468,7 +593,7 @@ export function simulateBattle(
     for (let i = 1; i < swings && withinLimit() && alive(attacker) && attacker.view.attack > 0; i += 1) {
       const nextTarget = attackTarget(attacker)
       if (!nextTarget) break
-      strike(attacker, nextTarget)
+      strike(attacker, nextTarget, true)
     }
   }
 

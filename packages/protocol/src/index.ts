@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 export const BOARD_SIZE = 7
 export const MAX_PLAYERS = 8
 export const HOST_SEAT = 0
@@ -64,6 +64,19 @@ const choiceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ id, kind: z.literal('adapt'), options: z.array(z.strictObject({ id, label: z.string() })).length(3) }),
 ])
 
+const unitEffectSchema = z.strictObject({
+  trigger: z.enum([
+    'battlecry', 'deathrattle', 'combatStart', 'onSummon', 'onDamage', 'onAllyDeath', 'onAllyKill', 'onShieldLost',
+    'overkill', 'reborn', 'cleave', 'windfury', 'poisonous', 'shield', 'attackMultiplier', 'attackTarget', 'aura', 'heroImmune',
+    'onPlay', 'onHeroDamage', 'turnStart', 'turnEnd', 'discover', 'adapt', 'magnetic', 'sell', 'transform',
+    'summonMultiplier', 'battlecryMultiplier', 'deathrattleMultiplier',
+  ]),
+  outcome: z.enum(['buff', 'summon', 'damage', 'action']),
+  sourceId: id, unitId: id, golden: z.boolean(),
+  targets: z.array(z.strictObject({ id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional() })),
+})
+const recruitEffectsSchema = z.strictObject({ revision: z.number().int().positive(), events: z.array(unitEffectSchema) })
+
 export const combatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('Attack'), attackerId: id, targetId: id }),
   z.strictObject({ type: z.literal('Damage'), unitId: id, amount: z.number().int().positive(), health: z.number().int().nonnegative() }),
@@ -72,6 +85,7 @@ export const combatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('Death'), unitId: id }),
   z.strictObject({ type: z.literal('Summon'), side: z.enum(['left', 'right']), slot: index, unit: unitSchema }),
   z.strictObject({ type: z.literal('Move'), unitId: id, slot: index }),
+  z.strictObject({ type: z.literal('Effect'), effect: unitEffectSchema }),
 ])
 
 const battleSchema = z.strictObject({
@@ -102,6 +116,7 @@ export const snapshotSchema = z.strictObject({
     }).nullable()),
     board, bench: z.array(unitSchema).max(BOARD_SIZE),
     choice: choiceSchema.nullable().optional(),
+    effects: recruitEffectsSchema.optional(),
   }),
   players: z.array(z.strictObject({
     seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
@@ -132,6 +147,8 @@ export type Keyword = z.infer<typeof keywordSchema>
 export type UnitView = z.infer<typeof unitSchema>
 export type ShopOffer = NonNullable<z.infer<typeof snapshotSchema>['you']['shop'][number]>
 export type RecruitChoice = z.infer<typeof choiceSchema>
+export type RecruitEffects = z.infer<typeof recruitEffectsSchema>
+export type UnitEffect = z.infer<typeof unitEffectSchema>
 export type CombatEvent = z.infer<typeof combatEventSchema>
 export type BattleView = z.infer<typeof battleSchema>
 export type LobbySnapshot = z.infer<typeof lobbySnapshotSchema>
