@@ -170,6 +170,7 @@ export class EffectLayer {
   private readonly canvas = document.createElement('canvas')
   private readonly context = this.canvas.getContext('2d')
   private readonly labels = document.createElement('div')
+  private impactLabel?: HTMLSpanElement
   private readonly flashes: Flash[] = []
   private width = 0
   private height = 0
@@ -300,9 +301,52 @@ export class EffectLayer {
     label.style.opacity = opacity.toFixed(2)
   }
 
+  drawPlayerImpact(source: Point, target: Point, foot: Point, scale: number,
+    progress: number, name: string, amount: number): void {
+    const ctx = this.context
+    const radius = MathUtils.clamp(scale * 0.86, 14, 54)
+    if (progress < 0) {
+      if (ctx) {
+        transfer(ctx, source, target, { color: '#ff8175', pattern: 'bolt' }, radius * 1.25,
+          (1 + progress) * 0.34, true)
+        this.painted = true
+      }
+      return
+    }
+
+    if (ctx) {
+      burst(ctx, { color: '#ff776c', pattern: 'flare' }, { foot, head: target }, radius * 1.35, progress, 1.3, true)
+      ctx.save()
+      ctx.strokeStyle = '#fff2d7'
+      ctx.lineWidth = 2.5
+      ctx.globalAlpha = Math.max(0, 1 - progress * 3)
+      ctx.beginPath()
+      ctx.ellipse(target.x, target.y, radius * (0.32 + progress * 2.9), radius * (0.24 + progress * 1.9), 0, 0, TAU)
+      ctx.stroke()
+      ctx.restore()
+      this.painted = true
+    }
+
+    if (!this.impactLabel) {
+      const label = this.makeLabel('', '#ffbdad')
+      label.classList.add('player-impact-tag')
+      const damage = document.createElement('strong')
+      damage.textContent = `−${amount}`
+      label.append(damage, `${name}受到伤害`)
+      label.hidden = false
+      this.impactLabel = label
+    }
+    const x = MathUtils.clamp(target.x, 86, this.width - 86)
+    const y = MathUtils.clamp(target.y - 13 - smooth(progress) * 25, 32, this.height - 36)
+    this.impactLabel.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`
+    this.impactLabel.style.opacity = String(1 - smooth((progress - 0.62) / 0.38))
+  }
+
   clear(): void {
     for (const flash of this.flashes) this.remove(flash)
     this.flashes.length = 0
+    this.impactLabel?.remove()
+    this.impactLabel = undefined
     this.context?.clearRect(0, 0, this.width, this.height)
     this.painted = false
   }

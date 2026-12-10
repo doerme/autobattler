@@ -91,7 +91,9 @@ function arcaneInlay(group: Group): void {
   engraving(group, y, detail, [[-0.24, 0], [0, -0.24], [0.24, 0], [0, 0.24], [-0.24, 0]])
 }
 
-function padInstances(group: Group): void {
+function padInstances(group: Group): Group {
+  const farRow = new Group()
+  group.add(farRow)
   const mount = new CylinderGeometry(0.96, 1.025, 0.10, 10)
   const bevel = new CylinderGeometry(0.88, 0.95, 0.12, 10)
   const plate = new CylinderGeometry(0.866, 0.866, 0.018, 10)
@@ -120,11 +122,13 @@ function padInstances(group: Group): void {
       plates.setMatrixAt(slot, transform.makeTranslation(x, 0.255, z))
       rings.setMatrixAt(slot, transform.makeTranslation(x, PAD_Y + 0.002, z))
     }
-    group.add(mounts, bevels, plates, rings)
+    const row = friendly ? group : farRow
+    row.add(mounts, bevels, plates, rings)
   }
+  return farRow
 }
 
-export function createArena(): Group {
+export function createArena() {
   const group = new Group()
   const trim = new MeshStandardMaterial({ color: 0x6465ae, metalness: 0.53, roughness: 0.41 })
   const frame = new MeshStandardMaterial({ color: 0x363e65, metalness: 0.19, roughness: 0.59 })
@@ -149,7 +153,7 @@ export function createArena(): Group {
   group.add(rivets)
 
   arcaneInlay(group)
-  padInstances(group)
+  const farRow = padInstances(group)
 
   const ambient = new HemisphereLight(0xe4eeff, 0x302855, 1.76)
   const key = new DirectionalLight(0xfff4ea, 2.18)
@@ -159,7 +163,7 @@ export function createArena(): Group {
   const violet = new DirectionalLight(0xa498ff, 1.16)
   violet.position.set(7, 6, -6)
   group.add(ambient, key, cool, violet)
-  return group
+  return { group, farRow }
 }
 
 export function makeRing(inner: number, outer: number, color: number, opacity = 1): Mesh<RingGeometry, MeshBasicMaterial> {

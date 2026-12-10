@@ -26,10 +26,22 @@ interface Playback {
   cursor: number
   beatMs: number
   duration: number
+  impact?: PlayerImpact & { at: number }
+  impactPlayed: boolean
+  reduced: boolean
   ownSide: 'left' | 'right'
   startedAt: number
   offset: number
+  onImpact: (impact: PlayerImpact) => void
   onFinish: () => void
+}
+
+export interface PlayerImpact {
+  near: boolean
+  seat: number
+  name: string
+  amount: number
+  health: number
 }
 
 interface Effect {
@@ -63,6 +75,8 @@ interface Actor {
 const INTRO_MS = 420
 const OUTRO_MS = 520
 const STRIKE_MS = 640
+const PLAYER_IMPACT_TRAVEL_MS = 260
+const PLAYER_IMPACT_HOLD_MS = 720
 const IMPACT = 0.43
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
@@ -76,7 +90,14 @@ const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb8
 const clamp01 = (value: number) => MathUtils.clamp(value, 0, 1)
 const smooth = (value: number) => MathUtils.smoothstep(value, 0, 1)
 
-function timeline(battle: BattleView, ownSeat: number, offset: number, onFinish: () => void): Playback {
+export function battleSides(battle: BattleView, seat: number) {
+  const near = seat === battle.rightSeat && seat !== battle.ghostSeat ? 'right' : 'left'
+  return { near, far: near === 'right' ? 'left' : 'right' } as const
+}
+
+function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: number, options: {
+  impact?: PlayerImpact; reduced: boolean; onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
+}): Playback {
   const attacks: Playback['attacks'] = []
   const outcomes: { beat: number; event: Outcome; offset: number }[] = []
   let cueOffset = 0
@@ -91,18 +112,22 @@ function timeline(battle: BattleView, ownSeat: number, offset: number, onFinish:
       outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
     }
   }
-  const budget = economy.maxBattleMs - INTRO_MS - OUTRO_MS - 510
+  const tail = options.impact ? PLAYER_IMPACT_TRAVEL_MS + PLAYER_IMPACT_HOLD_MS : 0
+  const budget = economy.maxBattleMs - INTRO_MS - OUTRO_MS - tail - 510
   const beatMs = Math.min(STRIKE_MS, budget / Math.max(1, attacks.length))
   const cues = outcomes.map(({ beat, event, offset: within }) => ({
     time: INTRO_MS + (beat + within) * beatMs,
     beatMs,
     event,
   }))
+  const end = INTRO_MS + attacks.length * beatMs + OUTRO_MS
   return {
     attacks, cues, cursor: 0, beatMs,
-    duration: INTRO_MS + attacks.length * beatMs + OUTRO_MS,
-    ownSide: ownSeat !== battle.ghostSeat && ownSeat === battle.rightSeat ? 'right' : 'left',
-    startedAt: performance.now(), offset, onFinish,
+    duration: end + tail,
+    impact: options.impact && { ...options.impact, at: end + PLAYER_IMPACT_TRAVEL_MS },
+    impactPlayed: false, reduced: options.reduced,
+    ownSide,
+    startedAt: performance.now(), offset, onImpact: options.onImpact, onFinish: options.onFinish,
   }
 }
 
@@ -110,7 +135,7 @@ export class BattleScene {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
   private readonly camera = new OrthographicCamera(-10, 10, 5, -5, 0.1, 120)
-  private readonly arena: Group
+  private readonly arena: ReturnType<typeof createArena>
   private readonly labels: HTMLDivElement
   private readonly effects: EffectLayer
   private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
@@ -160,7 +185,7 @@ export class BattleScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
 
     this.arena = createArena()
-    this.scene.add(this.arena, this.selection, ...this.playTargets)
+    this.scene.add(this.arena.group, this.selection, ...this.playTargets)
     this.selection.visible = false
     this.camera.position.set(3.82, 14.2, 20)
     this.camera.lookAt(0, 0.30, 0)
@@ -182,11 +207,12 @@ export class BattleScene {
     this.frameId = requestAnimationFrame(this.frame)
   }
 
-  setBoard(board: Array<UnitView | null>, selectedSlot?: number): void {
+  setBoard(board: Array<UnitView | null>, selectedSlot?: number, showShop = false): void {
     if (this.disposed) return
     if (this.combat) this.effects.clear()
     this.playback = undefined
     this.combat = false
+    this.arena.farRow.visible = !showShop
     this.arrange(board, [])
     this.setSelected(selectedSlot)
     this.setPlayTargets([])
@@ -207,18 +233,20 @@ export class BattleScene {
   }
 
   play(battle: BattleView, ownSeat: number, options: {
-    elapsedMs?: number; recruitEffects?: readonly UnitEffect[]; onFinish: () => void
+    elapsedMs?: number; recruitEffects?: readonly UnitEffect[]; impact?: PlayerImpact; reduced: boolean;
+    onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
   }): void {
     if (this.disposed) return
     this.effects.clear()
     this.combat = true
+    this.arena.farRow.visible = true
     this.setSelected(undefined)
     this.setPlayTargets([])
     const elapsed = options.elapsedMs ?? 0
-    const playback = timeline(battle, ownSeat, Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0, options.onFinish)
+    const { near, far } = battleSides(battle, ownSeat)
+    const playback = timeline(battle, near, Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0, options)
     this.playback = playback
-    const enemySide = playback.ownSide === 'left' ? 'right' : 'left'
-    this.arrange(battle[playback.ownSide], battle[enemySide])
+    this.arrange(battle[near], battle[far])
     if (options.recruitEffects && playback.offset < INTRO_MS + 680) {
       this.addRecruitEffects(options.recruitEffects, 55, 'combat', false)
     }
@@ -257,6 +285,7 @@ export class BattleScene {
     if (!playback) return
     this.effects.clear()
     this.advance(playback, playback.duration, true)
+    this.applyPlayerImpact(playback)
     this.draw(performance.now(), playback.duration, playback)
     this.finish(playback)
   }
@@ -306,7 +335,7 @@ export class BattleScene {
     this.actors.clear()
     this.retiring.clear()
     this.assets.dispose()
-    disposeVisualResources(this.arena, this.selection, this.goldRing, ...this.playTargets)
+    disposeVisualResources(this.arena.group, this.selection, this.goldRing, ...this.playTargets)
     this.shadowGeometry.dispose()
     this.shadowMaterial.map?.dispose()
     this.shadowMaterial.dispose()
@@ -540,6 +569,28 @@ export class BattleScene {
     playback.onFinish()
   }
 
+  private applyPlayerImpact(playback: Playback): void {
+    if (!playback.impact || playback.impactPlayed) return
+    playback.impactPlayed = true
+    playback.onImpact(playback.impact)
+  }
+
+  private drawPlayerImpact(playback: Playback, time: number): void {
+    const impact = playback.impact
+    if (!impact || playback.reduced) return
+    const sinceImpact = time - impact.at
+    if (sinceImpact < -PLAYER_IMPACT_TRAVEL_MS || sinceImpact >= PLAYER_IMPACT_HOLD_MS) return
+
+    const source = new Vector3(0, PAD_Y, impact.near ? -ROW_DEPTH : ROW_DEPTH)
+    const target = new Vector3(0, PAD_Y, impact.near ? ROW_DEPTH : -ROW_DEPTH)
+    const scale = this.width / (this.camera.right - this.camera.left)
+    this.effects.drawPlayerImpact(
+      this.project(source, 1.16), this.project(target, 1.16), this.project(target, 0.05), scale,
+      sinceImpact < 0 ? sinceImpact / PLAYER_IMPACT_TRAVEL_MS : sinceImpact / PLAYER_IMPACT_HOLD_MS,
+      impact.name, impact.amount,
+    )
+  }
+
   private positionAt(actor: Actor, time: number, output: Vector3): Vector3 {
     const move = actor.move
     return move ? output.lerpVectors(move.from, actor.home, smooth((time - move.at) / move.duration)) : output.copy(actor.home)
@@ -569,7 +620,10 @@ export class BattleScene {
     this.frameId = requestAnimationFrame(this.frame)
     const playback = this.playback
     const time = playback ? Math.min(this.elapsed(playback, now), playback.duration) : Infinity
-    if (playback) this.advance(playback, time)
+    if (playback) {
+      this.advance(playback, time)
+      if (playback.impact && time >= playback.impact.at) this.applyPlayerImpact(playback)
+    }
     this.draw(now, time, playback)
     if (playback && time === playback.duration) this.finish(playback)
   }
@@ -583,6 +637,7 @@ export class BattleScene {
     for (const actor of this.retiring.values()) this.drawActor(actor, now, time, attack, beat - index)
     if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
     this.effects.draw(now, time, this.width / (this.camera.right - this.camera.left) * 0.88, this.projectEffect)
+    if (playback) this.drawPlayerImpact(playback, time)
   }
 
   private drawActor(actor: Actor, now: number, time: number, attack?: Attack, phase = 0): void {
@@ -590,7 +645,7 @@ export class BattleScene {
     const idleSeconds = (now / 1000 + actor.slot * 0.36 + Number(actor.friendly) * 0.47)
     let pose: Parameters<Character['sample']>[0] = 'idle'
     let progress = 0
-    let yaw = actor.friendly ? 0.45 : -0.31
+    let yaw = actor.friendly ? Math.PI : 0
     let tilt = 0
     let retreating = false
     let scale = actor.unit.golden ? 1.06 : 1

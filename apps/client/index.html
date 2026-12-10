@@ -60,8 +60,29 @@
             </div>
             <div class="stage">
               <div id="scene" class="scene" role="img" aria-label="双方随从的三维战场。也可通过下方站位按钮摆阵。"></div>
+              <div class="recruit-overlay">
+                <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
+                  <div class="panel-bar shop-bar">
+                    <div class="arena-heading"><h2 id="shop-title">酒馆商店</h2><span id="tier" class="muted">一阶</span></div>
+                    <div class="toolbar shop-actions" role="group" aria-label="商店操作">
+                      <strong class="gold" id="gold"><span aria-hidden="true">◈</span> 3 金币</strong>
+                      <button type="button" id="reroll">刷新 <span>1</span></button>
+                      <button type="button" id="freeze" aria-pressed="false">冻结</button>
+                      <button type="button" id="upgrade">升阶</button>
+                    </div>
+                    <div class="tavern-upgrade" id="tavern-upgrade" role="status" aria-atomic="true"></div>
+                  </div>
+                  <div class="shop-items" id="shop-items"></div>
+                </section>
+                <div class="recruit-timer" id="recruit-timer" hidden>
+                  <div><span>招募倒计时</span><strong class="timer" id="recruit-time" role="timer"></strong></div>
+                  <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
+                </div>
+              </div>
               <div class="stage-caption" id="stage-caption"></div>
               <p class="scene-fallback" id="scene-fallback" hidden>当前浏览器无法启动 3D 渲染。下方站位仍可操作。</p>
+              <ul class="slots enemy-slots" id="enemy-slots" aria-label="对方阵容" hidden></ul>
+              <div class="battle-impact-status" id="battle-impact-status" aria-hidden="true"></div>
               <p class="recruit-effect-status" id="recruit-effect-status" role="status" aria-atomic="true"></p>
             </div>
             <div class="slots" id="slots" role="group" aria-label="你的七个站位"></div>
@@ -71,17 +92,10 @@
             </div>
           </section>
 
-          <section class="panel shop" aria-labelledby="shop-title">
-            <div class="panel-bar shop-bar">
-              <div class="arena-heading"><h2 id="shop-title">酒馆商店</h2><span id="tier" class="muted">一阶</span></div>
-              <div class="toolbar shop-actions" aria-label="商店操作">
-                <strong class="gold" id="gold"><span aria-hidden="true">◈</span> 3 金币</strong>
-                <button type="button" id="reroll">刷新 <span>1</span></button>
-                <button type="button" id="freeze" aria-pressed="false">冻结</button>
-                <button type="button" id="upgrade">升阶</button>
-              </div>
-            </div>
-            <div class="shop-items" id="shop-items"></div>
+          <section class="panel reserves" aria-labelledby="bench-title">
+            <div class="panel-bar"><h2 id="bench-title">待命区</h2><span class="muted" id="bench-count">0 / 7</span></div>
+            <div class="bench-items" id="bench"></div>
+            <div class="selection" id="selection" hidden></div>
           </section>
         </div>
 
@@ -93,12 +107,6 @@
               <p class="turn-hint" id="turn-hint" role="status"></p>
             </div>
             <ul id="players" class="players"></ul>
-          </section>
-
-          <section class="panel reserves" aria-labelledby="bench-title">
-            <div class="panel-bar"><h2 id="bench-title">待命区</h2><span class="muted" id="bench-count">0 / 7</span></div>
-            <div class="bench-items" id="bench"></div>
-            <div class="selection" id="selection" hidden></div>
           </section>
 
           <section class="panel report" aria-labelledby="report-title">
