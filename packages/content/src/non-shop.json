@@ -1,0 +1,240 @@
+{
+  "tokens": [
+    {
+      "id": "BOT_218t",
+      "name": "警卫机器人",
+      "visual": "robot",
+      "text": "嘲讽",
+      "keywords": [
+        "taunt"
+      ],
+      "sourceId": "BOT_218t",
+      "dbfId": 49278,
+      "tier": 1,
+      "race": "MECHANICAL",
+      "attack": 2,
+      "health": 3,
+      "manaCost": 2
+    },
+    {
+      "id": "BOT_312t",
+      "name": "微型机器人",
+      "visual": "robot",
+      "text": "",
+      "sourceId": "BOT_312t",
+      "dbfId": 48842,
+      "tier": 1,
+      "race": "MECHANICAL",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "BOT_445t",
+      "name": "机械袋鼠宝宝",
+      "visual": "robot",
+      "text": "",
+      "sourceId": "BOT_445t",
+      "dbfId": 48885,
+      "tier": 1,
+      "race": "MECHANICAL",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "BOT_537t",
+      "name": "机械暴龙",
+      "visual": "robot",
+      "text": "",
+      "sourceId": "BOT_537t",
+      "dbfId": 49168,
+      "tier": 1,
+      "race": "MECHANICAL",
+      "attack": 8,
+      "health": 8,
+      "manaCost": 8
+    },
+    {
+      "id": "BRM_006t",
+      "name": "小鬼",
+      "visual": "knight",
+      "text": "",
+      "sourceId": "BRM_006t",
+      "dbfId": 2779,
+      "tier": 1,
+      "race": "DEMON",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "CFM_315t",
+      "name": "雌斑虎",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "CFM_315t",
+      "dbfId": 40425,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "CFM_316t",
+      "name": "老鼠",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "CFM_316t",
+      "dbfId": 41839,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "CS2_065",
+      "name": "虚空行者",
+      "visual": "knight",
+      "text": "嘲讽",
+      "keywords": [
+        "taunt"
+      ],
+      "sourceId": "CS2_065",
+      "dbfId": 48,
+      "tier": 1,
+      "race": "DEMON",
+      "attack": 1,
+      "health": 3,
+      "manaCost": 1
+    },
+    {
+      "id": "EX1_506a",
+      "name": "鱼人斥候",
+      "visual": "knight",
+      "text": "",
+      "sourceId": "EX1_506a",
+      "dbfId": 1078,
+      "tier": 1,
+      "race": "MURLOC",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "EX1_534t",
+      "name": "土狼",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "EX1_534t",
+      "dbfId": 1624,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 2,
+      "health": 2,
+      "manaCost": 2
+    },
+    {
+      "id": "EX1_finkle",
+      "name": "芬克·恩霍尔",
+      "visual": "knight",
+      "text": "",
+      "sourceId": "EX1_finkle",
+      "dbfId": 1006,
+      "tier": 1,
+      "race": "NONE",
+      "attack": 3,
+      "health": 3,
+      "manaCost": 3
+    },
+    {
+      "id": "KAR_005a",
+      "name": "大灰狼",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "KAR_005a",
+      "dbfId": 39161,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 3,
+      "health": 2,
+      "manaCost": 2
+    },
+    {
+      "id": "OG_216a",
+      "name": "蜘蛛",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "OG_216a",
+      "dbfId": 38735,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "TRL_232t",
+      "name": "铁皮小恐龙",
+      "visual": "fox",
+      "text": "",
+      "sourceId": "TRL_232t",
+      "dbfId": 50359,
+      "tier": 1,
+      "race": "BEAST",
+      "attack": 5,
+      "health": 5,
+      "manaCost": 5
+    },
+    {
+      "id": "UNG_999t2t1",
+      "name": "植物",
+      "visual": "knight",
+      "text": "",
+      "sourceId": "UNG_999t2t1",
+      "dbfId": 41067,
+      "tier": 1,
+      "race": "NONE",
+      "attack": 1,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "skele21",
+      "name": "损坏的傀儡",
+      "visual": "robot",
+      "text": "",
+      "sourceId": "skele21",
+      "dbfId": 471,
+      "tier": 1,
+      "race": "MECHANICAL",
+      "attack": 2,
+      "health": 1,
+      "manaCost": 1
+    },
+    {
+      "id": "UNG_999t2",
+      "name": "活性孢子",
+      "visual": "knight",
+      "text": "亡语：召唤两个1/1的植物。",
+      "sourceId": "UNG_999t2",
+      "dbfId": 41057,
+      "tier": 1,
+      "race": "NONE",
+      "attack": 0,
+      "health": 1,
+      "manaCost": 0,
+      "effects": {
+        "deathrattle": {
+          "kind": "summon",
+          "count": 2,
+          "pool": {
+            "unitId": "UNG_999t2t1"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -55,9 +55,9 @@ export class Room {
       const seat = this.seatForToken(token)
       if (seat < 0) return
       const { seed, protocolVersion, rulesVersion, contentVersion, replay } = this.stored
-      const battles = replay.flatMap(({ round, battles }) => {
+      const battles = replay.flatMap(({ round, battles, versions }) => {
         const battle = battleFor(battles, seat)
-        return battle ? [{ round, battle }] : []
+        return battle ? [{ round, battle, ...(versions ? { versions } : {}) }] : []
       })
       return { seed, protocolVersion, rulesVersion, contentVersion, battles }
     })

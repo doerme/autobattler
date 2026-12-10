@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { economy, recruitUnits, units } from '@autobattler/content'
+import { economy, units } from '@autobattler/content'
 import { BOARD_SIZE, HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import type { UnitView } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, battleFor, createMatch, simulateBattle, snapshotFor } from './index.ts'
-import type { MatchState } from './index.ts'
 import { battleSeed } from './random.ts'
+import { assertInventory } from './test-support.ts'
 
 const allSeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat)
 
@@ -16,18 +16,6 @@ function unit(unitId: string, id: string): UnitView {
 
 function row(...crew: UnitView[]): (UnitView | null)[] {
   return [...crew, ...Array<null>(BOARD_SIZE - crew.length).fill(null)]
-}
-
-function assertInventory(state: MatchState) {
-  for (const unit of recruitUnits) {
-    let count = state.pool[unit.id]
-    assert.ok(count >= 0)
-    for (const player of state.players) {
-      count += player.shop.filter(offer => offer?.unitId === unit.id).length
-      for (const held of [...player.bench, ...player.board]) if (held?.unitId === unit.id) count += held.copies
-    }
-    assert.equal(count, economy.copies[unit.tier - 1], unit.id)
-  }
 }
 
 test('a fixed seed reproduces shields and damage', () => {

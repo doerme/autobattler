@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import type { FastifyError } from 'fastify'
 import { CONTENT_VERSION } from '@autobattler/content'
-import { RULES_VERSION } from '@autobattler/game-core'
+import { recordCombat, RULES_VERSION } from '@autobattler/game-core'
 import { clientMessageSchema, createRoomSchema, HOST_SEAT, inviteSchema, LEGACY_PLAYER_COUNT, MAX_PLAYERS, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
 import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, sendMessage } from './room.ts'
 import { createPostgresStore } from './room-store.ts'
@@ -24,20 +24,36 @@ const VERSIONS = {
   rulesVersion: RULES_VERSION,
   contentVersion: CONTENT_VERSION,
 }
-const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0' }
+const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
+const PREVIOUS_VERSIONS = { protocolVersion: 2, rulesVersion: '0.2.0', contentVersion: '0.3.0' }
+
+function upgradeEffects(stored: StoredRoom): StoredRoom {
+  const { protocolVersion, rulesVersion, contentVersion, state } = stored
+  const versions = { protocolVersion, rulesVersion, contentVersion }
+  if (state) {
+    const priorRound = stored.replay.findLast(round => round.round < state.round)
+    for (const battle of priorRound?.battles ?? []) {
+      for (const seat of [battle.leftSeat, battle.rightSeat]) {
+        const player = state.players[seat]
+        if (player) recordCombat(player, battle)
+      }
+    }
+  }
+  return { ...stored, ...VERSIONS, replay: stored.replay.map(round => ({ versions, ...round })) }
+}
 
 function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
   const { seed, protocolVersion, rulesVersion, contentVersion } = stored
-  if (contentVersion !== CONTENT_VERSION || seed === undefined || !createRoomSchema.shape.seed.safeParse(seed).success) return
-
-  const legacy = protocolVersion === LEGACY_VERSIONS.protocolVersion && rulesVersion === LEGACY_VERSIONS.rulesVersion
+  if (!createRoomSchema.shape.seed.safeParse(seed).success || seed === undefined) return
+  const matches = (version: typeof VERSIONS) => protocolVersion === version.protocolVersion &&
+    rulesVersion === version.rulesVersion && contentVersion === version.contentVersion
+  const legacy = matches(LEGACY_VERSIONS)
   if ('seats' in stored) {
-    const expectedSeats = legacy ? LEGACY_PLAYER_COUNT : MAX_PLAYERS
-    if ((legacy || (protocolVersion === PROTOCOL_VERSION && rulesVersion === RULES_VERSION)) &&
-        stored.seats.length === expectedSeats &&
-        (stored.state ? stored.state.players.length === expectedSeats : !legacy)) {
-      return stored
-    }
+    const count = stored.seats.length
+    if (!(count === MAX_PLAYERS || (count === LEGACY_PLAYER_COUNT && stored.state)) ||
+        (stored.state && stored.state.players.length !== count)) return
+    if (matches(VERSIONS)) return stored
+    if (legacy || matches(PREVIOUS_VERSIONS)) return upgradeEffects(stored)
     return
   }
 
@@ -45,14 +61,14 @@ function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
   if (!legacy || stored.state.players.length !== LEGACY_PLAYER_COUNT) return
   const seats = stored.state.players.map<RoomSeat>(player =>
     player.seat === HOST_SEAT ? { kind: 'human', tokenHash: stored.tokenHash } : { kind: 'ai' })
-  return {
-    roomId: stored.roomId, seed, ...LEGACY_VERSIONS, contentVersion, seats,
+  return upgradeEffects({
+    roomId: stored.roomId, seed, ...LEGACY_VERSIONS, seats,
     state: { ...stored.state, players: stored.state.players.map(player => ({
       ...player, kind: seats[player.seat].kind, ready: false,
     })) },
     receipts: stored.receipts.map(receipt => ({ seat: HOST_SEAT, receipt })),
     replay: stored.replay.map(({ round, battle }) => ({ round, battles: [battle] })),
-  }
+  })
 }
 
 export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = true, store }: ServerOptions = {}) {

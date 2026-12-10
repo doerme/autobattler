@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 export const BOARD_SIZE = 7
 export const MAX_PLAYERS = 8
 export const HOST_SEAT = 0
@@ -22,12 +22,13 @@ export const inviteLinkSchema = inviteSchema.extend({ roomId })
 
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('BuyUnit'), slot: index, offerId: id }),
-  z.strictObject({ type: z.literal('PlayUnit'), unitId: id, slot: index }),
+  z.strictObject({ type: z.literal('PlayUnit'), unitId: id, slot: index, targetId: id.optional(), magnetic: z.boolean().optional() }),
   z.strictObject({ type: z.literal('MoveUnit'), unitId: id, slot: index }),
   z.strictObject({ type: z.literal('SellUnit'), unitId: id }),
   z.strictObject({ type: z.literal('RerollShop') }),
   z.strictObject({ type: z.literal('UpgradeTavern') }),
   z.strictObject({ type: z.literal('SetShopFrozen'), frozen: z.boolean() }),
+  z.strictObject({ type: z.literal('ChooseOption'), choiceId: id, optionId: id }),
   z.strictObject({ type: z.literal('Ready') }),
 ])
 
@@ -47,19 +48,30 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   commandMessage,
 ])
 
-export const keywordSchema = z.enum(['taunt', 'shield'])
+export const keywordSchema = z.enum([
+  'taunt', 'shield', 'poisonous', 'reborn', 'windfury', 'megaWindfury', 'charge', 'magnetic',
+])
+const stat = z.number().int().nonnegative()
 const unitSchema = z.strictObject({
-  id, unitId: id, attack: z.number().int().nonnegative(), health: z.number().int().nonnegative(),
+  id, unitId: id, attack: stat, health: stat,
   golden: z.boolean(), keywords: z.array(keywordSchema),
+  deathrattles: z.array(z.strictObject({ unitId: id, golden: z.boolean() })).optional(),
 })
 const board = z.array(unitSchema.nullable()).length(BOARD_SIZE)
+
+const choiceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ id, kind: z.literal('discover'), options: z.array(z.strictObject({ id, unitId: id })).min(1).max(3) }),
+  z.strictObject({ id, kind: z.literal('adapt'), options: z.array(z.strictObject({ id, label: z.string() })).length(3) }),
+])
 
 export const combatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('Attack'), attackerId: id, targetId: id }),
   z.strictObject({ type: z.literal('Damage'), unitId: id, amount: z.number().int().positive(), health: z.number().int().nonnegative() }),
   z.strictObject({ type: z.literal('ShieldBroken'), unitId: id }),
+  z.strictObject({ type: z.literal('Update'), unitId: id, attack: stat, health: stat, keywords: z.array(keywordSchema) }),
   z.strictObject({ type: z.literal('Death'), unitId: id }),
   z.strictObject({ type: z.literal('Summon'), side: z.enum(['left', 'right']), slot: index, unit: unitSchema }),
+  z.strictObject({ type: z.literal('Move'), unitId: id, slot: index }),
 ])
 
 const battleSchema = z.strictObject({
@@ -85,8 +97,11 @@ export const snapshotSchema = z.strictObject({
   contentVersion: z.string(), rulesVersion: z.string(), protocolVersion: z.literal(PROTOCOL_VERSION),
   you: z.strictObject({
     seat, gold: z.number().int().nonnegative(), upgradeCost: z.number().int().nonnegative().nullable(),
-    frozen: z.boolean(), shop: z.array(z.strictObject({ id, unitId: id }).nullable()),
+    frozen: z.boolean(), shop: z.array(z.strictObject({
+      id, unitId: id, attackBonus: stat.optional(), healthBonus: stat.optional(),
+    }).nullable()),
     board, bench: z.array(unitSchema).max(BOARD_SIZE),
+    choice: choiceSchema.nullable().optional(),
   }),
   players: z.array(z.strictObject({
     seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
@@ -116,6 +131,7 @@ export type Receipt = z.infer<typeof receiptSchema>
 export type Keyword = z.infer<typeof keywordSchema>
 export type UnitView = z.infer<typeof unitSchema>
 export type ShopOffer = NonNullable<z.infer<typeof snapshotSchema>['you']['shop'][number]>
+export type RecruitChoice = z.infer<typeof choiceSchema>
 export type CombatEvent = z.infer<typeof combatEventSchema>
 export type BattleView = z.infer<typeof battleSchema>
 export type LobbySnapshot = z.infer<typeof lobbySnapshotSchema>

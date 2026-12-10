@@ -3,10 +3,10 @@ import { on, once } from 'node:events'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { WebSocket } from '@fastify/websocket'
-import { CONTENT_VERSION } from '@autobattler/content'
+import { CONTENT_VERSION, units } from '@autobattler/content'
 import { createMatch, RULES_VERSION } from '@autobattler/game-core'
 import { HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
-import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session } from '@autobattler/protocol'
+import type { BattleView, Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, UnitView } from '@autobattler/protocol'
 import { buildServer } from './server.ts'
 import { hashRoomToken } from './room.ts'
 import type { PersistedRoom, RoomStore } from './room-store.ts'
@@ -392,19 +392,35 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
   for (const player of state.players.slice(LEGACY_PLAYER_COUNT)) {
     for (const offer of player.shop) if (offer) state.pool[offer.unitId] += 1
   }
-  const previousVersions = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: CONTENT_VERSION }
+  const previousVersions = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
   const receipt = { type: 'Receipt', commandId: 'old-receipt', accepted: true } as const
+  const { attack, health } = units.EX1_509
+  const opponentUnit: UnitView = { id: 'archived-murloc', unitId: 'EX1_509', attack, health, golden: false, keywords: [] }
+  const oldBattle: BattleView = {
+    left: state.players[0].board, right: (state.players[1].board as (UnitView | null)[]).with(0, opponentUnit),
+    leftSeat: 0, rightSeat: 1, ghostSeat: null, winner: 'right', playerDamage: 2, events: [],
+  }
+  const dragon = units.BGS_043
+  players[0].bench.push({
+    id: 'fixture-murozond', unitId: dragon.id, attack: dragon.attack, health: dragon.health, golden: false, keywords: [], copies: 0,
+  })
+  state.round = 2
   const storage = testStore(new Map([[session.roomId, {
     roomId: session.roomId, ...previousVersions, seed: 42, tokenHash: hashRoomToken(session.token),
-    state: { ...state, players }, receipts: [receipt], replay: [],
+    state: { ...state, players }, receipts: [receipt],
+    replay: [{ round: 1, battle: oldBattle }],
   }]]))
   const restored = startServer(t, storage.store)
   const socket = await restored.connect(session)
   const snapshot = await join(socket, session)
   assert.equal(snapshot.type, 'Snapshot')
-  assert.equal(snapshot.rulesVersion, previousVersions.rulesVersion)
+  assert.equal(snapshot.rulesVersion, RULES_VERSION)
   assert.equal(snapshot.players.length, LEGACY_PLAYER_COUNT)
   assert.deepEqual(await issue(socket, receipt.commandId, { type: 'Ready' }, snapshot.phaseId), receipt)
+  assert.equal((await issue(socket, 'copy', { type: 'PlayUnit', slot: 0, unitId: 'fixture-murozond' }, snapshot.phaseId)).accepted, true)
+  const afterCopy = await join(socket, session)
+  assert.equal(afterCopy.type, 'Snapshot')
+  assert.equal(afterCopy.you.bench[0]?.unitId, opponentUnit.unitId)
   assert.equal((await issue(socket, 'ready', { type: 'Ready' }, snapshot.phaseId)).accepted, true)
   await restored.stop()
 
@@ -417,6 +433,9 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
   assert.equal(combat.type, 'Snapshot')
   assert.equal(combat.phase, 'combat')
   assert.deepEqual((await getReplay(restarted.app, session)).json(), {
-    seed: 42, ...previousVersions, battles: [{ round: combat.round, battle: combat.battle }],
+    seed: 42, ...versions, battles: [
+      { round: 1, versions: previousVersions, battle: oldBattle },
+      { round: combat.round, battle: combat.battle },
+    ],
   })
 })

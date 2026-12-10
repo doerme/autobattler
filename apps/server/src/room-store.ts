@@ -3,11 +3,14 @@ import type { FastifyBaseLogger } from 'fastify'
 import type { MatchState } from '@autobattler/game-core'
 import type { BattleView, Receipt } from '@autobattler/protocol'
 
-interface RoomProvenance {
-  seed: number
+export interface RoomVersions {
   protocolVersion: number
   rulesVersion: string
   contentVersion: string
+}
+
+interface RoomProvenance extends RoomVersions {
+  seed: number
 }
 
 export type RoomSeat = { kind: 'ai' } | { kind: 'human'; tokenHash?: string; inviteHash?: string }
@@ -17,7 +20,7 @@ export interface StoredRoom extends RoomProvenance {
   seats: RoomSeat[]
   state: MatchState | null
   receipts: { seat: number; receipt: Receipt }[]
-  replay: { round: number; battles: BattleView[] }[]
+  replay: { round: number; battles: BattleView[]; versions?: RoomVersions }[]
 }
 
 interface PreviousRoom extends Partial<RoomProvenance> {

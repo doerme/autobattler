@@ -38,7 +38,15 @@ corepack pnpm start
 | `apps/server` | Fastify、WebSocket、房间与邀请、指令去重和回放 |
 | `packages/game-core` | TypeScript 规则引擎、共享池、对局模拟和本地机器人 |
 | `packages/protocol` | Zod 协议、指令、公开状态和战斗事件 |
-| `packages/content` | 原始随从数据、92 个商店单位、技能和经济配置 |
+| `packages/content` | 原始随从数据、92 个商店随从、衍生物、效果和经济配置 |
 | `tools/content-import` | 从原始随从数据生成运行配置 |
 
-修改 `packages/content/source/battlegrounds-48705-zhCN.json` 后，运行 `corepack pnpm content:import` 重新生成商店数据。当前商店收录源文件的 92 个原版随从，覆盖 1–6 阶。随从支持嘲讽和圣盾，其他原版技能在游戏内标注为尚未实装。随从共用三款样例模型。 [商店数据](packages/content/src/recruits.json) · [模型授权](apps/client/public/models/CREDITS.md)
+## 随从效果
+
+商店收录 48705 源表的 92 名随从，覆盖 1–6 阶。招募阶段支持战吼、种族增益、磁力、发现、进化以及回合开始和结束效果。战斗由服务端结算亡语、开战伤害、光环、复生、剧毒、风怒和连锁召唤。随从详情会显示金色效果、当前关键词与附加亡语。
+
+单体战吼先选空站位，再选高亮目标。磁力随从可直接放到友方机械上，满场时也可以合体。发现和进化可在刷新后继续选择，招募倒计时结束时会自动选择第一项。随机召唤的候选来自这 92 名随从，指定衍生物按卡牌效果生成。老瞎眼的冲锋仅作展示，攻击力随双方场上其他鱼人的数量变化。
+
+修改源表、卡牌效果或补充数据后，运行 `corepack pnpm content:import` 生成运行数据，再运行 `corepack pnpm test` 校验。 [逐卡效果](packages/content/source/effects-48705.mjs) · [金色和衍生物数据](packages/content/source/supplement-48705-zhCN.json)
+
+鲭鱼圣者的金色基础属性按原卡翻倍，触发规则沿用普通版本。其余金色效果使用 48705 或文本相同的后续版本记录。三连和金色姆诺兹多的战吼都将金色随从直接置入待命区。随从共用三款样例模型。 [商店数据](packages/content/src/recruits.json) · [模型授权](apps/client/public/models/CREDITS.md)

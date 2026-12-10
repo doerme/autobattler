@@ -32,7 +32,7 @@ interface Playback {
 }
 
 interface Effect {
-  kind: 'hit' | 'block' | 'death' | 'summon'
+  kind: 'hit' | 'block' | 'death' | 'summon' | 'update'
   at: number
   duration: number
 }
@@ -52,17 +52,21 @@ interface Actor {
   label: HTMLElement
   attackLabel: HTMLElement
   healthLabel: HTMLElement
+  keywordLabel: HTMLElement
   reaction?: Effect
   retired?: Effect
   arrival?: Effect
+  move?: { from: Vector3; at: number; duration: number }
 }
 
 const INTRO_MS = 420
 const OUTRO_MS = 520
 const STRIKE_MS = 640
 const IMPACT = 0.43
-const cueOffsets = { Damage: IMPACT, ShieldBroken: IMPACT, Death: 0.53, Summon: 0.67 } as const
-const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb86 }
+const cueOffsets: Record<Outcome['type'], number> = {
+  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67,
+}
+const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb86, update: 0xb7d399 }
 const clamp01 = (value: number) => MathUtils.clamp(value, 0, 1)
 const smooth = (value: number) => MathUtils.smoothstep(value, 0, 1)
 
@@ -102,6 +106,13 @@ export class BattleScene {
   private readonly arena: Group
   private readonly labels: HTMLDivElement
   private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
+  private readonly playTargets = Array.from({ length: BOARD_SIZE }, (_, slot) => {
+    const ring = makeRing(0.79, 0.87, 0xa4e0bd, 0.93)
+    ring.position.copy(slotCenter(slot, true))
+    ring.position.y += 0.012
+    ring.visible = false
+    return ring
+  })
   private readonly assets = new CharacterLibrary()
   private readonly requested = new Set<VisualId>()
   private readonly actors = new Map<string, Actor>()
@@ -117,6 +128,7 @@ export class BattleScene {
   private readonly hitPoint = new Vector3()
   private readonly hitBox = new Box3()
   private readonly projected = new Vector3()
+  private readonly targetPosition = new Vector3()
   private readonly attackVector = new Vector3()
   private readonly observer: ResizeObserver
   private readonly host: HTMLElement
@@ -140,7 +152,7 @@ export class BattleScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
 
     this.arena = createArena()
-    this.scene.add(this.arena, this.selection)
+    this.scene.add(this.arena, this.selection, ...this.playTargets)
     this.selection.visible = false
     this.camera.position.set(3.82, 14.2, 20)
     this.camera.lookAt(0, 0.30, 0)
@@ -167,6 +179,7 @@ export class BattleScene {
     this.combat = false
     this.arrange(board, [])
     this.setSelected(selectedSlot)
+    this.setPlayTargets([])
   }
 
   setSelected(slot: number | undefined): void {
@@ -178,10 +191,16 @@ export class BattleScene {
     }
   }
 
+  setPlayTargets(slots: readonly number[]): void {
+    if (this.disposed) return
+    this.playTargets.forEach((ring, index) => { ring.visible = !this.combat && slots.includes(index) })
+  }
+
   play(battle: BattleView, ownSeat: number, options: { elapsedMs?: number; onFinish: () => void }): void {
     if (this.disposed) return
     this.combat = true
     this.setSelected(undefined)
+    this.setPlayTargets([])
     const elapsed = options.elapsedMs ?? 0
     const playback = timeline(battle, ownSeat, Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0, options.onFinish)
     this.playback = playback
@@ -204,7 +223,7 @@ export class BattleScene {
     const playback = this.playback
     if (!playback) return
     this.advance(playback, playback.duration)
-    this.draw(performance.now(), playback.duration)
+    this.draw(performance.now(), playback.duration, playback)
     this.finish(playback)
   }
 
@@ -254,7 +273,7 @@ export class BattleScene {
     this.actors.clear()
     this.retiring.clear()
     this.assets.dispose()
-    disposeVisualResources(this.arena, this.selection)
+    disposeVisualResources(this.arena, this.selection, ...this.playTargets)
     this.shadowGeometry.dispose()
     this.shadowMaterial.map?.dispose()
     this.shadowMaterial.dispose()
@@ -299,6 +318,7 @@ export class BattleScene {
         if (!unit) continue
         const actor = this.upsert(unit, slot, friendly)
         actor.reaction = actor.arrival = actor.retired = undefined
+        actor.move = undefined
         keep.add(unit.id)
       }
     }
@@ -320,14 +340,18 @@ export class BattleScene {
       this.actors.set(unit.id, actor)
     }
     actor.unit = unit
-    actor.slot = slot
     actor.friendly = friendly
-    actor.home.copy(slotCenter(slot, friendly))
-    actor.root.position.copy(actor.home)
     actor.label.dataset.side = friendly ? 'friendly' : 'enemy'
-    actor.label.dataset.slot = String(slot)
+    this.place(actor, slot)
     this.stats(actor)
     return actor
+  }
+
+  private place(actor: Actor, slot: number): void {
+    actor.slot = slot
+    actor.home.copy(slotCenter(slot, actor.friendly))
+    actor.root.position.copy(actor.home)
+    actor.label.dataset.slot = String(slot)
   }
 
   private createActor(unit: UnitView, visual: VisualId, slot: number, friendly: boolean): Actor {
@@ -354,10 +378,15 @@ export class BattleScene {
     attackLabel.className = 'battle-scene-attack'
     const healthLabel = document.createElement('span')
     healthLabel.className = 'battle-scene-health'
-    label.append(attackLabel, healthLabel)
+    const keywordLabel = document.createElement('span')
+    keywordLabel.className = 'battle-scene-keywords'
+    label.append(attackLabel, healthLabel, keywordLabel)
     this.labels.append(label)
 
-    const actor: Actor = { unit, visual, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, shield, pulse, label, attackLabel, healthLabel }
+    const actor: Actor = {
+      unit, visual, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, shield, pulse,
+      label, attackLabel, healthLabel, keywordLabel,
+    }
     this.attachCharacter(actor)
     if (!actor.character && !this.requested.has(visual)) {
       this.requested.add(visual)
@@ -379,9 +408,15 @@ export class BattleScene {
   }
 
   private stats(actor: Actor): void {
+    const { keywords } = actor.unit
     actor.attackLabel.textContent = `${actor.unit.attack}\u202f⚔\uFE0E`
     actor.healthLabel.textContent = `${actor.unit.health}\u202f♥\uFE0E`
-    actor.shield.visible = actor.unit.keywords.includes('shield')
+    actor.shield.visible = keywords.includes('shield')
+    const poisonous = keywords.includes('poisonous')
+    const indicators = [poisonous && '毒', keywords.includes('taunt') && '嘲', keywords.includes('reborn') && '复']
+    actor.keywordLabel.textContent = indicators.filter(Boolean).join(' · ')
+    actor.keywordLabel.hidden = !actor.keywordLabel.textContent
+    actor.label.classList.toggle('poisonous', poisonous)
     actor.label.toggleAttribute('data-golden', actor.unit.golden)
   }
 
@@ -424,6 +459,20 @@ export class BattleScene {
         actor.reaction = { kind: 'block', at: time, duration: beatMs * 0.43 }
         this.stats(actor)
         break
+      case 'Update': {
+        const { attack, health, keywords } = event
+        const previous = actor.unit
+        const changed = attack !== previous.attack || health !== previous.health
+          || keywords.length !== previous.keywords.length || keywords.some(keyword => !previous.keywords.includes(keyword))
+        actor.unit = { ...previous, attack, health, keywords }
+        this.stats(actor)
+        if (changed && actor.reaction?.at !== time) actor.reaction = { kind: 'update', at: time, duration: beatMs * 0.45 }
+        break
+      }
+      case 'Move':
+        actor.move = { from: this.positionAt(actor, time, new Vector3()), at: time, duration: beatMs * 0.23 }
+        this.place(actor, event.slot)
+        break
       case 'Death':
         actor.retired = { kind: 'death', at: time, duration: beatMs * 0.55 }
         actor.label.hidden = true
@@ -449,19 +498,23 @@ export class BattleScene {
     playback.onFinish()
   }
 
+  private positionAt(actor: Actor, time: number, output: Vector3): Vector3 {
+    const move = actor.move
+    return move ? output.lerpVectors(move.from, actor.home, smooth((time - move.at) / move.duration)) : output.copy(actor.home)
+  }
+
   private readonly frame = (now: number) => {
     if (this.disposed) return
     this.frameId = requestAnimationFrame(this.frame)
     const playback = this.playback
-    const time = playback ? Math.min(this.elapsed(playback, now), playback.duration) : 0
+    const time = playback ? Math.min(this.elapsed(playback, now), playback.duration) : Infinity
     if (playback) this.advance(playback, time)
-    this.draw(now, time)
+    this.draw(now, time, playback)
     if (playback && time === playback.duration) this.finish(playback)
   }
 
-  private draw(now: number, time: number): void {
+  private draw(now: number, time: number, playback?: Playback): void {
     if (!this.width || !this.height || this.renderer.getContext().isContextLost()) return
-    const playback = this.playback
     const beat = playback ? (time - INTRO_MS) / playback.beatMs : -1
     const index = Math.floor(beat)
     const attack = playback?.attacks[index]
@@ -471,19 +524,19 @@ export class BattleScene {
   }
 
   private drawActor(actor: Actor, now: number, time: number, attack?: Attack, phase = 0): void {
-    const { root, pivot, home } = actor
+    const { root, pivot } = actor
     const idleSeconds = (now / 1000 + actor.slot * 0.36 + Number(actor.friendly) * 0.47)
     let pose: Parameters<Character['sample']>[0] = 'idle'
     let progress = 0
     let yaw = actor.friendly ? 0.45 : -0.31
     let tilt = 0
     let scale = actor.unit.golden ? 1.06 : 1
-    root.position.copy(home)
+    this.positionAt(actor, time, root.position)
     const target = attack && attack.attackerId === actor.unit.id
       ? this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
       : undefined
     if (target) {
-      const forward = this.attackVector.subVectors(target.home, home)
+      const forward = this.attackVector.subVectors(this.positionAt(target, time, this.targetPosition), root.position)
       const distance = forward.length()
       const approach = Math.min(smooth(phase / 0.34), smooth((1 - phase) / 0.40))
       const aim = Math.min(smooth(phase / 0.18), smooth((1 - phase) / 0.23))
@@ -502,7 +555,8 @@ export class BattleScene {
       }
     }
 
-    const effect = actor.retired ?? actor.reaction ?? actor.arrival
+    const arriving = actor.arrival && time < actor.arrival.at + actor.arrival.duration
+    const effect = actor.retired ?? (arriving ? actor.arrival : actor.reaction)
     if (effect && time >= effect.at && time < effect.at + effect.duration) {
       const age = clamp01((time - effect.at) / effect.duration)
       this.pulse(actor, effect.kind, age)
@@ -515,6 +569,8 @@ export class BattleScene {
       } else if (effect.kind === 'summon') {
         scale *= 0.16 + 0.84 * smooth(age / 0.72)
         root.position.y += 0.28 * Math.sin(age * Math.PI)
+      } else if (effect.kind === 'update') {
+        scale *= 1 + 0.06 * Math.sin(age * Math.PI)
       } else if (pose !== 'attack') {
         pose = effect.kind
         progress = age
