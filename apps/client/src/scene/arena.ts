@@ -1,7 +1,7 @@
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, CylinderGeometry,
   DirectionalLight, Group, HemisphereLight, InstancedMesh, Line, LineBasicMaterial,
-  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry,
+  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, RingGeometry,
   SRGBColorSpace, RepeatWrapping, Vector3,
 } from 'three'
 import { BOARD_SIZE } from '@autobattler/protocol'
@@ -9,8 +9,8 @@ import { BOARD_SIZE } from '@autobattler/protocol'
 export const SLOT_SPACING = 2.18
 export const ROW_DEPTH = 2.13
 export const PAD_Y = 0.265
-export const NEAR_COLOR = 0x64c7b5
-export const FAR_COLOR = 0xde9678
+export const NEAR_COLOR = 0x59d7ff
+export const FAR_COLOR = 0xe98eb9
 
 const TABLE_WIDTH = 16.62
 const TABLE_DEPTH = 7.10
@@ -35,7 +35,7 @@ function slateTexture(): CanvasTexture | null {
       const vein = Math.sin((x + 3 * y) * Math.PI / 128 + Math.sin(y * Math.PI / 64))
       const tone = noise + cloud - Math.pow(Math.max(0, vein), 34) * 8
       const offset = (y * 256 + x) * 4
-      image.data.set([163 + tone, 171 + tone, 171 + tone, 255], offset)
+      image.data.set([163 + tone, 170 + tone, 188 + tone, 255], offset)
     }
   }
   ctx.putImageData(image, 0, 0)
@@ -62,22 +62,22 @@ function engraving(group: Group, y: number, material: LineBasicMaterial, points:
 
 function arcaneInlay(group: Group): void {
   const y = 0.048
-  const amber = new LineBasicMaterial({ color: 0x8b6944, transparent: true, opacity: 0.91 })
-  const pale = new LineBasicMaterial({ color: 0xa17d50, transparent: true, opacity: 0.63 })
+  const outline = new LineBasicMaterial({ color: 0x7370ff, transparent: true, opacity: 0.91 })
+  const detail = new LineBasicMaterial({ color: 0x6aafd8, transparent: true, opacity: 0.76 })
   const insetX = TABLE_WIDTH / 2 - 0.30
   const insetZ = TABLE_DEPTH / 2 - 0.25
-  engraving(group, y, amber, [
+  engraving(group, y, outline, [
     [-insetX + 0.3, -insetZ], [insetX - 0.3, -insetZ], [insetX, -insetZ + 0.3],
     [insetX, insetZ - 0.3], [insetX - 0.3, insetZ], [-insetX + 0.3, insetZ],
     [-insetX, insetZ - 0.3], [-insetX, -insetZ + 0.3], [-insetX + 0.3, -insetZ],
   ])
   for (const sign of [-1, 1]) {
     for (const z of [-0.19, 0.19]) {
-      engraving(group, y, amber, [[sign * 0.97, z], [sign * 6.80, z], [sign * 7.03, 0]])
+      engraving(group, y, outline, [[sign * 0.97, z], [sign * 6.80, z], [sign * 7.03, 0]])
     }
     for (const x of [1.45, 3.25, 5.05, 6.85]) {
       const p = x * sign
-      engraving(group, y, pale, [[p - 0.12, 0], [p, -0.12], [p + 0.12, 0], [p, 0.12], [p - 0.12, 0]])
+      engraving(group, y, detail, [[p - 0.12, 0], [p, -0.12], [p + 0.12, 0], [p, 0.12], [p - 0.12, 0]])
     }
   }
   for (const radius of [0.61, 0.87]) {
@@ -85,10 +85,10 @@ function arcaneInlay(group: Group): void {
       const angle = i * Math.PI / 24
       return [Math.cos(angle) * radius, Math.sin(angle) * radius]
     })
-    engraving(group, y, amber, points)
+    engraving(group, y, outline, points)
   }
-  engraving(group, y, pale, [[-0.79, 0], [0, -0.79], [0.79, 0], [0, 0.79], [-0.79, 0]])
-  engraving(group, y, pale, [[-0.24, 0], [0, -0.24], [0.24, 0], [0, 0.24], [-0.24, 0]])
+  engraving(group, y, detail, [[-0.79, 0], [0, -0.79], [0.79, 0], [0, 0.79], [-0.79, 0]])
+  engraving(group, y, detail, [[-0.24, 0], [0, -0.24], [0.24, 0], [0, 0.24], [-0.24, 0]])
 }
 
 function padInstances(group: Group): void {
@@ -97,16 +97,16 @@ function padInstances(group: Group): void {
   const plate = new CylinderGeometry(0.866, 0.866, 0.018, 10)
   const ring = new RingGeometry(0.74, 0.767, 40)
   ring.rotateX(-Math.PI / 2)
-  const mountMaterial = new MeshStandardMaterial({ color: 0x20292b, metalness: 0.30, roughness: 0.53 })
+  const mountMaterial = new MeshStandardMaterial({ color: 0x1e253e, metalness: 0.30, roughness: 0.53 })
   const transform = new Matrix4()
 
   for (const friendly of [true, false]) {
     const tint = friendly ? NEAR_COLOR : FAR_COLOR
     const bevelMaterial = new MeshStandardMaterial({
-      color: friendly ? 0x4a7066 : 0x79564a, metalness: 0.42, roughness: 0.45,
+      color: friendly ? 0x387397 : 0x875375, metalness: 0.42, roughness: 0.45,
     })
     const topMaterial = new MeshStandardMaterial({
-      color: friendly ? 0x2f4744 : 0x50403d, metalness: 0.28, roughness: 0.78,
+      color: friendly ? 0x294964 : 0x51374f, metalness: 0.28, roughness: 0.78,
     })
     const ringMaterial = new MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.58, depthWrite: false })
     const mounts = new InstancedMesh(mount, mountMaterial, BOARD_SIZE)
@@ -126,16 +126,12 @@ function padInstances(group: Group): void {
 
 export function createArena(): Group {
   const group = new Group()
-  const trim = new MeshStandardMaterial({ color: 0x796044, metalness: 0.53, roughness: 0.41 })
-  const frame = new MeshStandardMaterial({ color: 0x41352b, metalness: 0.19, roughness: 0.59 })
-  const plinth = new MeshStandardMaterial({ color: 0x262424, metalness: 0.20, roughness: 0.62 })
-  const floor = new Mesh(new PlaneGeometry(100, 100), new MeshStandardMaterial({ color: 0x202525, roughness: 0.96 }))
-  floor.rotation.x = -Math.PI / 2
-  floor.position.y = -0.67
-  group.add(floor)
+  const trim = new MeshStandardMaterial({ color: 0x6465ae, metalness: 0.53, roughness: 0.41 })
+  const frame = new MeshStandardMaterial({ color: 0x363e65, metalness: 0.19, roughness: 0.59 })
+  const plinth = new MeshStandardMaterial({ color: 0x1d233e, metalness: 0.20, roughness: 0.62 })
 
   const slate = slateTexture()
-  const surface = new MeshStandardMaterial({ color: 0x555e60, roughness: 0.79, metalness: 0.15, map: slate })
+  const surface = new MeshStandardMaterial({ color: 0x4b5685, roughness: 0.79, metalness: 0.15, map: slate })
   block(group, TABLE_WIDTH + 0.22, 0.36, TABLE_DEPTH + 0.22, 0, -0.35, 0, plinth)
   block(group, TABLE_WIDTH + 0.37, 0.10, TABLE_DEPTH + 0.37, 0, -0.16, 0, trim)
   block(group, TABLE_WIDTH + 0.42, 0.13, TABLE_DEPTH + 0.42, 0, -0.077, 0, frame)
@@ -155,14 +151,14 @@ export function createArena(): Group {
   arcaneInlay(group)
   padInstances(group)
 
-  const ambient = new HemisphereLight(0xe1eeed, 0x48362d, 1.76)
-  const key = new DirectionalLight(0xfff0dc, 2.18)
+  const ambient = new HemisphereLight(0xe4eeff, 0x302855, 1.76)
+  const key = new DirectionalLight(0xfff4ea, 2.18)
   key.position.set(-3, 10, 5)
-  const cool = new DirectionalLight(0x81d2cb, 0.88)
+  const cool = new DirectionalLight(0x75d5ff, 0.88)
   cool.position.set(-7, 4, -3)
-  const amber = new DirectionalLight(0xf8b27d, 1.16)
-  amber.position.set(7, 6, -6)
-  group.add(ambient, key, cool, amber)
+  const violet = new DirectionalLight(0xa498ff, 1.16)
+  violet.position.set(7, 6, -6)
+  group.add(ambient, key, cool, violet)
   return group
 }
 

@@ -3,7 +3,7 @@ import type { VisualId } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, UnitView } from '@autobattler/protocol'
 import {
-  ACESFilmicToneMapping, Box3, Color, Group, MathUtils, Mesh, MeshBasicMaterial, OctahedronGeometry,
+  ACESFilmicToneMapping, Box3, Group, MathUtils, Mesh, MeshBasicMaterial, OctahedronGeometry,
   OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
@@ -101,7 +101,7 @@ export class BattleScene {
   private readonly camera = new OrthographicCamera(-10, 10, 5, -5, 0.1, 120)
   private readonly arena: Group
   private readonly labels: HTMLDivElement
-  private readonly selection = makeRing(0.795, 0.90, 0xf1d298, 0.91)
+  private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
   private readonly assets = new CharacterLibrary()
   private readonly requested = new Set<VisualId>()
   private readonly actors = new Map<string, Actor>()
@@ -111,7 +111,7 @@ export class BattleScene {
     color: 0x000000, map: makeContactShadow(), transparent: true, depthWrite: false, opacity: 0.73,
   })
   private readonly markerGeometry = new OctahedronGeometry(0.21)
-  private readonly markerMaterial = new MeshBasicMaterial({ color: 0xd4ad72 })
+  private readonly markerMaterial = new MeshBasicMaterial({ color: NEAR_COLOR })
   private readonly raycaster = new Raycaster()
   private readonly slotPlane = new Plane(new Vector3(0, 1, 0), -PAD_Y)
   private readonly hitPoint = new Vector3()
@@ -133,13 +133,12 @@ export class BattleScene {
     this.host = host
     this.onSlot = onSlot
     const canvas = document.createElement('canvas')
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false })
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.outputColorSpace = SRGBColorSpace
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
 
-    this.scene.background = new Color(0x181c1b)
     this.arena = createArena()
     this.scene.add(this.arena, this.selection)
     this.selection.visible = false
@@ -351,16 +350,10 @@ export class BattleScene {
     const label = document.createElement('span')
     label.className = 'battle-scene-label'
     label.dataset.unitId = unit.id
-    label.style.cssText = 'position:absolute;top:0;left:0;display:inline-flex;gap:.32em;align-items:center;padding:.18em .39em;'
-      + 'border:1px solid var(--battle-scene-label-border,#625644);border-radius:4px;'
-      + 'background:var(--battle-scene-label-background,#1c211fec);font:600 var(--battle-scene-label-size,11px)/1 system-ui,sans-serif;'
-      + 'white-space:nowrap;font-variant-numeric:tabular-nums;'
     const attackLabel = document.createElement('span')
     attackLabel.className = 'battle-scene-attack'
-    attackLabel.style.color = 'var(--battle-scene-label-attack,#f0cc91)'
     const healthLabel = document.createElement('span')
     healthLabel.className = 'battle-scene-health'
-    healthLabel.style.color = 'var(--battle-scene-label-health,#d1e9df)'
     label.append(attackLabel, healthLabel)
     this.labels.append(label)
 
@@ -389,7 +382,7 @@ export class BattleScene {
     actor.attackLabel.textContent = `${actor.unit.attack}\u202f⚔\uFE0E`
     actor.healthLabel.textContent = `${actor.unit.health}\u202f♥\uFE0E`
     actor.shield.visible = actor.unit.keywords.includes('shield')
-    actor.label.style.setProperty('--battle-scene-label-border', actor.unit.golden ? '#ac854c' : actor.friendly ? '#4b7267' : '#8d604f')
+    actor.label.toggleAttribute('data-golden', actor.unit.golden)
   }
 
   private remove(actor: Actor): void {

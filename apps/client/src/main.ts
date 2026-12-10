@@ -856,7 +856,7 @@ dom.download.addEventListener('click', async () => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')
-    link.download = `炉火战团-${value.roomId}.json`
+    link.download = `Yo 战棋-${value.roomId}.json`
     link.href = url
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
