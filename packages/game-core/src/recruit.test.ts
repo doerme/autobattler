@@ -3,13 +3,13 @@ import test from 'node:test'
 import { economy, units } from '@autobattler/content'
 import { MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import type { Command, UnitEffect } from '@autobattler/protocol'
-import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
+import { advanceMatch, applyCommand, snapshotFor } from './index.ts'
 import type { MatchState } from './index.ts'
 import type { OwnedUnit } from './recruit.ts'
-import { assertInventory } from './test-support.ts'
+import { assertInventory, createRecruitFixture } from './test-support.ts'
 
 function fixture(seed = 172) {
-  const state = createMatch(seed, 0, Array.from({ length: MAX_PLAYERS }, (_, seat) => seat))
+  const state = createRecruitFixture(seed, 0, Array.from({ length: MAX_PLAYERS }, (_, seat) => seat))
   const player = state.players[0]
   const add = (unitId: string, slot?: number, golden = false): OwnedUnit => {
     const { attack, health, keywords = [], goldenKeywords = keywords } = units[unitId]

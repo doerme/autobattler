@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict'
 import { economy, recruitUnits } from '@autobattler/content'
+import { applyCommand, createMatch } from './index.ts'
 import type { MatchState } from './index.ts'
+
+export function createRecruitFixture(seed: number, now: number, humanSeats?: readonly number[]) {
+  const state = createMatch(seed, now, humanSeats)
+  for (const player of state.players) {
+    if (player.kind === 'human') assert.equal(applyCommand(state, player.seat, {
+      type: 'ChooseHero', heroId: player.heroOffers![0],
+    }, now), null)
+  }
+  for (const player of state.players) {
+    delete player.heroId
+    player.health = economy.startingHealth
+  }
+  return state
+}
 
 export function assertInventory(state: MatchState) {
   for (const unit of recruitUnits) {

@@ -2,7 +2,10 @@ import type { Keyword } from '@autobattler/protocol'
 import recruits from './recruits.json' with { type: 'json' }
 import nonShop from './non-shop.json' with { type: 'json' }
 
-export const CONTENT_VERSION = '0.4.0'
+export { heroRoster, heroes } from './heroes.ts'
+export type { HeroId } from './heroes.ts'
+
+export const CONTENT_VERSION = '0.5.0'
 export const economy = {
   startingHealth: 30,
   startingGold: 3,

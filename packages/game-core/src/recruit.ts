@@ -1,7 +1,7 @@
-import { economy, effectValue, recruitUnits, units } from '@autobattler/content'
-import type { BuffEffect, Race, SummonEffect, UnitEffects } from '@autobattler/content'
+import { economy, effectValue, heroes, recruitUnits, units } from '@autobattler/content'
+import type { BuffEffect, HeroId, Race, SummonEffect, UnitDefinition, UnitEffects } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
-import type { Command, Keyword, PlayerKind, RecruitChoice, RecruitEffects, ShopOffer, UnitEffect, UnitView } from '@autobattler/protocol'
+import type { HeroPowerView, Keyword, PlayerKind, RecruitChoice, RecruitCommand, RecruitEffects, ShopOffer, UnitEffect, UnitView } from '@autobattler/protocol'
 import { adjacentUnits, auraContributions, copySummon, summonMultipliers } from './effects.ts'
 import type { MatchState } from './index.ts'
 import { nextInt } from './random.ts'
@@ -36,6 +36,11 @@ export interface Player {
   shop: (ShopOffer | null)[]
   board: (OwnedUnit | null)[]
   bench: OwnedUnit[]
+  heroId?: HeroId
+  heroOffers?: HeroId[]
+  heroPowerUsed?: true
+  heroPurchaseCount?: number
+  heroTurnTriggers?: number
   pogosPlayed?: number
   lastCombat?: { won: boolean; opponent: string[] }
   choice?: PendingChoice & { prompt: RecruitChoice }
@@ -63,6 +68,10 @@ const deployed = (player: Player) => player.board.filter(unit => unit !== null)
 const raceOf = (unit: UnitView) => units[unit.unitId].race
 const strength = (unit: UnitView) => unit.attack + unit.health + 1.5 * unit.keywords.length
 const effectSource = ({ id, unitId, golden }: OwnedUnit): EffectSource => ({ id, unitId, golden })
+
+export function startingHealth(player: Player) {
+  return economy.startingHealth + (player.heroId === 'stoneMayor' ? 6 : 0)
+}
 
 export function resetRecruitEffects(player: Player) {
   if (player.kind === 'human') player.effects = { revision: (player.effects?.revision ?? 0) + 1, events: [] }
@@ -156,6 +165,7 @@ function applyGains(unit: OwnedUnit, attackGain: number, healthGain: number, key
 
 function combine(state: MatchState, player: Player, unit: OwnedUnit, others: OwnedUnit[]) {
   const golden = newUnit(state, unit.unitId, 0, true)
+  if (player.heroId === 'twinRingSmith') applyGains(golden, 1, 2)
   const base = units[unit.unitId]
   const members = [...others, unit]
   for (const member of members) {
@@ -198,12 +208,19 @@ function canReceive(player: Player, copies: OwnedUnit[]) {
   return player.bench.length - freed < BOARD_SIZE
 }
 
-function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false, offer?: ShopOffer) {
+type OfferBonuses = Pick<ShopOffer, 'attackBonus' | 'healthBonus'>
+
+function buffOffer(offer: ShopOffer, attack: number, health: number) {
+  if (attack) offer.attackBonus = (offer.attackBonus ?? 0) + attack
+  if (health) offer.healthBonus = (offer.healthBonus ?? 0) + health
+}
+
+function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false, bonus?: OfferBonuses) {
   const duplicates = golden ? [] : matches(player, unitId).slice(0, 2)
   if (!canReceive(player, duplicates)) return undefined
   const unit = newUnit(state, unitId, copies, golden)
-  unit.attack += offer?.attackBonus ?? 0
-  unit.health += offer?.healthBonus ?? 0
+  unit.attack += bonus?.attackBonus ?? 0
+  unit.health += bonus?.healthBonus ?? 0
   if (duplicates.length === 2) return combine(state, player, unit, duplicates)
   player.bench.push(unit)
   return unit
@@ -215,9 +232,7 @@ function combineOnBoard(state: MatchState, player: Player, unit: OwnedUnit) {
   if (others.length === 2 && canReceive(player, others)) combine(state, player, unit, others)
 }
 
-function drawOffer(state: MatchState, tier: number): ShopOffer | null {
-  const choices = recruitUnits.filter(unit => unit.tier <= tier && state.pool[unit.id] > 0)
-  if (!choices.length) return null
+function drawFromPool(state: MatchState, choices: readonly UnitDefinition[]): string {
   const [index, random] = nextInt(state.random, choices.reduce((sum, unit) => sum + state.pool[unit.id], 0))
   state.random = random
   let remaining = index
@@ -225,9 +240,16 @@ function drawOffer(state: MatchState, tier: number): ShopOffer | null {
     remaining -= state.pool[unit.id]
     if (remaining >= 0) continue
     state.pool[unit.id] -= 1
-    return { id: `offer-${++state.nextId}`, unitId: unit.id }
+    return unit.id
   }
   throw new Error('Shop pool is inconsistent')
+}
+
+function drawOffer(state: MatchState, tier: number): ShopOffer | null {
+  const choices = recruitUnits.filter(unit => unit.tier <= tier && state.pool[unit.id] > 0)
+  if (!choices.length) return null
+  const unitId = drawFromPool(state, choices)
+  return { id: `offer-${++state.nextId}`, unitId }
 }
 
 export function returnShop(state: MatchState, player: Player) {
@@ -240,12 +262,19 @@ export function fillShop(state: MatchState, player: Player) {
     player.shop[slot] ?? drawOffer(state, player.tier))
 }
 
-function buy(state: MatchState, player: Player, slot: number, offerId: string): string | null {
+function buy(state: MatchState, player: Player, slot: number, offerId: string, cost: number = economy.buy, extraHealth = 0): string | null {
   const offer = player.shop[slot]
   if (!offer || offer.id !== offerId) return '该商店位置已更新。'
-  if (player.gold < economy.buy) return '金币不足。'
-  if (!gainUnit(state, player, offer.unitId, 1, false, offer)) return '待命区已满。'
-  player.gold -= economy.buy
+  if (player.gold < cost) return '金币不足。'
+  const bonus = { ...offer, healthBonus: (offer.healthBonus ?? 0) + extraHealth }
+  const purchaseCount = (player.heroPurchaseCount ?? 0) + 1
+  const firstDragon = player.heroId === 'dragonScribe' && units[offer.unitId].race === 'DRAGON' && !player.heroTurnTriggers
+  if (firstDragon) buffOffer(bonus, 1, 2)
+  if (player.heroId === 'greenApprentice' && purchaseCount % 4 === 0) buffOffer(bonus, 2, 1)
+  if (!gainUnit(state, player, offer.unitId, 1, false, bonus)) return '待命区已满。'
+  if (firstDragon) player.heroTurnTriggers = 1
+  if (player.heroId === 'greenApprentice') player.heroPurchaseCount = purchaseCount
+  player.gold -= cost
   player.shop[slot] = null
   return null
 }
@@ -276,7 +305,7 @@ function applyBuff(state: MatchState, player: Player, source: OwnedUnit, effect:
   let scale = 1
   if (effect.scale === 'friendlyDragons') scale = allies.filter(ally => raceOf(ally) === 'DRAGON').length
   if (effect.scale === 'pastPogos') scale = player.pogosPlayed ?? 0
-  if (effect.scale === 'damageTaken') scale = economy.startingHealth - player.health
+  if (effect.scale === 'damageTaken') scale = startingHealth(player) - player.health
   const attack = effectValue(effect.attack, source.golden) * scale
   const health = effectValue(effect.health, source.golden) * scale
   const keywords = effect.keyword ? [effect.keyword] : []
@@ -488,7 +517,7 @@ function magnetize(player: Player, unit: OwnedUnit, host: OwnedUnit) {
   recordEffect(player, unit, 'magnetic', gain ? 'buff' : 'action', [gain ?? { id: host.id }])
 }
 
-function play(state: MatchState, player: Player, { unitId, slot, targetId, magnetic }: Extract<Command, { type: 'PlayUnit' }>): string | null {
+function play(state: MatchState, player: Player, { unitId, slot, targetId, magnetic }: Extract<RecruitCommand, { type: 'PlayUnit' }>): string | null {
   const index = player.bench.findIndex(unit => unit.id === unitId)
   if (index < 0) return '待命区没有这名随从。'
   const unit = player.bench[index]
@@ -533,7 +562,7 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
   return null
 }
 
-export function recruit(state: MatchState, player: Player, command: Exclude<Command, { type: 'Ready' }>): string | null {
+export function recruit(state: MatchState, player: Player, command: RecruitCommand): string | null {
   const previous = player.effects
   const before = player.kind === 'human' ? deployed(player) : undefined
   resetRecruitEffects(player)
@@ -546,10 +575,144 @@ export function recruit(state: MatchState, player: Player, command: Exclude<Comm
   return reason
 }
 
-function resolveRecruitCommand(state: MatchState, player: Player, command: Exclude<Command, { type: 'Ready' }>): string | null {
+function sell(state: MatchState, player: Player, unitId: string, extraGold = 0): string | null {
+  const unit = takeUnit(player, unitId)
+  if (!unit) return '找不到要出售的随从。'
+  returnCopies(state, unit)
+  player.gold += economy.sell + extraGold
+  if (player.heroId === 'granaryClerk') {
+    player.heroTurnTriggers = (player.heroTurnTriggers ?? 0) + 1
+    if (player.heroTurnTriggers === 2) player.gold += 1
+  }
+  const effect = units[unit.unitId].effects?.sell
+  if (effect) {
+    const attackGain = effectValue(effect.attack, unit.golden)
+    const healthGain = effectValue(effect.health, unit.golden)
+    const targets: EffectTarget[] = []
+    for (const offer of player.shop) {
+      if (!offer) continue
+      buffOffer(offer, attackGain, healthGain)
+      if (attackGain || healthGain) targets.push({ id: offer.id, ...(attackGain && { attackGain }), ...(healthGain && { healthGain }) })
+    }
+    if (targets.length) recordEffect(player, unit, 'sell', 'buff', targets)
+  }
+  return null
+}
+
+function refreshShop(state: MatchState, player: Player) {
+  player.frozen = false
+  returnShop(state, player)
+  fillShop(state, player)
+}
+
+function canReceiveOffer(player: Player, unitId: string) {
+  return canReceive(player, matches(player, unitId).slice(0, 2))
+}
+
+function prospectChoices(state: MatchState, player: Player) {
+  return recruitUnits.filter(unit => unit.tier === player.tier && state.pool[unit.id] > 0 && canReceiveOffer(player, unit.id))
+}
+
+function heroPowerTargets(player: Player): string[] {
+  const board = deployed(player)
+  switch (player.heroId) {
+    case 'forgeForeman': return board.filter(unit => raceOf(unit) === 'MECHANICAL').map(unit => unit.id)
+    case 'mossTracker': return board.filter(unit => raceOf(unit) === 'BEAST').map(unit => unit.id)
+    case 'shoalDispatcher': return board.filter(unit => raceOf(unit) === 'MURLOC').map(unit => unit.id)
+    case 'ashBinder': return board.filter(unit => raceOf(unit) === 'DEMON').map(unit => unit.id)
+    case 'towerGuard': return board.filter(unit => !unit.keywords.includes('taunt')).map(unit => unit.id)
+    case 'shieldWeaver': return board.filter(unit => units[unit.unitId].tier <= 2 && !unit.keywords.includes('shield')).map(unit => unit.id)
+    case 'starSmith': return player.shop.flatMap(offer => offer && units[offer.unitId].tier === player.tier ? [offer.id] : [])
+    case 'warehouseBroker': return player.shop.flatMap(offer =>
+      offer && units[offer.unitId].tier === 1 && canReceiveOffer(player, offer.unitId) ? [offer.id] : [])
+    case 'copperAppraiser': return [...board, ...player.bench].map(unit => unit.id)
+    default: return []
+  }
+}
+
+export function heroPowerFor(state: MatchState, player: Player): HeroPowerView | undefined {
+  const hero = player.heroId && heroes[player.heroId]
+  if (state.phase !== 'recruit' || !hero || hero.kind !== 'active') return undefined
+  const used = !!player.heroPowerUsed
+  const unavailable = { used, canUse: false, targetIds: [] }
+  if (used || player.ready || player.rank !== null || player.health <= 0 || player.choice || player.gold < hero.cost) return unavailable
+  if (hero.target !== 'none') {
+    const targetIds = heroPowerTargets(player)
+    return { used, canUse: targetIds.length > 0, targetIds }
+  }
+  const canUse = hero.id === 'alleyKeeper' ? (player.upgradeCost ?? 0) >= 2
+    : hero.id === 'wellProspector' ? prospectChoices(state, player).length > 0
+    : player.shop.some(Boolean) || recruitUnits.some(unit => unit.tier <= player.tier && state.pool[unit.id] > 0)
+  return { used, canUse, targetIds: [] }
+}
+
+function useHeroPower(state: MatchState, player: Player, targetId?: string): string | null {
+  const hero = player.heroId && heroes[player.heroId]
+  if (!hero || hero.kind !== 'active') return '当前英雄没有主动技能。'
+  if (player.heroPowerUsed) return '本回合已使用英雄技能。'
+  if (player.gold < hero.cost) return '金币不足。'
+  const power = heroPowerFor(state, player)
+  if (hero.target === 'none' ? targetId !== undefined : !targetId || !power?.targetIds.includes(targetId)) {
+    return '英雄技能目标无效或已更新。'
+  }
+  if (!power?.canUse) return '当前无法使用英雄技能。'
+
+  if (hero.id === 'warehouseBroker') {
+    const reason = buy(state, player, player.shop.findIndex(offer => offer?.id === targetId), targetId!, hero.cost, 1)
+    if (reason) return reason
+  } else if (hero.id === 'copperAppraiser') {
+    const reason = sell(state, player, targetId!, 1)
+    if (reason) return reason
+  } else {
+    switch (hero.id) {
+      case 'forgeForeman':
+      case 'mossTracker':
+      case 'shoalDispatcher':
+      case 'ashBinder':
+      case 'towerGuard':
+      case 'shieldWeaver': {
+        const slot = player.board.findIndex(unit => unit?.id === targetId)
+        const unit = player.board[slot]!
+        if (hero.id === 'forgeForeman') applyGains(unit, 2, 1)
+        if (hero.id === 'mossTracker') applyGains(unit, 1, 2)
+        if (hero.id === 'shoalDispatcher') applyGains(unit, 1, 1)
+        if (hero.id === 'ashBinder') applyGains(unit, 3, player.board.slice(slot + 1).some(Boolean) ? 0 : 1)
+        if (hero.id === 'towerGuard') applyGains(unit, 0, 2, ['taunt'])
+        if (hero.id === 'shieldWeaver') addKeyword(unit, 'shield')
+        if (hero.id === 'mossTracker' || hero.id === 'shoalDispatcher') {
+          const adjacent = adjacentUnits(player.board, slot).filter(ally => raceOf(ally) === raceOf(unit))
+          for (const ally of adjacent) {
+            if (hero.id === 'mossTracker') applyGains(ally, 0, 1)
+            else applyGains(ally, 1, 0)
+          }
+        }
+        break
+      }
+      case 'starSmith': buffOffer(player.shop.find(offer => offer?.id === targetId)!, 2, 2); break
+      case 'fogGuide': {
+        refreshShop(state, player)
+        const first = player.shop.find(offer => offer !== null)
+        if (first) buffOffer(first, 1, 2)
+        break
+      }
+      case 'alleyKeeper': player.upgradeCost! -= 2; break
+      case 'wellProspector': {
+        const unitId = drawFromPool(state, prospectChoices(state, player))
+        gainUnit(state, player, unitId, 1)
+        break
+      }
+    }
+    player.gold -= hero.cost
+  }
+  player.heroPowerUsed = true
+  return null
+}
+
+function resolveRecruitCommand(state: MatchState, player: Player, command: RecruitCommand): string | null {
   if (command.type === 'ChooseOption') return chooseOption(state, player, command.choiceId, command.optionId)
   if (player.choice) return '请先完成当前选择。'
   switch (command.type) {
+    case 'UseHeroPower': return useHeroPower(state, player, command.targetId)
     case 'BuyUnit': return buy(state, player, command.slot, command.offerId)
     case 'PlayUnit': return play(state, player, command)
     case 'MoveUnit': {
@@ -560,34 +723,15 @@ function resolveRecruitCommand(state: MatchState, player: Player, command: Exclu
       player.board[from] = target
       return null
     }
-    case 'SellUnit': {
-      const unit = takeUnit(player, command.unitId)
-      if (!unit) return '找不到要出售的随从。'
-      returnCopies(state, unit)
-      player.gold += economy.sell
-      const effect = units[unit.unitId].effects?.sell
-      if (effect) {
-        const attackGain = effectValue(effect.attack, unit.golden)
-        const healthGain = effectValue(effect.health, unit.golden)
-        const targets: EffectTarget[] = []
-        for (const offer of player.shop) {
-          if (!offer) continue
-          offer.attackBonus = (offer.attackBonus ?? 0) + attackGain
-          offer.healthBonus = (offer.healthBonus ?? 0) + healthGain
-          if (attackGain || healthGain) {
-            targets.push({ id: offer.id, ...(attackGain ? { attackGain } : {}), ...(healthGain ? { healthGain } : {}) })
-          }
-        }
-        if (targets.length) recordEffect(player, unit, 'sell', 'buff', targets)
-      }
-      return null
-    }
+    case 'SellUnit': return sell(state, player, command.unitId)
     case 'RerollShop':
       if (player.gold < economy.reroll) return '金币不足。'
       player.gold -= economy.reroll
-      player.frozen = false
-      returnShop(state, player)
-      fillShop(state, player)
+      if (player.heroId === 'rainMerchant' && !player.heroTurnTriggers && player.shop.includes(null)) {
+        player.gold += 1
+        player.heroTurnTriggers = 1
+      }
+      refreshShop(state, player)
       return null
     case 'UpgradeTavern':
       if (player.upgradeCost === null) return '酒馆已满级。'
@@ -595,10 +739,23 @@ function resolveRecruitCommand(state: MatchState, player: Player, command: Exclu
       player.gold -= player.upgradeCost
       player.tier += 1
       player.upgradeCost = economy.upgrade[player.tier - 1] ?? null
+      if (player.heroId === 'bellOverseer') for (const offer of player.shop) if (offer) buffOffer(offer, 0, 2)
       return null
     case 'SetShopFrozen':
       player.frozen = command.frozen
       return null
+  }
+}
+
+export function prepareRecruitTurn(state: MatchState, player: Player) {
+  const savedGold = player.heroId === 'emberAccountant' && state.round > 1 && player.gold >= 2
+  const lostOrDrew = player.heroId === 'sparkSalvager' && player.lastCombat?.won === false
+  player.gold = Math.min(economy.goldCap, economy.startingGold + state.round - 1) + Number(savedGold || lostOrDrew)
+  delete player.heroPowerUsed
+  delete player.heroTurnTriggers
+  if (player.heroId === 'frostPainter' && player.frozen) {
+    const first = player.shop.find(offer => offer !== null)
+    if (first) buffOffer(first, 2, 1)
   }
 }
 
@@ -627,9 +784,22 @@ export function startRecruitTurn(state: MatchState, player: Player) {
 export function endRecruitTurn(state: MatchState, player: Player) {
   resetRecruitEffects(player)
   finishChoices(state, player)
-  for (const unit of deployed(player)) {
+  const board = deployed(player)
+  for (const unit of board) {
     const effect = units[unit.unitId].effects?.turnEnd
     if (effect) applyBuff(state, player, unit, effect, 'turnEnd')
+  }
+  if (player.heroId === 'rampartWarden') {
+    const taunts = board.filter(unit => unit.keywords.includes('taunt'))
+    if (taunts.length >= 2) applyGains(taunts[0], 0, 2)
+  }
+  if (player.heroId === 'duskTamer') {
+    const races = new Set(board.map(raceOf))
+    races.delete('NONE')
+    if (races.size >= 3) {
+      applyGains(board[0], 1, 1)
+      applyGains(board[board.length - 1], 1, 1)
+    }
   }
 }
 
@@ -640,10 +810,15 @@ export function returnPlayerUnits(state: MatchState, player: Player) {
 }
 
 export function recruitBot(state: MatchState, player: Player) {
+  function usePower(heroId: HeroId, targetId?: string) {
+    return player.heroId === heroId && recruit(state, player, { type: 'UseHeroPower', targetId }) === null
+  }
+
   const cost = player.upgradeCost
-  if (cost !== null && cost <= player.gold && player.health > 8 &&
-      deployed(player).length >= player.tier && (player.seat !== 1 || player.gold >= cost + economy.buy)) {
-    recruit(state, player, { type: 'UpgradeTavern' })
+  if (cost !== null && player.health > 8 && deployed(player).length >= player.tier) {
+    const reserve = player.seat === 1 ? economy.buy : 0
+    if (player.gold >= cost - 1 + reserve) usePower('alleyKeeper')
+    if (player.upgradeCost! + reserve <= player.gold) recruit(state, player, { type: 'UpgradeTavern' })
   }
   for (let attempts = 0; attempts < 10 && player.health > 0; attempts += 1) {
     const held = player.bench[0]
@@ -664,12 +839,14 @@ export function recruitBot(state: MatchState, player: Player) {
         continue
       }
       const weakest = deployed(player).sort((a, b) => strength(a) - strength(b))[0]
-      recruit(state, player, { type: 'SellUnit', unitId: strength(held) > strength(weakest) ? weakest.id : held.id })
+      const unitId = strength(held) > strength(weakest) ? weakest.id : held.id
+      if (!usePower('copperAppraiser', unitId)) recruit(state, player, { type: 'SellUnit', unitId })
       continue
     }
-    if (player.gold < economy.buy) break
+    const canBuy = player.gold >= economy.buy
+    const brokerTargets = player.heroId === 'warehouseBroker' ? heroPowerFor(state, player)?.targetIds ?? [] : []
     const best = player.shop.flatMap((offer, slot) => {
-      if (!offer) return []
+      if (!offer || (!canBuy && !brokerTargets.includes(offer.id))) return []
       const unit = units[offer.unitId]
       const copies = matches(player, unit.id).length
       const score = unit.attack + (offer.attackBonus ?? 0) + unit.health + (offer.healthBonus ?? 0) +
@@ -678,9 +855,18 @@ export function recruitBot(state: MatchState, player: Player) {
     }).sort((a, b) => b.score - a.score)[0]
     const weakest = Math.min(...player.board.map(unit => unit ? strength(unit) : 0))
     if (best && (best.copies >= 2 || best.score > weakest)) {
+      if (brokerTargets.includes(best.offer.id) && usePower('warehouseBroker', best.offer.id)) continue
+      if (player.gold >= economy.buy + 1) usePower('starSmith', best.offer.id)
       if (recruit(state, player, { type: 'BuyUnit', slot: best.slot, offerId: best.offer.id }) === null) continue
     }
+    if (empty >= 0 && usePower('wellProspector')) continue
     if (player.gold < economy.buy + economy.reroll) break
-    recruit(state, player, { type: 'RerollShop' })
+    if (!usePower('fogGuide')) recruit(state, player, { type: 'RerollShop' })
+  }
+  const hero = player.heroId && heroes[player.heroId]
+  if (hero && hero.kind === 'active' && hero.target === 'board') {
+    const targets = heroPowerFor(state, player)?.targetIds ?? []
+    const best = deployed(player).filter(unit => targets.includes(unit.id)).sort((a, b) => strength(b) - strength(a))[0]
+    if (best) usePower(hero.id, best.id)
   }
 }

@@ -1,7 +1,11 @@
 import { MathUtils, Vector3 } from 'three'
 import type { UnitEffect } from '@autobattler/protocol'
-import { effectGains, effectLook, effectTargetLook } from '../unit-effects'
+import { effectGainNodes, effectLook, effectTargetLook } from '../unit-effects'
 import type { EffectLook } from '../unit-effects'
+import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation'
+import type { PlayerImpact } from './battle-presentation'
+import { drawHeroEffects } from './hero-effects'
+import type { HeroAttack } from './hero-models'
 
 interface Point { x: number; y: number }
 interface ScreenAnchor { foot: Point; head: Point }
@@ -233,10 +237,10 @@ export class EffectLayer {
         keywords: [...new Set([...(previous.gains.keywords ?? []), ...(target.keywords ?? [])])],
       } : target
       const look = effectTargetLook(effect, gains, flash.look)
-      const text = effectGains(gains)
-      const targetLabel = previous?.label ?? (text ? this.makeLabel(text, look.color, true) : undefined)
+      const content = effectGainNodes(gains)
+      const targetLabel = previous?.label ?? (content.length ? this.makeLabel('', look.color, true) : undefined)
       if (targetLabel) {
-        targetLabel.textContent = text
+        targetLabel.replaceChildren(...content)
         targetLabel.style.setProperty('--effect-ink', look.color)
       }
       flash.targets.set(target.id, { anchor, look, gains, label: targetLabel })
@@ -295,7 +299,7 @@ export class EffectLayer {
     label.hidden = lane > 1
     if (label.hidden) return
     const x = MathUtils.clamp(point.x, 50, this.width - 50)
-    const offset = target ? 14 + lane * 17 : -10 - lane * 18
+    const offset = target ? 14 + lane * 22 : -10 - lane * 18
     const y = MathUtils.clamp(point.y + offset - age * 10, 12, this.height - 12)
     label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`
     label.style.opacity = opacity.toFixed(2)
@@ -327,12 +331,31 @@ export class EffectLayer {
       this.painted = true
     }
 
+    this.positionImpact(target, progress, name, amount)
+  }
+
+  drawHeroStrike(source: Point, target: Point, attack: HeroAttack, elapsed: number, scale: number, impact: PlayerImpact): void {
+    if (elapsed < -(HERO_TRAVEL_MS + HERO_WINDUP_MS) || elapsed >= HERO_RECOVERY_MS) return
+    const size = MathUtils.clamp(scale * 0.81, 16, 40)
+    if (this.context) {
+      drawHeroEffects(this.context, source, target, attack, elapsed, size, !!impact.ghost)
+      this.painted = true
+    }
+    if (elapsed >= 0) this.positionImpact({ x: target.x, y: target.y - size * 1.22 }, elapsed / HERO_RECOVERY_MS,
+      impact.name, impact.amount, impact)
+  }
+
+  private positionImpact(target: Point, progress: number, name: string, amount: number, hero?: PlayerImpact) {
     if (!this.impactLabel) {
       const label = this.makeLabel('', '#ffbdad')
       label.classList.add('player-impact-tag')
-      const damage = document.createElement('strong')
-      damage.textContent = `−${amount}`
-      label.append(damage, `${name}受到伤害`)
+      if (hero) label.classList.add('hero-impact-tag')
+      if (hero?.ghost) label.textContent = '幻影消散'
+      else {
+        const damage = document.createElement('strong')
+        damage.textContent = `−${amount}`
+        label.append(damage, `${name}受到伤害`)
+      }
       label.hidden = false
       this.impactLabel = label
     }

@@ -2,11 +2,13 @@ import { ACESFilmicToneMapping, OrthographicCamera, Scene, SRGBColorSpace, WebGL
 import { createUnitLights } from './arena'
 import { CharacterLibrary } from './characters'
 import type { Character } from './characters'
+import { heroCharacters } from './hero-models'
 
 export interface RecruitModelSlot {
   id: string
   unitId: string
   golden: boolean
+  hero?: true
   element: HTMLElement
 }
 
@@ -14,7 +16,7 @@ interface Preview extends RecruitModelSlot {
   character: Character
 }
 
-// Share one transparent canvas across the shop and bench. The DOM slots handle input.
+// Share one transparent canvas across the bench. The DOM slots handle input.
 export class RecruitModels {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
@@ -47,16 +49,17 @@ export class RecruitModels {
     const next = new Set(slots.map(slot => slot.id))
     for (const [id, preview] of this.previews) {
       if (next.has(id)) continue
+      preview.element.removeAttribute('data-model')
       preview.character.dispose()
       this.previews.delete(id)
     }
     for (const slot of slots) {
       let preview = this.previews.get(slot.id)
-      if (preview?.unitId !== slot.unitId) {
+      if (!preview || preview.unitId !== slot.unitId || preview.hero !== slot.hero) {
         preview?.character.dispose()
         this.previews.delete(slot.id)
         try {
-          const character = this.assets.create(slot.unitId)
+          const character = (slot.hero ? heroCharacters : this.assets).create(slot.unitId)
           if (!character) continue
           preview = { ...slot, character }
           this.previews.set(slot.id, preview)
@@ -117,6 +120,7 @@ export class RecruitModels {
       this.renderer.setViewport(rect.left, y, rect.width, rect.height)
       this.renderer.setScissor(rect.left, y, rect.width, rect.height)
       character.sample('idle', 0, this.reducedMotion.matches ? 0 : now / 1000 + rect.left * 0.015)
+      character.model.rotation.y = preview.hero ? -0.16 + (this.reducedMotion.matches ? 0 : Math.sin(now / 1840 + rect.left / 230) * 0.25) : 0
       this.scene.add(character.model)
       this.renderer.render(this.scene, this.camera)
       this.scene.remove(character.model)

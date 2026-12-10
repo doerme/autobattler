@@ -130,6 +130,12 @@ export class Sculpt {
     return joint
   }
 
+  socket(parent: Group, name: string, position: Point): void {
+    const group = this.group(parent, position)
+    group.name = name
+    this.anchors.add(group)
+  }
+
   ellipsoid(parent: Group, color: number, position: Point, radii: Point, rotation?: Point, finish?: Finish): void {
     const segments = radialSegments(Math.max(...radii))
     let sphere = spheres.get(segments)

@@ -3,9 +3,9 @@ import test from 'node:test'
 import { economy, units } from '@autobattler/content'
 import { BOARD_SIZE, HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import type { UnitView } from '@autobattler/protocol'
-import { advanceMatch, applyCommand, battleFor, createMatch, simulateBattle, snapshotFor } from './index.ts'
+import { advanceMatch, applyCommand, battleFor, simulateBattle, snapshotFor } from './index.ts'
 import { battleSeed } from './random.ts'
-import { assertInventory } from './test-support.ts'
+import { assertInventory, createRecruitFixture as createMatch } from './test-support.ts'
 
 const allSeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat)
 

@@ -4,9 +4,10 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { WebSocket } from '@fastify/websocket'
 import { CONTENT_VERSION, units } from '@autobattler/content'
-import { createMatch, RULES_VERSION } from '@autobattler/game-core'
+import { RULES_VERSION } from '@autobattler/game-core'
 import { HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
-import type { BattleView, Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, UnitView } from '@autobattler/protocol'
+import type { BattleView, Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot, UnitView } from '@autobattler/protocol'
+import { createRecruitFixture } from '../../../packages/game-core/src/test-support.ts'
 import { buildServer } from './server.ts'
 import { hashRoomToken } from './room.ts'
 import type { PersistedRoom, RoomStore } from './room-store.ts'
@@ -76,12 +77,27 @@ function issue(socket: WebSocket, commandId: string, command: Command | LobbyCom
   return sendAndCommit(socket, { type: 'Command', commandId, phaseId, command })
 }
 
-async function startMatch(socket: WebSocket, session: Session) {
+async function openHeroSelection(socket: WebSocket, session: Session) {
   const lobby = await join(socket, session)
   assert.equal(lobby.type, 'Lobby')
   assert.equal((await issue(socket, 'start-match', { type: 'StartMatch' })).accepted, true)
   const match = await join(socket, session)
   assert.equal(match.type, 'Snapshot')
+  assert.equal(match.phase, 'heroSelect')
+  return match
+}
+
+async function lockHero(socket: WebSocket, selection: Snapshot, heroId = selection.you.heroSelection!.offers[0]) {
+  const receipt = await issue(socket, 'choose-hero', { type: 'ChooseHero', heroId }, selection.phaseId)
+  assert.equal(receipt.accepted, true)
+  return receipt
+}
+
+async function startMatch(socket: WebSocket, session: Session) {
+  await lockHero(socket, await openHeroSelection(socket, session))
+  const match = await join(socket, session)
+  assert.equal(match.type, 'Snapshot')
+  assert.equal(match.phase, 'recruit')
   return match
 }
 
@@ -153,7 +169,7 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   assert.equal(snapshot.you.seat, HOST_SEAT)
   assert.equal(snapshot.players.length, MAX_PLAYERS)
   assert.ok(snapshot.you.shop.some(Boolean))
-  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
+  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'heroId', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
 })
 
 test('serializes duplicate purchases, rejects stale phases, and archives the seat 0 battle', { timeout: 10_000 }, async t => {
@@ -227,9 +243,9 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.equal(combat.type, 'Snapshot')
   assert.equal(combat.phase, 'combat')
   const stored = storage.rows.get(session.roomId)
-  assert.ok(stored?.state)
+  assert.ok(stored?.state && 'seats' in stored)
   assert.ok(!JSON.stringify(stored).includes(session.token))
-  assert.equal(stored.receipts.length, 2)
+  assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'ready'])
   await original.stop()
 
   stored.state.deadline = Date.now() - 1
@@ -339,12 +355,42 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   await disconnected
   const guestSocket = await connect(guest)
   await join(guestSocket, guest)
-  const guestStarted = receive(guestSocket, message => message.type === 'Snapshot')
-  const hostMatch = await startMatch(hostSocket, host)
-  const guestMatch = await guestStarted
+  const guestStarted = receive(guestSocket, message => message.type === 'Snapshot' && message.phase === 'heroSelect')
+  const hostSelection = await openHeroSelection(hostSocket, host)
+  const guestSelection = await guestStarted
+  assert.equal(guestSelection.type, 'Snapshot')
+  const hostOptions = hostSelection.you.heroSelection?.offers ?? []
+  const guestOptions = guestSelection.you.heroSelection?.offers ?? []
+  assert.equal(hostOptions.length, 3)
+  assert.equal(guestOptions.length, 3)
+  assert.equal(new Set([...hostOptions, ...guestOptions]).size, 6)
+  assert.deepEqual(guestSelection.players, hostSelection.players)
+  assert.ok(hostSelection.players.every(player => !player.heroId))
+  assert.equal((await issue(hostSocket, 'steal-hero', { type: 'ChooseHero', heroId: guestOptions[0] }, hostSelection.phaseId)).accepted, false)
+  const receipt = await lockHero(hostSocket, hostSelection)
+  const locked = await join(hostSocket, host)
+  assert.equal(locked.type, 'Snapshot')
+  assert.equal(locked.phase, 'heroSelect')
+  assert.equal(locked.you.heroSelection?.selectedId, hostOptions[0])
+  assert.deepEqual(await issue(hostSocket, receipt.commandId, { type: 'ChooseHero', heroId: hostOptions[1] }, locked.phaseId), receipt)
+  assert.equal((await issue(hostSocket, 'choose-again', { type: 'ChooseHero', heroId: hostOptions[1] }, locked.phaseId)).accepted, false)
+  const guestBeforeLock = await join(guestSocket, guest)
+  assert.equal(guestBeforeLock.type, 'Snapshot')
+  assert.equal(guestBeforeLock.players[HOST_SEAT].heroLocked, true)
+  assert.equal(guestBeforeLock.players[HOST_SEAT].heroId, undefined)
+  assert.deepEqual(guestBeforeLock.you.heroSelection, guestSelection.you.heroSelection)
+  await lockHero(guestSocket, guestSelection, guestOptions[2])
+  const hostMatch = await join(hostSocket, host)
+  assert.equal(hostMatch.type, 'Snapshot')
+  assert.equal(hostMatch.phase, 'recruit')
+  const guestMatch = await join(guestSocket, guest)
   assert.equal(guestMatch.type, 'Snapshot')
+  assert.equal(guestMatch.phase, 'recruit')
   assert.equal(guestMatch.you.seat, guestSeat)
   assert.equal(guestMatch.players[guestSeat].kind, 'human')
+  assert.equal(guestMatch.players[guestSeat].heroId, guestOptions[2])
+  assert.equal(guestMatch.players[HOST_SEAT].heroId, hostOptions[0])
+  assert.equal(new Set(guestMatch.players.map(player => player.heroId)).size, MAX_PLAYERS)
   assert.deepEqual(guestMatch.players, hostMatch.players)
   assert.notDeepEqual(guestMatch.you.shop, hostMatch.you.shop)
 
@@ -385,9 +431,47 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   })
 })
 
+test('restores an active hero draft and fills its disconnected seat after the deadline', { timeout: 10_000 }, async t => {
+  const storage = testStore()
+  const original = startServer(t, storage.store)
+  const host = await createRoom(original.app)
+  const socket = await original.connect(host)
+  await join(socket, host)
+  assert.equal((await issue(socket, 'human', { type: 'SetSeat', seat: 1, kind: 'human' })).accepted, true)
+  const invite = await createInvite(socket, 1, 'invite')
+  const response = await claimInvite(original.app, host.roomId, invite)
+  const guest = sessionSchema.parse(response.json())
+  const selection = await openHeroSelection(socket, host)
+  const choice = selection.you.heroSelection!.offers[1]
+  await lockHero(socket, selection, choice)
+  await original.stop()
+
+  const restored = startServer(t, storage.store)
+  const restoredHost = await join(await restored.connect(host), host)
+  assert.equal(restoredHost.type, 'Snapshot')
+  assert.equal(restoredHost.deadline, selection.deadline)
+  assert.deepEqual(restoredHost.you.heroSelection, { ...selection.you.heroSelection, selectedId: choice })
+  const restoredGuest = await join(await restored.connect(guest), guest)
+  assert.equal(restoredGuest.type, 'Snapshot')
+  assert.equal(restoredGuest.phase, 'heroSelect')
+  const fallback = restoredGuest.you.heroSelection!.offers[0]
+  await restored.stop()
+
+  const saved = storage.rows.get(host.roomId)
+  assert.ok(saved?.state)
+  saved.state.deadline = Date.now() - 1
+  const expired = startServer(t, storage.store)
+  const snapshot = await join(await expired.connect(host), host)
+  assert.equal(snapshot.type, 'Snapshot')
+  assert.equal(snapshot.phase, 'recruit')
+  assert.equal(snapshot.players[0].heroId, choice)
+  assert.equal(snapshot.players[1].heroId, fallback)
+  assert.ok(snapshot.deadline && snapshot.deadline > snapshot.serverTime)
+})
+
 test('upgrades a saved four-seat match and its receipts without changing its roster', { timeout: 10_000 }, async t => {
   const session = { roomId: 'b32728d7-7d61-44d5-a25b-f760148c1ddd', token: '1'.repeat(64) }
-  const state = createMatch(42, Date.now())
+  const state = createRecruitFixture(42, Date.now())
   const players = state.players.slice(0, LEGACY_PLAYER_COUNT).map(({ kind, ready, ...player }) => player)
   for (const player of state.players.slice(LEGACY_PLAYER_COUNT)) {
     for (const offer of player.shop) if (offer) state.pool[offer.unitId] += 1
@@ -440,10 +524,10 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
   })
 })
 
-test('restores protocol 3 rooms and preserves their combat events and replay version', async t => {
+for (const protocolVersion of [3, 4]) test(`restores protocol ${protocolVersion} rooms and preserves their combat events and replay version`, async t => {
   const session = { roomId: '25662e04-90e6-4a69-9b77-7af888dedb69', token: '3'.repeat(64) }
-  const previousVersions = { protocolVersion: 3, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
-  const state = createMatch(13, Date.now())
+  const previousVersions = { protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
+  const state = createRecruitFixture(13, Date.now())
   const oldBattle: BattleView = {
     left: state.players[0].board, right: state.players[1].board,
     leftSeat: 0, rightSeat: 1, ghostSeat: null, winner: 'draw', playerDamage: 0, events: [],

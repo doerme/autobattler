@@ -75,9 +75,14 @@ export class CharacterLibrary {
     color: 0xffc766, roughness: 0.34, metalness: 0.40, emissive: 0x553000, emissiveIntensity: 0.28,
   })
   private readonly assets = new Map<string, CharacterAsset>()
+  private readonly models: ReadonlyMap<string, Blueprint>
+
+  constructor(models: ReadonlyMap<string, Blueprint> = blueprints) {
+    this.models = models
+  }
 
   create(unitId: string): Character | undefined {
-    const blueprint = blueprints.get(unitId)
+    const blueprint = this.models.get(unitId)
     if (!blueprint) return undefined
 
     const asset = this.assets.get(unitId) ?? prepareAsset(blueprint, this.materials)
@@ -116,6 +121,7 @@ export class Character {
   private readonly rig = new Group()
   private readonly joints: Joint[] = []
   private readonly ornaments: Mesh[] = []
+  private readonly sockets = new Map<string, Object3D>()
   private readonly motion: Motion
   private readonly trim: Material
   private readonly gold: Material
@@ -130,6 +136,7 @@ export class Character {
     this.release = release
     const skin = asset.root.clone()
     skin.traverse(object => {
+      if (object.name === 'cast' || object.name === 'impact') this.sockets.set(object.name, object)
       if (object instanceof Mesh && object.material === trim) this.ornaments.push(object)
       const joint = object.userData.joint as JointSpec | undefined
       if (joint && object instanceof Group) {
@@ -148,7 +155,11 @@ export class Character {
     for (const ornament of this.ornaments) ornament.material = golden ? this.gold : this.trim
   }
 
-  sample(pose: Pose, progress: number, idleSeconds: number): void {
+  socket(name: 'cast' | 'impact', target: Vector3): Vector3 | undefined {
+    return this.sockets.get(name)?.getWorldPosition(target)
+  }
+
+  sample(pose: Pose, progress: number, idleSeconds: number, gesture?: { lift: number; cross: number; twist: number }): void {
     const { breathing, step, bend, swing } = movement[this.motion]
     const running = pose === 'run'
     const attacking = pose === 'attack'
@@ -168,6 +179,7 @@ export class Character {
       run * slide,
       life * 0.018 + run * slide - strike * 0.065 + collapse * 1.14,
     )
+    if (gesture) this.rig.rotation.y += (strike - windup) * gesture.twist
 
     for (const { group, role, rest, side } of this.joints) {
       const sign = side || 1
@@ -186,6 +198,10 @@ export class Character {
         case 'arm':
           x -= gait * swing + strike * (sign > 0 ? 1.01 : 0.54) - windup * 0.40 + collapse * 0.27
           z += sign * (life * 0.034 + windup * 0.22 + impact * 0.16)
+          if (gesture && sign > 0) {
+            x -= (strike + windup * 0.7) * gesture.lift
+            z += (strike - windup) * gesture.cross
+          }
           break
         case 'leg':
           x += gait * swing - strike * sign * 0.09 + collapse * 0.24

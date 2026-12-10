@@ -78,10 +78,25 @@ export function effectTargetLook(effect: UnitEffect, target: UnitEffect['targets
   return { color: look.color, pattern: 'flare' }
 }
 
-export function effectGains({ attackGain, healthGain, keywords }: UnitEffect['targets'][number]): string {
-  return [
+function effectGainParts({ attackGain, healthGain, keywords }: UnitEffect['targets'][number]) {
+  const stats = [
     attackGain ? `+${attackGain} ⚔︎` : '',
     healthGain ? `+${healthGain} ♥︎` : '',
-    ...(keywords ?? []).map(keyword => keywordNames[keyword]),
   ].filter(Boolean).join(' · ')
+  return { stats, keywords: (keywords ?? []).map(keyword => keywordNames[keyword]).join(' · ') }
+}
+
+export function effectGains(target: UnitEffect['targets'][number]): string {
+  const { stats, keywords } = effectGainParts(target)
+  return [stats, keywords].filter(Boolean).join(' · ')
+}
+
+export function effectGainNodes(target: UnitEffect['targets'][number]): (HTMLElement | string)[] {
+  const { stats, keywords } = effectGainParts(target)
+  if (!stats) return keywords ? [keywords] : []
+  const label = document.createElement('span')
+  label.className = 'stat-gain'
+  label.dataset.statChange = 'up'
+  label.textContent = stats
+  return keywords ? [label, ` · ${keywords}`] : [label]
 }

@@ -1,8 +1,9 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 export const BOARD_SIZE = 7
 export const MAX_PLAYERS = 8
+export const HERO_OPTIONS_PER_SEAT = 3
 export const HOST_SEAT = 0
 export const LEGACY_PLAYER_COUNT = 4
 
@@ -21,6 +22,8 @@ export const inviteSchema = z.strictObject({ seat: guestSeat, token })
 export const inviteLinkSchema = inviteSchema.extend({ roomId })
 
 export const commandSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('ChooseHero'), heroId: id }),
+  z.strictObject({ type: z.literal('UseHeroPower'), targetId: id.optional() }),
   z.strictObject({ type: z.literal('BuyUnit'), slot: index, offerId: id }),
   z.strictObject({ type: z.literal('PlayUnit'), unitId: id, slot: index, targetId: id.optional(), magnetic: z.boolean().optional() }),
   z.strictObject({ type: z.literal('MoveUnit'), unitId: id, slot: index }),
@@ -106,7 +109,7 @@ const lobbySnapshotSchema = z.strictObject({
 
 export const snapshotSchema = z.strictObject({
   type: z.literal('Snapshot'),
-  phase: z.enum(['recruit', 'combat', 'finished']), phaseId, round: z.number().int().positive(),
+  phase: z.enum(['heroSelect', 'recruit', 'combat', 'finished']), phaseId, round: z.number().int().positive(),
   serverTime: z.number(), deadline: z.number().nullable(), battleStartedAt: z.number().nullable(),
   contentVersion: z.string(), rulesVersion: z.string(), protocolVersion: z.literal(PROTOCOL_VERSION),
   you: z.strictObject({
@@ -117,10 +120,13 @@ export const snapshotSchema = z.strictObject({
     board, bench: z.array(unitSchema).max(BOARD_SIZE),
     choice: choiceSchema.nullable().optional(),
     effects: recruitEffectsSchema.optional(),
+    heroSelection: z.strictObject({ offers: z.array(id).length(HERO_OPTIONS_PER_SEAT), selectedId: id.optional() }).optional(),
+    heroPower: z.strictObject({ used: z.boolean(), canUse: z.boolean(), targetIds: z.array(id) }).optional(),
   }),
   players: z.array(z.strictObject({
     seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
     tier: z.number().int().positive(), rank: z.number().int().min(1).max(MAX_PLAYERS).nullable(),
+    heroId: id.optional(), heroLocked: z.boolean().optional(),
   })).refine(players => players.length === MAX_PLAYERS || players.length === LEGACY_PLAYER_COUNT),
   battle: battleSchema.nullable(),
 })
@@ -140,6 +146,8 @@ export type Session = z.infer<typeof sessionSchema>
 export type PlayerKind = z.infer<typeof playerKind>
 export type Invite = z.infer<typeof inviteSchema>
 export type Command = z.infer<typeof commandSchema>
+export type RecruitCommand = Exclude<Command, { type: 'ChooseHero' | 'Ready' }>
+export type HeroPowerView = NonNullable<z.infer<typeof snapshotSchema>['you']['heroPower']>
 export type LobbyCommand = z.infer<typeof lobbyCommandSchema>
 export type CommandMessage = z.infer<typeof commandMessage>
 export type Receipt = z.infer<typeof receiptSchema>

@@ -12,18 +12,20 @@
     <header class="masthead">
       <div class="masthead-inner">
         <div class="brand"><img src="/favicon.png" width="28" height="28" alt="" />Yo 战棋</div>
-        <button class="quiet" id="help" type="button">玩法说明</button>
+        <div class="masthead-heading">
+          <h1 id="page-title">训练对局</h1>
+          <p id="page-description">招募随从，编排阵容，迎战其他玩家。</p>
+        </div>
+        <div class="masthead-actions">
+          <p class="connection" id="connection" role="status" hidden></p>
+          <div class="masthead-buttons">
+            <button class="quiet" id="help" type="button">玩法说明</button>
+            <button class="primary create-room" id="create-room" type="button"><span id="create-label">创建房间</span><span aria-hidden="true">→</span></button>
+          </div>
+        </div>
       </div>
     </header>
     <main class="layout" id="layout">
-      <div class="page-heading">
-        <div><h1 id="page-title">训练对局</h1><p id="page-description">招募随从，编排阵容，迎战其他玩家。</p></div>
-        <div class="page-actions">
-          <p class="connection" id="connection" role="status" hidden></p>
-          <button class="primary" id="create-room" type="button"><span id="create-label">创建房间</span><span aria-hidden="true">→</span></button>
-        </div>
-      </div>
-
       <div class="room-error" id="room-error" hidden>
         <p id="room-error-message" role="alert"></p>
         <button class="quiet" id="dismiss-error" type="button">关闭</button>
@@ -40,6 +42,19 @@
         <ul class="lobby-seats" id="lobby-seats"></ul>
       </section>
 
+      <section class="panel hero-selection" id="hero-selection" aria-labelledby="hero-title" hidden>
+        <div class="hero-header">
+          <div><h2 id="hero-title" tabindex="-1">选择英雄</h2><p id="hero-instructions">从你的候选中选择一名英雄。</p></div>
+          <span class="timer" id="hero-timer" role="timer" aria-label="剩余选人时间"></span>
+        </div>
+        <div class="hero-cards" id="hero-cards" role="group" aria-label="你的候选英雄"></div>
+        <div class="hero-footer">
+          <p id="hero-status" role="status"></p>
+          <button class="primary" type="button" id="confirm-hero">锁定英雄</button>
+        </div>
+        <ul class="hero-seats" id="hero-seats" aria-label="各席位选人状态"></ul>
+      </section>
+
       <div class="workspace" id="workspace">
         <div class="main-column">
           <section class="panel recruit-choice" id="recruit-choice" aria-labelledby="choice-title" hidden>
@@ -48,44 +63,49 @@
           </section>
 
           <section class="panel arena" aria-labelledby="arena-title">
-            <div class="panel-bar arena-bar">
-              <div class="arena-heading"><h2 id="arena-title">战场</h2><span id="phase" class="phase">阵容预览</span></div>
-              <div class="arena-actions">
-                <div id="playback" class="toolbar" hidden>
-                  <button type="button" id="speed" aria-label="切换播放速度">1×</button>
-                  <button type="button" id="skip">跳过演出</button>
-                </div>
-                <span id="timer" class="timer" hidden></span>
+            <div class="panel-bar arena-bar" id="arena-bar">
+              <div class="arena-heading"><h2 id="arena-title">战场</h2><span class="phase arena-preview">阵容预览</span></div>
+              <div class="toolbar tavern-controls" id="tavern-controls" role="group" aria-label="酒馆操作" hidden>
+                <span id="tier" class="muted">酒馆一阶</span>
+                <strong class="gold" id="gold"><span aria-hidden="true">◈</span> 3 金币</strong>
+                <button type="button" id="reroll">刷新 <span>1</span></button>
+                <button type="button" id="freeze" aria-pressed="false">冻结</button>
+                <button type="button" id="upgrade">升阶</button>
+                <span class="shop-hint" id="shop-hint" role="status" hidden>金币不足</span>
+                <div class="tavern-upgrade" id="tavern-upgrade" role="status" aria-atomic="true"></div>
+              </div>
+              <div class="recruit-timer" id="recruit-timer" hidden>
+                <div class="recruit-timer-heading"><span>招募倒计时</span><strong class="timer" id="recruit-time" role="timer"></strong></div>
+                <div class="recruit-timer-track" aria-hidden="true"><div class="recruit-timer-fill"></div></div>
+                <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
               </div>
             </div>
             <div class="stage" id="stage">
-              <div id="scene" class="scene" role="img" aria-label="双方随从的三维战场。也可通过下方站位按钮摆阵。"></div>
-              <div class="recruit-overlay">
-                <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
-                  <div class="panel-bar shop-bar">
-                    <div class="arena-heading"><h2 id="shop-title">酒馆商店</h2><span id="tier" class="muted">一阶</span></div>
-                    <div class="toolbar shop-actions" role="group" aria-label="商店操作">
-                      <strong class="gold" id="gold"><span aria-hidden="true">◈</span> 3 金币</strong>
-                      <button type="button" id="reroll">刷新 <span>1</span></button>
-                      <button type="button" id="freeze" aria-pressed="false">冻结</button>
-                      <button type="button" id="upgrade">升阶</button>
-                    </div>
-                    <div class="tavern-upgrade" id="tavern-upgrade" role="status" aria-atomic="true"></div>
-                  </div>
-                  <div class="shop-items" id="shop-items"></div>
-                </section>
-                <div class="recruit-timer" id="recruit-timer" hidden>
-                  <div><span>招募倒计时</span><strong class="timer" id="recruit-time" role="timer"></strong></div>
-                  <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
-                </div>
+              <div id="scene" class="scene" role="img" aria-label="英雄与随从的三维战场"></div>
+              <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
+                <div class="hero-identity"><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span></div>
+                <details class="hero-skill" open>
+                  <summary id="enemy-hero-skill"></summary>
+                  <p id="enemy-hero-description"></p>
+                </details>
               </div>
-              <div class="stage-caption" id="stage-caption"></div>
-              <p class="scene-fallback" id="scene-fallback" hidden>当前浏览器无法启动 3D 渲染。下方站位仍可操作。</p>
+              <div class="shop-items" id="shop-items" role="group" aria-label="酒馆随从" hidden></div>
               <ul class="slots enemy-slots" id="enemy-slots" aria-label="对方阵容" hidden></ul>
-              <div class="battle-impact-status" id="battle-impact-status" aria-hidden="true"></div>
+              <div class="board-seats" id="slots" role="group" aria-label="己方棋盘站位"></div>
+              <div class="hero-hud hero-power" id="hero-power" data-side="near" role="group" aria-labelledby="hero-power-name" tabindex="-1" hidden>
+                <div class="hero-identity"><strong id="hero-power-name"></strong><span id="hero-power-health" class="hero-health"></span></div>
+                <details class="hero-skill" open>
+                  <summary id="hero-power-skill"></summary>
+                  <p id="hero-power-description"></p>
+                </details>
+                <button class="quiet" type="button" id="use-hero-power" aria-controls="hero-power-targets" hidden></button>
+                <div class="hero-power-targets" id="hero-power-targets" role="group" aria-label="英雄技能目标" hidden></div>
+              </div>
+              <p class="scene-fallback" id="scene-fallback" hidden>当前浏览器无法启动 3D 渲染，已切换为二维棋盘。</p>
+              <div class="stage-caption" id="stage-caption"></div>
+              <div class="battle-impact-status" id="battle-impact-status" role="status" aria-atomic="true"></div>
               <p class="recruit-effect-status" id="recruit-effect-status" role="status" aria-atomic="true"></p>
             </div>
-            <div class="slots" id="slots" role="group" aria-label="你的七个站位"></div>
             <div class="placement" id="placement" hidden>
               <p id="placement-hint" role="status"></p>
               <button class="quiet" type="button" id="cancel-placement">取消选择</button>
@@ -108,6 +128,15 @@
             <ul id="players" class="players"></ul>
           </section>
 
+          <div class="panel panel-bar battle-controls">
+            <span id="phase" class="phase"></span>
+            <span id="timer" class="timer" role="timer" aria-label="战斗剩余时间" hidden></span>
+            <div id="playback" class="toolbar" role="group" aria-label="战斗播放控制" hidden>
+              <button type="button" id="speed" aria-label="切换播放速度">1×</button>
+              <button type="button" id="skip">跳过演出</button>
+            </div>
+          </div>
+
           <section class="panel report" aria-labelledby="report-title">
             <div class="panel-bar"><h2 id="report-title">战报</h2><button class="quiet text-button" type="button" id="download" hidden>下载回放</button></div>
             <p class="report-body" id="report" aria-live="polite">首场战斗结束后显示对局结果。</p>
@@ -115,6 +144,7 @@
         </aside>
       </div>
     </main>
+    <div class="drag-label" id="drag-label" aria-hidden="true" hidden></div>
     <section class="unit-popover" id="unit-popover" role="dialog" aria-labelledby="unit-popover-title" hidden>
       <div class="unit-popover-content">
         <div class="unit-popover-heading">
@@ -128,8 +158,8 @@
         <div class="unit-popover-details" id="unit-popover-details"></div>
         <p class="unit-popover-hint" id="unit-popover-hint"></p>
         <div class="unit-popover-actions">
-          <button class="primary" id="unit-popover-action" type="button" hidden></button>
-          <button class="quiet" id="unit-popover-sell" type="button" hidden></button>
+          <button class="primary" id="unit-popover-action" type="button" hidden>选择上阵位置</button>
+          <button class="quiet" id="unit-popover-sell" type="button"></button>
         </div>
       </div>
     </section>
@@ -165,8 +195,9 @@
         <h2 id="help-title">玩法说明</h2>
         <ol>
           <li>创建房间后，房主可将席位设为真人并发送邀请链接，也可以让 AI 补齐席位。所有真人入座后即可开始对局。</li>
-          <li>点击商店随从查看详情，选择「招募」花费 3 金币买入待命区。点击待命随从后可选择站位上阵、出售，也可直接拖拽上阵。</li>
-          <li>需要指定战吼目标时，先选空站位，再点高亮的友方随从。没有符合条件的目标时直接上阵。可按 Esc 取消选择。</li>
+          <li>开局时从你的 3 名候选中锁定一名英雄。超时会自动选择第一名。主动英雄技能可在每个招募回合使用一次。</li>
+          <li>招募时，酒馆随从站在棋盘远侧。点击随从头顶的「购买」花费 3 金币，再把待命随从拖到近侧空席位。也可以点选待命随从，选择上阵或出售。</li>
+          <li>需要指定战吼目标时，先拖到空席位或点选空席位，再点高亮的友方随从。没有符合条件的目标时直接上阵。可按 Esc 取消选择。</li>
           <li>将带磁力的随从放到已上阵的友方机械站位即可合体，满场时也可使用磁力。放在空站位则单独上阵。</li>
           <li>触发发现或进化时，先选一项再继续招募。重新连接后可继续选择，招募倒计时归零时会自动选择第一项。</li>
           <li>选中已上阵的随从，再点击目标站位可以换位。买到三个同名基础随从会自动合为金色随从。</li>

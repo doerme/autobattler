@@ -290,7 +290,6 @@ export function createArena() {
   }
   return {
     group,
-    farRow: far.row,
     setTheme,
     update(seconds: number, energy: number, reduced: boolean) {
       const wave = reduced ? 0.5 : 0.5 + Math.sin(seconds * 1.7) * 0.5

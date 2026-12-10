@@ -26,7 +26,7 @@ const VERSIONS = {
 }
 const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
 const PREVIOUS_VERSIONS = { protocolVersion: 2, rulesVersion: '0.2.0', contentVersion: '0.3.0' }
-const PREVIOUS_PROTOCOL = { protocolVersion: 3, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
+const PREVIOUS_PROTOCOLS = [3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' }))
 
 function keepReplayVersions(stored: StoredRoom): StoredRoom {
   const { protocolVersion, rulesVersion, contentVersion } = stored
@@ -59,7 +59,7 @@ function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
     if (!(count === MAX_PLAYERS || (count === LEGACY_PLAYER_COUNT && stored.state)) ||
         (stored.state && stored.state.players.length !== count)) return
     if (matches(VERSIONS)) return stored
-    if (matches(PREVIOUS_PROTOCOL)) return keepReplayVersions(stored)
+    if (PREVIOUS_PROTOCOLS.some(matches)) return keepReplayVersions(stored)
     if (legacy || matches(PREVIOUS_VERSIONS)) return upgradeEffects(stored)
     return
   }
