@@ -1,8 +1,9 @@
-import { ACESFilmicToneMapping, OrthographicCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, Box3, Matrix4, Mesh, OrthographicCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import { createUnitLights } from './arena'
 import { CharacterLibrary } from './characters'
 import type { Character } from './characters'
-import { heroCharacters } from './hero-models'
+import { heroBlueprints } from './hero-models'
+import './recruit-models.css'
 
 export interface RecruitModelSlot {
   id: string
@@ -14,13 +15,27 @@ export interface RecruitModelSlot {
 
 interface Preview extends RecruitModelSlot {
   character: Character
+  frame: Box3
 }
 
-// Share one transparent canvas across the bench. The DOM slots handle input.
+const heroYaw = -0.13
+const heroTurn = 0.22
+
+function previewCamera(x: number, y: number) {
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  camera.position.set(x, y, 5.8)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld(true)
+  return camera
+}
+
+// Share one transparent canvas across character previews. The DOM slots handle input.
 export class RecruitModels {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
-  private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  private readonly heroCamera = previewCamera(2.2, 1)
+  private readonly unitCamera = previewCamera(1.9, 1.85)
+  private readonly heroes = new CharacterLibrary(heroBlueprints)
   private readonly assets = new CharacterLibrary()
   private readonly previews = new Map<string, Preview>()
   private readonly reducedMotion: MediaQueryList
@@ -39,6 +54,7 @@ export class RecruitModels {
     this.scene.add(...createUnitLights())
     const canvas = this.renderer.domElement
     canvas.className = 'recruit-models'
+    canvas.hidden = true
     canvas.setAttribute('aria-hidden', 'true')
     canvas.addEventListener('webglcontextlost', this.syncVisibility)
     canvas.addEventListener('webglcontextrestored', this.syncVisibility)
@@ -55,23 +71,46 @@ export class RecruitModels {
     }
     for (const slot of slots) {
       let preview = this.previews.get(slot.id)
-      if (!preview || preview.unitId !== slot.unitId || preview.hero !== slot.hero) {
-        preview?.character.dispose()
+      if (preview && (preview.unitId !== slot.unitId || preview.hero !== slot.hero)) {
+        preview.element.removeAttribute('data-model')
+        preview.character.dispose()
         this.previews.delete(slot.id)
+        preview = undefined
+      }
+      if (!preview) {
         try {
-          const character = (slot.hero ? heroCharacters : this.assets).create(slot.unitId)
+          const character = (slot.hero ? this.heroes : this.assets).create(slot.unitId)
           if (!character) continue
-          preview = { ...slot, character }
+          preview = { ...slot, character, frame: this.modelFrame(character, slot.hero) }
           this.previews.set(slot.id, preview)
         } catch (error) {
           console.warn(`Could not preview 3D unit ${slot.unitId}.`, error)
           continue
         }
       }
+      if (preview.element !== slot.element) preview.element.removeAttribute('data-model')
       preview.element = slot.element
       preview.character.setGolden(slot.golden)
     }
     this.syncVisibility()
+  }
+
+  private modelFrame(character: Character, hero?: true): Box3 {
+    const frame = new Box3()
+    const projected = new Box3()
+    const matrix = new Matrix4()
+    const view = (hero ? this.heroCamera : this.unitCamera).matrixWorldInverse
+    const yaw = hero ? [heroYaw - heroTurn, heroYaw, heroYaw + heroTurn] : [0]
+    for (const turn of yaw) {
+      character.model.rotation.y = turn
+      character.model.updateMatrixWorld(true)
+      character.model.traverse(object => {
+        if (!(object instanceof Mesh) || !object.geometry.boundingBox) return
+        matrix.multiplyMatrices(view, object.matrixWorld)
+        frame.union(projected.copy(object.geometry.boundingBox).applyMatrix4(matrix))
+      })
+    }
+    return frame
   }
 
   private readonly syncVisibility = () => {
@@ -102,27 +141,26 @@ export class RecruitModels {
 
     for (const { preview, rect } of slots) {
       if (!rect.width || !rect.height || rect.right <= 0 || rect.left >= width || rect.bottom <= 0 || rect.top >= height) continue
-      const { character } = preview
-      const { min, max } = character.bounds
-      const span = Math.hypot(max.x - min.x, max.z - min.z)
+      const { character, hero, frame: { min, max } } = preview
+      const camera = hero ? this.heroCamera : this.unitCamera
       const aspect = rect.width / rect.height
-      const center = (max.y + min.y) / 2
-      const halfHeight = Math.max((max.y - min.y + span * 0.30) * 0.60, span * 0.58 / aspect)
-      this.camera.left = -halfHeight * aspect
-      this.camera.right = halfHeight * aspect
-      this.camera.top = halfHeight
-      this.camera.bottom = -halfHeight
-      this.camera.position.set(2.4, center + 1.7, 5.8)
-      this.camera.lookAt(0, center, 0)
-      this.camera.updateProjectionMatrix()
+      const centerX = (min.x + max.x) / 2
+      const centerY = (min.y + max.y) / 2
+      const padding = hero ? 0.07 : 0.105
+      const halfHeight = Math.max(max.y - min.y + padding * 2, (max.x - min.x + padding * 2) / aspect) / 2
+      camera.left = centerX - halfHeight * aspect
+      camera.right = centerX + halfHeight * aspect
+      camera.top = centerY + halfHeight
+      camera.bottom = centerY - halfHeight
+      camera.updateProjectionMatrix()
 
       const y = height - rect.bottom
       this.renderer.setViewport(rect.left, y, rect.width, rect.height)
       this.renderer.setScissor(rect.left, y, rect.width, rect.height)
       character.sample('idle', 0, this.reducedMotion.matches ? 0 : now / 1000 + rect.left * 0.015)
-      character.model.rotation.y = preview.hero ? -0.16 + (this.reducedMotion.matches ? 0 : Math.sin(now / 1840 + rect.left / 230) * 0.25) : 0
+      character.model.rotation.y = hero ? heroYaw + (this.reducedMotion.matches ? 0 : Math.sin(now / 1840 + rect.left / 230) * heroTurn) : 0
       this.scene.add(character.model)
-      this.renderer.render(this.scene, this.camera)
+      this.renderer.render(this.scene, camera)
       this.scene.remove(character.model)
     }
   }

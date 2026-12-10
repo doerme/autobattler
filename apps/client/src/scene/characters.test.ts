@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { units } from '@autobattler/content'
-import { Mesh } from 'three'
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
 import { CharacterLibrary } from './characters.ts'
 import { blueprints } from './models/index.ts'
+import { Sculpt } from './sculpt.ts'
 
 test('each available minion has a detailed, fitted character mesh', () => {
   assert.deepEqual([...blueprints.keys()].sort(), Object.keys(units).sort())
@@ -71,5 +72,35 @@ test('normal and golden characters share meshes but have independent poses and f
     normal.dispose()
     golden.dispose()
     library.dispose()
+  }
+})
+
+test('curved garment and wing panels render both surfaces and their closed rim', () => {
+  const sculpt = new Sculpt()
+  sculpt.ribbon(sculpt.root, 0x76a7bc, [
+    [[-1, 1, 0], [0, 1, 0.2], [1, 1, 0]],
+    [[-1, 0, 0], [0, 0, 0.25], [1, 0, 0]],
+    [[-1, -1, 0], [0, -1, 0.2], [1, -1, 0]],
+  ], 'matte', 0.08)
+  const material = new MeshBasicMaterial({ vertexColors: true })
+  const root = sculpt.bake({ matte: material, metal: material, trim: material, glow: material })
+  const mesh = root.children[0] as Mesh
+  const ray = new Raycaster()
+  try {
+    for (const [origin, direction] of [
+      [new Vector3(0, 0, 2), new Vector3(0, 0, -1)],
+      [new Vector3(0, 0, -2), new Vector3(0, 0, 1)],
+      [new Vector3(2, 0, 0), new Vector3(-1, 0, 0)],
+    ]) {
+      ray.set(origin, direction)
+      const [hit] = ray.intersectObject(mesh)
+      assert.ok(hit?.face && hit.face.normal.dot(direction) < 0)
+    }
+    const color = mesh.geometry.getAttribute('color')
+    assert.equal(color.normalized, true)
+    assert.ok(color.getZ(0) > color.getX(0))
+  } finally {
+    mesh.geometry.dispose()
+    material.dispose()
   }
 })

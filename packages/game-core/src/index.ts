@@ -5,11 +5,11 @@ import type { BattleView, Command, Snapshot, UnitView } from '@autobattler/proto
 import { simulateBattle } from './combat.ts'
 import { auraStats } from './effects.ts'
 import { battleSeed, nextInt, shopSeed } from './random.ts'
-import { endRecruitTurn, fillShop, heroPowerFor, prepareRecruitTurn, recruit, recruitBot, resetRecruitEffects, returnPlayerUnits, returnShop, startingHealth, startRecruitTurn } from './recruit.ts'
+import { endRecruitTurn, fillShop, heroPowerFor, prepareRecruitTurn, recruit, recruitBot, resetRecruitEffects, returnPlayerUnits, returnShop, shopActionsFor, startingHealth, startRecruitTurn } from './recruit.ts'
 import type { OwnedUnit, Player } from './recruit.ts'
 
 export { simulateBattle } from './combat.ts'
-export const RULES_VERSION = '0.4.0'
+export const RULES_VERSION = '0.5.0'
 const HERO_SELECT_MS = 30_000
 
 interface Ghost {
@@ -276,6 +276,7 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
   const player = state.players[seat]
   const selectingHero = state.phase === 'heroSelect'
   const heroPower = heroPowerFor(state, player)
+  const shopActions = shopActionsFor(state, player, now)
   const board = boardView(player.board)
   const allies = board.filter(unit => unit !== null)
   for (const unit of allies) {
@@ -294,6 +295,7 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
     you: {
       seat: player.seat, gold: player.gold, upgradeCost: player.upgradeCost, frozen: player.frozen,
       shop: player.shop.map(offer => offer && { ...offer }), board, bench: player.bench.map(view),
+      ...(shopActions && { shopActions }),
       ...(player.choice ? { choice: structuredClone(player.choice.prompt) } : {}),
       ...(player.kind === 'human' && player.effects ? { effects: structuredClone(player.effects) } : {}),
       ...(selectingHero && player.heroOffers ? {

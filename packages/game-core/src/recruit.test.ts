@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { economy, units } from '@autobattler/content'
-import { MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
-import type { Command, UnitEffect } from '@autobattler/protocol'
+import { BOARD_SIZE, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
+import type { Command, ShopOffer, UnitEffect } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, snapshotFor } from './index.ts'
 import type { MatchState } from './index.ts'
+import { recruit } from './recruit.ts'
 import type { OwnedUnit } from './recruit.ts'
 import { assertInventory, createRecruitFixture } from './test-support.ts'
 
@@ -22,15 +23,181 @@ function fixture(seed = 172) {
     else player.board[slot] = unit
     return unit
   }
+  const stock = (unitId: string, slot = 0): ShopOffer => {
+    const previous = player.shop[slot]
+    if (previous) state.pool[previous.unitId] += 1
+    state.pool[unitId] -= 1
+    const offer = { id: `offer-${++state.nextId}`, unitId }
+    player.shop[slot] = offer
+    return offer
+  }
   const command = (value: Command) => applyCommand(state, player.seat, value, state.deadline! - 1)
   const play = (unit: OwnedUnit, slot: number, target?: OwnedUnit) =>
     assert.equal(command({ type: 'PlayUnit', unitId: unit.id, slot, targetId: target?.id }), null)
-  return { state, player, add, command, play }
+  return { state, player, add, stock, command, play }
 }
 
 function effect(source: OwnedUnit, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'],
   targets: UnitEffect['targets'] = []): UnitEffect {
   return { sourceId: source.id, unitId: source.unitId, golden: source.golden, trigger, outcome, targets }
+}
+
+test('buy and play bypasses a full bench and applies shop and first-dragon bonuses', () => {
+  const { state, player, add, stock, command } = fixture()
+  const offer = stock('BGS_039')
+  offer.attackBonus = 2
+  offer.healthBonus = 3
+  player.heroId = 'dragonScribe'
+  add('ICC_038', 0)
+  const bench = Array.from({ length: BOARD_SIZE }, () => add('ICC_038'))
+  const gold = player.gold
+  const before = structuredClone(state)
+  const { shopActions } = snapshotSchema.parse(snapshotFor(state, 0, 0)).you
+  assert.deepEqual(shopActions?.[offer.id], { canBuy: false, play: { kind: 'deploy', slot: 1, targetIds: [] } })
+  assert.ok(command({ type: 'BuyUnit', slot: 0, offerId: offer.id }))
+  assert.deepEqual(state, before)
+
+  assert.equal(command({ type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 1 }), null)
+  const unit = player.board[1]!
+  assert.deepEqual([unit.unitId, unit.attack, unit.health, unit.copies], [offer.unitId, 5, 8, 1])
+  assert.deepEqual(player.bench, bench)
+  assert.equal(player.heroTurnTriggers, 1)
+  assert.equal(player.gold, gold - economy.buy)
+  assert.equal(player.shop[0], null)
+  assertInventory(state)
+})
+
+test('buy and play validates the entire command in the core before deploying a targeted unit', () => {
+  const { state, player, add, stock, command } = fixture()
+  const offer = stock('DS1_070')
+  const observer = add('AT_121', 0)
+  const beast = add('CFM_315', 3)
+  player.heroId = 'greenApprentice'
+  player.heroPurchaseCount = 3
+  const quickPlay = { type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 1, targetId: beast.id } as const
+  const effects = player.effects
+  const before = structuredClone(state)
+  assert.deepEqual(snapshotFor(state, 0, 0).you.shopActions?.[offer.id], {
+    canBuy: true, play: { kind: 'deploy', slot: 1, targetIds: [beast.id] },
+  })
+  for (const change of [
+    { offerId: 'stale' }, { slot: 0.5 }, { slot: player.shop.length },
+    { playSlot: -1 }, { playSlot: BOARD_SIZE }, { playSlot: 1.5 }, { playSlot: 0 },
+    { targetId: undefined }, { targetId: observer.id }, { targetId: 'departed' },
+  ]) {
+    assert.ok(recruit(state, player, { ...quickPlay, ...change }), JSON.stringify(change))
+    assert.deepEqual(state, before)
+    assert.equal(player.effects, effects)
+  }
+  player.gold = economy.buy - 1
+  player.effects = undefined
+  const withoutGold = structuredClone(state)
+  assert.deepEqual(snapshotFor(state, 0, 0).you.shopActions?.[offer.id], { canBuy: false })
+  assert.ok(recruit(state, player, quickPlay))
+  assert.deepEqual(state, withoutGold)
+  player.gold = before.players[0].gold
+  player.effects = effects
+
+  assert.equal(command(quickPlay), null)
+  const hunter = player.board[1]!
+  assert.deepEqual(player.effects?.events, [
+    effect(hunter, 'battlecry', 'buff', [{ id: beast.id, attackGain: 2, healthGain: 2, keywords: ['taunt'] }]),
+    effect(observer, 'onPlay', 'buff', [{ id: observer.id, attackGain: 1, healthGain: 1 }]),
+  ])
+  assert.equal(player.heroPurchaseCount, 4)
+  assert.equal(player.effects?.revision, effects!.revision + 1)
+  assertInventory(state)
+})
+
+test('buy and play previews a golden triple’s freed slots and excludes the merged battlecry targets', () => {
+  const { state, player, add, stock, command } = fixture()
+  const offer = stock('UNG_073')
+  offer.attackBonus = 1
+  offer.healthBonus = 2
+  const left = add(offer.unitId, 2)
+  const right = add(offer.unitId, 5)
+  left.attack += 3
+  left.keywords.push('shield')
+  right.health += 4
+  left.copies = right.copies = 1
+  state.pool[offer.unitId] -= 2
+  player.board.forEach((unit, slot) => { if (!unit) add('ICC_038', slot) })
+  const bench = Array.from({ length: BOARD_SIZE }, () => add('ICC_038'))
+  const quickPlay = { type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 2 } as const
+  const before = structuredClone(state)
+  assert.deepEqual(snapshotFor(state, 0, 0).you.shopActions?.[offer.id], {
+    canBuy: false, play: { kind: 'deploy', slot: 2, targetIds: [] },
+  })
+  assert.ok(recruit(state, player, { ...quickPlay, targetId: right.id }))
+  assert.deepEqual(state, before)
+
+  assert.equal(command(quickPlay), null)
+  const golden = player.board[2]!
+  assert.deepEqual([golden.unitId, golden.golden, golden.attack, golden.health, golden.keywords, golden.copies],
+    [offer.unitId, true, 8, 12, ['shield'], 3])
+  assert.equal(player.board[5], null)
+  assert.deepEqual(player.bench, bench)
+  assert.deepEqual(player.effects?.events, [])
+  assertInventory(state)
+})
+
+test('buy and play offers magnetic hosts only on a full board and keeps attachment copies', () => {
+  const { state, player, add, stock, command } = fixture()
+  const offer = stock('BOT_312')
+  const plain = stock('BGS_039', 1)
+  const host = add('BOT_537', 2)
+  add('BOT_537', 4)
+  player.board.forEach((unit, slot) => { if (!unit && slot !== 0) add('ICC_038', slot) })
+  const bench = Array.from({ length: BOARD_SIZE }, () => add('ICC_038'))
+  const action = { type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 2, magnetic: true } as const
+  assert.deepEqual(snapshotFor(state, 0, 0).you.shopActions?.[offer.id], {
+    canBuy: false, play: { kind: 'deploy', slot: 0, targetIds: [] },
+  })
+  const withVacancy = structuredClone(state)
+  assert.ok(recruit(state, player, action))
+  assert.deepEqual(state, withVacancy)
+
+  add('ICC_038', 0)
+  const { shopActions } = snapshotFor(state, 0, 0).you
+  assert.deepEqual(shopActions?.[offer.id], { canBuy: false, play: { kind: 'magnetic', slots: [2, 4] } })
+  assert.deepEqual(shopActions?.[plain.id], { canBuy: false })
+  const full = structuredClone(state)
+  assert.ok(recruit(state, player, { ...action, playSlot: 1 }))
+  assert.ok(recruit(state, player, { ...action, slot: 1, offerId: plain.id }))
+  assert.ok(recruit(state, player, { ...action, magnetic: false }))
+  assert.deepEqual(state, full)
+
+  assert.equal(command(action), null)
+  assert.equal(player.board[2], host)
+  assert.deepEqual([host.attack, host.health, host.deathrattles, host.extraCopies], [
+    3, 6, [{ unitId: offer.unitId, golden: false }], { [offer.unitId]: 1 },
+  ])
+  assert.deepEqual(player.bench, bench)
+  assertInventory(state)
+  assert.equal(command({ type: 'SellUnit', unitId: host.id }), null)
+  assertInventory(state)
+})
+
+for (const [unitId, kind] of [['BGS_020', 'discover'], ['BGS_031', 'adapt']] as const) {
+  test(`buy and play opens the usual ${kind} choice`, () => {
+    const { state, player, add, stock, command } = fixture()
+    const offer = stock(unitId)
+    add('EX1_509', 0)
+    player.gold = economy.buy * 2
+    assert.equal(command({ type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 1 }), null)
+    const prompt = player.choice?.prompt
+    assert.equal(prompt?.kind, kind)
+    assert.deepEqual(player.effects?.events.at(-1), effect(player.board[1]!, kind, 'action'))
+    const nextOffer = player.shop[1]!
+    assert.deepEqual(snapshotFor(state, 0, 0).you.shopActions?.[nextOffer.id], { canBuy: false })
+    const before = structuredClone(state)
+    assert.ok(recruit(state, player, { type: 'BuyAndPlayUnit', slot: 1, offerId: nextOffer.id, playSlot: 2 }))
+    assert.deepEqual(state, before)
+    assertInventory(state)
+    assert.equal(command({ type: 'ChooseOption', choiceId: prompt.id, optionId: prompt.options[0].id }), null)
+    assert.equal(player.choice, undefined)
+    assertInventory(state)
+  })
 }
 
 test('targeted battlecries validate before deployment and resolve with the strongest Brann', () => {

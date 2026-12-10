@@ -1,7 +1,7 @@
 import {
-  BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, ExtrudeGeometry,
-  Float32BufferAttribute, Group, LatheGeometry, LineCurve3, Matrix4, Mesh, OctahedronGeometry,
-  Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  Box3, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler, ExtrudeGeometry,
+  Float32BufferAttribute, Group, LatheGeometry, LineCurve3, MathUtils, Matrix4, Mesh, OctahedronGeometry,
+  Quaternion, Shape, SphereGeometry, TorusGeometry, Uint16BufferAttribute, Vector2, Vector3,
 } from 'three'
 import type { Material } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -49,9 +49,11 @@ function curvedTube(points: readonly Point[], radius: number | readonly number[]
   const radii = values.length === 1 ? [values[0], values[0]] : values
   const sides = radialSegments(Math.max(...radii))
   const anchors = points.map(point => new Vector3(...point))
-  const path = anchors.length === 2 ? new LineCurve3(anchors[0], anchors[1]) : new CatmullRomCurve3(anchors)
-  const steps = Math.max(4, Math.min(44, Math.max(
-    Math.ceil(path.getLength() * 15), (points.length - 1) * 3,
+  const straight = anchors.length === 2
+  const path = straight ? new LineCurve3(anchors[0], anchors[1]) : new CatmullRomCurve3(anchors)
+  const length = path.getLength()
+  const steps = straight ? radii.length - 1 : Math.max(4, Math.min(52, Math.max(
+    Math.ceil(length * 13), (points.length - 1) * 3,
   )))
   const frames = path.computeFrenetFrames(steps, false)
   const vertices: number[] = []
@@ -61,8 +63,9 @@ function curvedTube(points: readonly Point[], radius: number | readonly number[]
 
   for (let row = 0; row <= steps; row += 1) {
     const t = row / steps
-    path.getPointAt(t, center)
-    const at = t * (radii.length - 1)
+    const u = straight ? t : path.getUtoTmapping(t, t * length)
+    path.getPoint(u, center)
+    const at = (radii.length === anchors.length ? u : t) * (radii.length - 1)
     const from = Math.min(Math.floor(at), radii.length - 2)
     const r = Math.max(0.001, radii[from] + (radii[from + 1] - radii[from]) * (at - from))
     for (let side = 0; side < sides; side += 1) {
@@ -102,6 +105,58 @@ function curvedTube(points: readonly Point[], radius: number | readonly number[]
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
   geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
   geometry.setIndex(indices)
+  return geometry
+}
+
+function ribbonGeometry(rows: readonly (readonly Point[])[], thickness: number): BufferGeometry {
+  const width = rows[0]?.length ?? 0
+  const height = rows.length
+  if (width < 2 || height < 2 || rows.some(row => row.length !== width) || !Number.isFinite(thickness) || thickness <= 0) {
+    throw new Error('A model ribbon needs a rectangular grid and positive thickness')
+  }
+  const count = width * height
+  const grid = new Float32BufferAttribute(rows.flat(2), 3)
+  const front: number[] = []
+  for (let y = 1; y < height; y += 1) {
+    for (let x = 1; x < width; x += 1) {
+      const corner = (y - 1) * width + x - 1
+      front.push(corner, corner + width, corner + 1, corner + 1, corner + width, corner + width + 1)
+    }
+  }
+
+  const geometry = new BufferGeometry().setIndex(front).setAttribute('position', grid)
+  geometry.computeVertexNormals()
+  const normals = geometry.getAttribute('normal')
+  const vertices: number[] = []
+  for (const offset of [thickness / 2, -thickness / 2]) {
+    for (let i = 0; i < count; i += 1) {
+      vertices.push(grid.getX(i) + normals.getX(i) * offset,
+        grid.getY(i) + normals.getY(i) * offset, grid.getZ(i) + normals.getZ(i) * offset)
+    }
+  }
+
+  const indices = [...front]
+  for (let i = 0; i < front.length; i += 3) indices.push(front[i] + count, front[i + 2] + count, front[i + 1] + count)
+  const lastRow = (height - 1) * width
+  const edge: number[] = []
+  for (let x = width - 1; x > 0; x -= 1) edge.push(x)
+  for (let y = 0; y < height - 1; y += 1) edge.push(y * width)
+  for (let x = 0; x < width - 1; x += 1) edge.push(lastRow + x)
+  for (let y = height - 1; y > 0; y -= 1) edge.push(y * width + width - 1)
+  for (let i = 0; i < edge.length; i += 1) {
+    const a = edge[i]
+    const b = edge[(i + 1) % edge.length]
+    const start = vertices.length / 3
+    // Each rim face has its own vertices to preserve the edge of the material.
+    for (const point of [a, a + count, b, b + count]) {
+      vertices.push(vertices[point * 3], vertices[point * 3 + 1], vertices[point * 3 + 2])
+    }
+    indices.push(start, start + 1, start + 2, start + 2, start + 1, start + 3)
+  }
+
+  geometry.setIndex(indices).setAttribute('position', new Float32BufferAttribute(vertices, 3))
+  geometry.deleteAttribute('normal')
+  geometry.computeVertexNormals()
   return geometry
 }
 
@@ -158,6 +213,10 @@ export class Sculpt {
     this.add(parent, curvedTube(points, radius), color, origin, origin, unitScale, finish)
   }
 
+  ribbon(parent: Group, color: number, rows: readonly (readonly Point[])[], finish?: Finish, thickness = 0.02): void {
+    this.add(parent, ribbonGeometry(rows, thickness), color, origin, origin, unitScale, finish)
+  }
+
   lathe(parent: Group, color: number, position: Point, profile: Profile, rotation?: Point, finish?: Finish): void {
     const segments = radialSegments(Math.max(...profile.map(([radius]) => radius)))
     const shape = new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), segments)
@@ -191,6 +250,13 @@ export class Sculpt {
   bake(materials: Record<Finish, Material>): Group {
     this.root.updateMatrixWorld(true)
     const batches = new Map<Group, Map<Finish, BufferGeometry[]>>()
+    const bounds = new Box3()
+    const transformed = new Box3()
+    for (const { geometry, parent } of this.parts) {
+      geometry.computeBoundingBox()
+      bounds.union(transformed.copy(geometry.boundingBox!).applyMatrix4(parent.matrixWorld))
+    }
+    const height = Math.max(bounds.max.y - bounds.min.y, 0.001)
     const tint = new Color()
     for (const part of this.parts) {
       // Keep the moving joints and bake the decorative groups into their nearest joint.
@@ -202,10 +268,22 @@ export class Sculpt {
         this.transform.copy(anchor.matrixWorld).invert().multiply(part.parent.matrixWorld)
         geometry.applyMatrix4(this.transform)
       }
-      const colors = new Float32Array(geometry.getAttribute('position').count * 3)
+      const position = geometry.getAttribute('position')
+      const normal = geometry.getAttribute('normal')
+      const colors = new Uint16BufferAttribute(position.count * 3, 3, true)
+      const matrix = anchor.matrixWorld.elements
       tint.setHex(part.color)
-      for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i)
-      geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+      for (let i = 0; i < position.count; i += 1) {
+        const x = position.getX(i)
+        const y = position.getY(i)
+        const z = position.getZ(i)
+        const elevation = MathUtils.clamp((matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13] - bounds.min.y) / height, 0, 1)
+        const up = matrix[1] * normal.getX(i) + matrix[5] * normal.getY(i) + matrix[9] * normal.getZ(i)
+        const grain = part.finish === 'matte' ? Math.sin((x + y * 0.64) * 31) * Math.sin((z - y * 0.41) * 37) * 0.035 : 0
+        const shade = part.finish === 'glow' ? 0.93 + up * 0.055 : 0.81 + elevation * 0.25 + up * 0.068 + grain
+        colors.setXYZ(i, Math.min(1, tint.r * shade), Math.min(1, tint.g * shade), Math.min(1, tint.b * shade))
+      }
+      geometry.setAttribute('color', colors)
 
       let finishes = batches.get(anchor)
       if (!finishes) batches.set(anchor, finishes = new Map())

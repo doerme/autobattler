@@ -221,6 +221,40 @@ test('serializes duplicate purchases, rejects stale phases, and archives the sea
   assert.deepEqual(stale, { type: 'Receipt', commandId: 'stale', accepted: false, reason: '对局阶段已更新，请重试。' })
 })
 
+test('accepts buy and play over WebSocket and commits the purchase and deployment once', { timeout: 10_000 }, async t => {
+  const storage = testStore()
+  const { app, connect } = startServer(t, storage.store)
+  const session = await createRoom(app)
+  const socket = await connect(session)
+  const before = await startMatch(socket, session)
+  const slot = before.you.shop.findIndex(Boolean)
+  const offer = before.you.shop[slot]!
+  const action = before.you.shopActions?.[offer.id]
+  assert.deepEqual(action, { canBuy: true, play: { kind: 'deploy', slot: 0, targetIds: [] } })
+  const command = { type: 'BuyAndPlayUnit', slot, offerId: offer.id, playSlot: 0 } as const
+
+  const malformed = receive(socket, message => message.type === 'Error')
+  socket.send(JSON.stringify({ type: 'Command', commandId: 'malformed', phaseId: before.phaseId, command: { ...command, unitId: 'extra' } }))
+  assert.equal((await malformed).type, 'Error')
+
+  const persisted = storage.rows.get(session.roomId)?.state
+  assert.ok(persisted)
+  assert.equal((await issue(socket, 'stale-offer', { ...command, offerId: 'old-offer' }, before.phaseId)).accepted, false)
+  assert.deepEqual(storage.rows.get(session.roomId)?.state, persisted)
+  const receipt = await issue(socket, 'buy-and-play', command, before.phaseId)
+  assert.equal(receipt.accepted, true)
+  assert.deepEqual(await issue(socket, 'buy-and-play', command, before.phaseId), receipt)
+
+  const after = await join(socket, session)
+  assert.equal(after.type, 'Snapshot')
+  assert.equal(after.you.gold, before.you.gold - 3)
+  assert.equal(after.you.shop[slot], null)
+  assert.equal(after.you.shopActions?.[offer.id], undefined)
+  assert.equal(after.you.board[0]?.unitId, offer.unitId)
+  assert.deepEqual(after.you.bench, before.you.bench)
+  assert.equal(storage.rows.get(session.roomId)?.state?.players[0].board[0]?.id, after.you.board[0]?.id)
+})
+
 test('restores a timed room, retries a failed save, and deduplicates across restarts', { timeout: 10_000 }, async t => {
   const storage = testStore()
   const original = startServer(t, storage.store)
@@ -524,9 +558,12 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
   })
 })
 
-for (const protocolVersion of [3, 4]) test(`restores protocol ${protocolVersion} rooms and preserves their combat events and replay version`, async t => {
+const priorProtocolVersions = [
+  ...[3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' })),
+  { protocolVersion: 5, rulesVersion: '0.4.0', contentVersion: '0.5.0' },
+]
+for (const previousVersions of priorProtocolVersions) test(`restores protocol ${previousVersions.protocolVersion} rooms and preserves their combat events and replay version`, async t => {
   const session = { roomId: '25662e04-90e6-4a69-9b77-7af888dedb69', token: '3'.repeat(64) }
-  const previousVersions = { protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' }
   const state = createRecruitFixture(13, Date.now())
   const oldBattle: BattleView = {
     left: state.players[0].board, right: state.players[1].board,
@@ -543,6 +580,7 @@ for (const protocolVersion of [3, 4]) test(`restores protocol ${protocolVersion}
   const snapshot = await join(await server.connect(session), session)
   assert.equal(snapshot.type, 'Snapshot')
   assert.equal(snapshot.protocolVersion, PROTOCOL_VERSION)
+  assert.equal(snapshot.rulesVersion, RULES_VERSION)
   assert.deepEqual(snapshot.battle, oldBattle)
   assert.deepEqual((await getReplay(server.app, session)).json(), {
     seed: state.seed, ...versions, battles: [{ round: 1, versions: previousVersions, battle: oldBattle }],

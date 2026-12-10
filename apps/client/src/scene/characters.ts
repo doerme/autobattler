@@ -1,7 +1,8 @@
 import {
-  Box3, Group, InstancedMesh, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture, Vector3,
+  Box3, Group, InstancedMesh, MathUtils, Mesh, Texture, Vector3,
 } from 'three'
 import type { BufferGeometry, Material, Object3D } from 'three'
+import { characterMaterials } from './character-materials.ts'
 import { blueprints } from './models/index.ts'
 import { Sculpt } from './sculpt.ts'
 import type { Blueprint, Finish, JointSpec, Motion, Point } from './sculpt.ts'
@@ -65,15 +66,7 @@ function freeGeometry(root: Object3D): void {
 }
 
 export class CharacterLibrary {
-  private readonly materials: Record<Finish, Material> = {
-    matte: new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
-    metal: new MeshStandardMaterial({ vertexColors: true, roughness: 0.37, metalness: 0.32 }),
-    trim: new MeshStandardMaterial({ vertexColors: true, roughness: 0.43, metalness: 0.35 }),
-    glow: new MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-  }
-  private readonly gold = new MeshStandardMaterial({
-    color: 0xffc766, roughness: 0.34, metalness: 0.40, emissive: 0x553000, emissiveIntensity: 0.28,
-  })
+  private readonly finishes = characterMaterials()
   private readonly assets = new Map<string, CharacterAsset>()
   private readonly models: ReadonlyMap<string, Blueprint>
 
@@ -85,13 +78,14 @@ export class CharacterLibrary {
     const blueprint = this.models.get(unitId)
     if (!blueprint) return undefined
 
-    const asset = this.assets.get(unitId) ?? prepareAsset(blueprint, this.materials)
+    const { materials, gold } = this.finishes
+    const asset = this.assets.get(unitId) ?? prepareAsset(blueprint, materials)
     // Update insertion order so eviction starts with the least recently used model.
     this.assets.delete(unitId)
     this.assets.set(unitId, asset)
     asset.users += 1
     this.evict()
-    return new Character(asset, this.materials.trim, this.gold, () => {
+    return new Character(asset, materials.trim, gold, () => {
       asset.users -= 1
       this.evict()
     })
@@ -100,8 +94,10 @@ export class CharacterLibrary {
   dispose(): void {
     for (const asset of this.assets.values()) freeGeometry(asset.root)
     this.assets.clear()
-    for (const material of Object.values(this.materials)) material.dispose()
-    this.gold.dispose()
+    const { materials, gold, environment } = this.finishes
+    for (const material of Object.values(materials)) material.dispose()
+    gold.dispose()
+    environment.dispose()
   }
 
   private evict(): void {

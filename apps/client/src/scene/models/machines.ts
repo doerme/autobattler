@@ -1,5 +1,6 @@
+import { Euler, Quaternion, Vector3 } from 'three'
 import type { Group } from 'three'
-import type { Blueprint, Point, Sculpt } from '../sculpt'
+import type { Blueprint, Finish, Point, Sculpt } from '../sculpt'
 
 const steel = 0x9bacb6
 const iron = 0x445563
@@ -20,6 +21,7 @@ const frontDisc: Point = [Math.PI / 2, 0, 0]
 const axleDisc: Point = [0, 0, -Math.PI / 2]
 const axleRing: Point = [0, Math.PI / 2, 0]
 const topRing: Point = [-Math.PI / 2, 0, 0]
+const patrolChevron = [[-1, 1], [0, 0.1], [1, 1], [0.92, -0.03], [0, -1], [-0.92, -0.03]] as const
 
 function bolts(s: Sculpt, part: Group, points: readonly Point[], radius = 0.036, rotation = frontDisc): void {
   for (const point of points) s.disc(part, brass, point, [radius * 0.78, radius, radius * 0.62], rotation, 'trim')
@@ -27,28 +29,40 @@ function bolts(s: Sculpt, part: Group, points: readonly Point[], radius = 0.036,
 
 function optic(s: Sculpt, part: Group, position: Point, radius: number, light: number, rotation?: Point): void {
   const socket = s.group(part, position, rotation)
-  s.disc(socket, recess, [0, 0, 0], [radius, radius * 1.12, radius * 0.58], frontDisc, 'metal')
-  s.torus(socket, steel, [0, 0, radius * 0.25], radius * 0.83, radius * 0.13, undefined, 'trim')
-  s.ellipsoid(socket, light, [0, 0, radius * 0.25], [radius * 0.67, radius * 0.67, radius * 0.34], undefined, 'glow')
+  s.lathe(socket, recess, [0, 0, 0], [[0, -0.28], [1.10, -0.28], [1.10, -0.09], [0.99, 0.24],
+    [0.75, 0.24], [0.65, 0.10], [0, 0.10]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'metal')
+  s.lathe(socket, steel, [0, 0, 0], [[0.99, 0.17], [0.98, 0.32], [0.88, 0.41], [0.76, 0.39],
+    [0.71, 0.23]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'trim')
+  s.lathe(socket, light, [0, 0, 0], [[0.63, 0.12], [0.63, 0.31], [0.49, 0.46], [0.28, 0.54],
+    [0, 0.56]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'glow')
+  s.facet(socket, 0xfff5e3, [-radius * 0.18, radius * 0.23, radius * 0.50],
+    [radius * 0.26, radius * 0.088, radius * 0.058], [0, 0, 0.47], 'glow')
 }
 
 function grille(s: Sculpt, part: Group, position: Point, width: number, height: number, rotation?: Point): void {
   const vent = s.group(part, position, rotation)
-  s.bevel(vent, iron, [0, 0, 0], [width, height, 0.065], undefined, 'metal')
-  s.bevel(vent, recess, [0, 0, 0.032], [width * 0.87, height * 0.79, 0.024])
+  const outline = [[-0.50, -0.30], [-0.41, -0.50], [0.41, -0.50], [0.50, -0.30],
+    [0.50, 0.30], [0.41, 0.50], [-0.41, 0.50], [-0.50, 0.30]] as const
+  s.relief(vent, iron, outline.map(([x, y]) => [x * width, y * height]), 0.053, [0, 0, 0], undefined, 'metal')
+  s.relief(vent, recess, outline.map(([x, y]) => [x * width * 0.89, y * height * 0.79]), 0.017, [0, 0, 0.036])
   for (const row of [-1, 0, 1]) {
-    s.bevel(vent, steel, [0, row * height * 0.23, 0.047], [width * 0.74, height * 0.10, 0.021], [-0.35, 0, 0], 'metal')
+    const half = width * (row === 0 ? 0.412 : 0.375)
+    const lip = height * 0.055
+    s.relief(vent, steel, [[-half, -lip], [half, -lip], [half * 0.92, lip], [-half * 0.92, lip]],
+      0.014, [0, row * height * 0.232, 0.050], [-0.45, 0, 0], 'metal')
   }
 }
 
 function piston(s: Sculpt, part: Group, from: Point, to: Point, radius: number, casing = iron): void {
-  const shoulder: Point = [
-    from[0] + (to[0] - from[0]) * 0.6,
-    from[1] + (to[1] - from[1]) * 0.6,
-    from[2] + (to[2] - from[2]) * 0.6,
-  ]
-  s.tube(part, steel, [from, to], radius * 0.49, 'metal')
-  s.tube(part, casing, [from, shoulder], [radius, radius * 0.89], 'metal')
+  const travel = new Vector3().subVectors(new Vector3(...to), new Vector3(...from))
+  const length = travel.length()
+  const angles = new Euler().setFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), travel.normalize()))
+  const rotation: Point = [angles.x, angles.y, angles.z]
+  s.lathe(part, casing, from, [[0, 0], [0.91, 0], [1, 0.055], [1, 0.15], [0.84, 0.18],
+    [0.84, 0.51], [0.99, 0.53], [0.99, 0.60], [0.83, 0.64], [0.50, 0.64]]
+    .map(([r, y]) => [r * radius, y * length]), rotation, 'metal')
+  s.lathe(part, steel, from, [[0.50, 0.64], [0.46, 0.68], [0.46, 0.92], [0.66, 0.94], [0.59, 1], [0, 1]]
+    .map(([r, y]) => [r * radius, y * length]), rotation, 'metal')
 }
 
 function coil(s: Sculpt, part: Group, position: Point, radius: number, length: number, turns: number, rotation?: Point): void {
@@ -61,18 +75,29 @@ function coil(s: Sculpt, part: Group, position: Point, radius: number, length: n
   s.tube(spring, brass, points, radius * 0.20, 'trim')
 }
 
+function bearing(s: Sculpt, part: Group, at: Point, radius: number, side: number, enamel: number, capFinish: Finish = 'trim'): void {
+  const rotation: Point = [0, 0, side * -Math.PI / 2]
+  s.lathe(part, enamel, at, [[0.99, -0.17], [1, 0], [0.88, 0.10], [0.69, 0.10], [0.61, 0.045], [0, 0.045]]
+    .map(([r, y]) => [r * radius, y * radius]), rotation, 'metal')
+  s.lathe(part, brass, at, [[0.60, 0.045], [0.59, 0.18], [0.42, 0.27], [0.23, 0.24], [0.18, 0.11], [0, 0.11]]
+    .map(([r, y]) => [r * radius, y * radius]), rotation, capFinish)
+  for (const angle of [0.22, 2.31, 4.41]) {
+    s.facet(part, steel, [at[0] + side * radius * 0.12, at[1] + Math.cos(angle) * radius * 0.77,
+      at[2] + Math.sin(angle) * radius * 0.77], [radius * 0.092, radius * 0.11, radius * 0.11], undefined, 'metal')
+  }
+}
+
 function wheel(s: Sculpt, part: Group, position: Point, side: number, radius: number, width: number, hub: number): void {
   const rim = s.joint(part, 'wheel', position, side)
-  s.disc(rim, rubber, [0, 0, 0], [radius, radius, width], axleDisc)
+  s.lathe(rim, rubber, [0, 0, 0], [[0, -0.5], [0.79, -0.5], [0.95, -0.40], [1, -0.22],
+    [1, 0.22], [0.95, 0.40], [0.79, 0.5], [0, 0.5]].map(([r, x]) => [r * radius, x * width]), axleDisc)
   for (let index = 0; index < 8; index++) {
     const angle = index * turn / 8
     s.bevel(rim, iron, [0, Math.cos(angle) * radius, Math.sin(angle) * radius],
-      [width * 0.87, 0.036, radius * 0.39], [angle, 0, 0], 'metal')
+      [width * 0.91, 0.036, radius * 0.39], [angle, (index % 2 ? -1 : 1) * 0.19, 0], 'metal')
   }
   for (const face of side === 0 ? sides : [side]) {
-    s.disc(rim, iron, [face * width * 0.5, 0, 0], [radius * 0.76, radius * 0.76, 0.036], axleDisc, 'metal')
-    s.torus(rim, steel, [face * (width * 0.5 + 0.022), 0, 0], radius * 0.66, 0.018, axleRing, 'trim')
-    s.disc(rim, hub, [face * (width * 0.5 + 0.033), 0, 0], [radius * 0.33, radius * 0.33, 0.052], axleDisc, 'metal')
+    bearing(s, rim, [face * width * 0.51, 0, 0], radius * 0.77, face, hub)
   }
 }
 
@@ -102,11 +127,12 @@ function track(s: Sculpt, part: Group, position: Point, side: number): void {
         [width + 0.03, 0.048, 0.139], [Math.atan2(z, y), 0, 0], 'metal')
     }
   }
+  s.relief(belt, iron, [[-0.65, -0.095], [-0.55, -0.166], [0.55, -0.166], [0.65, -0.095],
+    [0.65, 0.095], [0.55, 0.166], [-0.55, 0.166], [-0.65, 0.095]], 0.033,
+    [side * width * 0.50, 0, 0], axleRing, 'metal')
   for (const z of [-run, 0, run]) {
     const roller = s.joint(belt, 'wheel', [side * width * 0.5, 0, z], side)
-    s.disc(roller, steel, [0, 0, 0], [0.188, 0.188, 0.055], axleDisc, 'metal')
-    s.torus(roller, iron, [side * 0.034, 0, 0], 0.142, 0.023, axleRing, 'metal')
-    s.disc(roller, brass, [side * 0.045, 0, 0], [0.072, 0.072, 0.049], axleDisc, 'trim')
+    bearing(s, roller, [side * 0.026, 0, 0], 0.188, side, steel)
   }
 }
 
@@ -132,14 +158,19 @@ function sawBlade(s: Sculpt, part: Group): void {
 function kangarooHead(s: Sculpt, head: Group, size: number): void {
   const p = (x: number, y: number, z: number): Point => [x * size, y * size, z * size]
   s.ellipsoid(head, copper, p(0, 0.14, 0.01), p(0.25, 0.24, 0.25), [-0.16, 0, 0], 'metal')
-  s.ellipsoid(head, ivory, p(0, 0.049, 0.23), p(0.166, 0.102, 0.161), [0.14, 0, 0], 'metal')
+  s.relief(head, ivory, [[-0.15, 0.06], [-0.07, 0.105], [0.09, 0.095], [0.16, 0.045], [0.13, -0.045],
+    [0.061, -0.086], [-0.084, -0.087], [-0.148, -0.03]].map(([x, y]) => [x * size, y * size]),
+    0.105 * size, p(0, 0.047, 0.291), [0.15, 0, 0], 'metal')
   s.bevel(head, iron, p(0, 0.092, 0.363), p(0.141, 0.091, 0.084), [-0.26, 0, 0], 'metal')
   for (const side of sides) {
     optic(s, head, p(side * 0.148, 0.177, 0.197), 0.074 * size, ice, [-0.20, side * 0.45, 0])
+    bolts(s, head, [p(side * 0.105, 0.041, 0.347)], 0.021 * size)
     const ear = s.group(head, p(side * 0.126, 0.302, -0.078), [-0.22, 0, -side * 0.27])
-    s.bevel(ear, iron, p(0, 0.026, 0), p(0.126, 0.124, 0.154), undefined, 'metal')
-    s.ellipsoid(ear, copper, p(0, 0.18, 0), p(0.086, 0.219, 0.083), undefined, 'metal')
-    s.ellipsoid(ear, brass, p(0, 0.19, 0.061), p(0.048, 0.147, 0.027), undefined, 'trim')
+    s.relief(ear, copper, [[-0.061, 0], [-0.086, 0.177], [-0.067, 0.302], [-0.011, 0.39], [0.047, 0.347],
+      [0.084, 0.239], [0.071, 0.104], [0.041, 0]].map(([x, y]) => [x * size, y * size]), 0.097 * size, [0, 0, 0], undefined, 'metal')
+    s.relief(ear, brass, [[-0.034, 0.103], [-0.041, 0.239], [-0.006, 0.328], [0.034, 0.245], [0.025, 0.132]]
+      .map(([x, y]) => [x * size, y * size]), 0.019 * size, p(0, 0, 0.057), undefined, 'trim')
+    s.disc(ear, iron, p(0, 0.041, 0), [0.059 * size, 0.059 * size, 0.145 * size], axleDisc, 'metal')
   }
 }
 
@@ -165,6 +196,11 @@ export const machines: Record<string, Blueprint> = {
       for (const side of sides) {
         track(s, root, [side * 0.66, 0.30, -0.12], side)
         s.bevel(root, red, [side * 0.65, 0.61, -0.14], [0.35, 0.13, 1.40], undefined, 'metal')
+        const service = s.group(root, [side * 0.51, 0.98, -0.37], [-0.09, side * Math.PI / 2, 0])
+        s.relief(service, 0x773d37, [[-0.32, -0.15], [0.26, -0.15], [0.31, -0.06], [0.28, 0.19],
+          [-0.25, 0.19], [-0.32, 0.12]], 0.036, [0, 0, 0], undefined, 'metal')
+        grille(s, service, [0, 0.024, 0.027], 0.39, 0.19)
+        bolts(s, service, [[-0.25, 0.107, 0.028], [0.22, -0.093, 0.028]], 0.025)
       }
       s.bevel(root, iron, [0, 0.51, -0.10], [1.18, 0.42, 1.37], undefined, 'metal')
       s.bevel(root, red, [0, 0.93, -0.32], [1.04, 0.62, 0.96], [-0.09, 0, 0], 'metal')
@@ -183,6 +219,7 @@ export const machines: Record<string, Blueprint> = {
 
       const arm = s.joint(root, 'arm', [0.34, 0.89, 0.19], 1)
       s.disc(arm, steel, [0.07, 0, 0], [0.17, 0.17, 0.22], axleDisc, 'metal')
+      bearing(s, arm, [0.185, 0, 0], 0.139, 1, iron, 'metal')
       s.bevel(arm, red, [0.081, -0.026, 0.38], [0.23, 0.19, 0.81], [0.14, 0, 0], 'metal')
       piston(s, arm, [-0.047, 0.13, 0.06], [0.013, 0.045, 0.65], 0.066)
       const blade = s.group(arm, [0.045, -0.06, 0.61], [-0.28, 0.69, 0])
@@ -213,8 +250,12 @@ export const machines: Record<string, Blueprint> = {
       const cab = s.group(root, [0, 0.98, -0.28])
       s.bevel(cab, olive, [0, 0.27, -0.15], [0.69, 0.56, 0.45], undefined, 'metal')
       s.bevel(cab, recess, [0, 0.29, 0.095], [0.61, 0.42, 0.065], [-0.20, 0, 0])
-      s.bevel(cab, 0x78b6ad, [0, 0.30, 0.135], [0.52, 0.33, 0.041], [-0.20, 0, 0], 'metal')
-      s.bevel(cab, steel, [-0.08, 0.33, 0.161], [0.035, 0.24, 0.017], [-0.20, 0, -0.39], 'trim')
+      const windscreen = s.group(cab, [0, 0.30, 0.135], [-0.20, 0, 0])
+      s.bevel(windscreen, 0x78b6ad, [0, 0, 0], [0.52, 0.33, 0.041], undefined, 'metal')
+      s.relief(windscreen, 0xaacebb, [[-0.251, 0.09], [-0.15, 0.156], [0.086, 0.156], [-0.252, -0.048]],
+        0.006, [0, 0, 0.019], undefined, 'metal')
+      s.bevel(windscreen, iron, [0.052, -0.062, 0.028], [0.030, 0.21, 0.016], [0, 0, -0.68], 'metal')
+      s.bevel(windscreen, steel, [0.11, 0.008, 0.035], [0.025, 0.18, 0.014], [0, 0, 0.33], 'trim')
       s.bevel(cab, yellow, [0, 0.57, -0.084], [0.80, 0.13, 0.65], undefined, 'metal')
       for (const side of sides) {
         s.bevel(cab, iron, [side * 0.314, 0.30, 0.104], [0.080, 0.47, 0.085], [-0.20, 0, 0], 'metal')
@@ -254,7 +295,8 @@ export const machines: Record<string, Blueprint> = {
         s.bevel(leg, rubber, [side * 0.03, -0.546, 0.14], [0.32, 0.135, 0.51])
         s.bevel(leg, steel, [side * 0.03, -0.460, 0.22], [0.29, 0.131, 0.32], undefined, 'trim')
         const arm = s.joint(root, 'arm', [side * 0.48, 1.105, 0.01], side, [-0.15, 0, side * 0.19])
-        s.disc(arm, iron, [0, 0, 0], [0.151, 0.151, 0.22], axleDisc, 'metal')
+        s.disc(arm, iron, [0, 0, 0], [0.151, 0.151, 0.17], axleDisc, 'metal')
+        bearing(s, arm, [side * 0.17, -0.07, 0.037], 0.094, side, iron)
         s.bevel(arm, ivory, [side * 0.076, 0.018, 0.006], [0.27, 0.22, 0.35], [0, 0, -side * 0.14], 'metal')
         s.bevel(arm, enamel, [side * 0.092, -0.30, 0.049], [0.26, 0.34, 0.31], undefined, 'metal')
         s.bevel(arm, iron, [side * 0.094, -0.49, 0.084], [0.24, 0.154, 0.26], undefined, 'metal')
@@ -265,7 +307,11 @@ export const machines: Record<string, Blueprint> = {
       s.disc(head, iron, [0, 0.036, 0], [0.17, 0.17, 0.117], undefined, 'metal')
       s.bevel(head, enamel, [0, 0.23, 0.012], [0.65, 0.35, 0.49], undefined, 'metal')
       s.bevel(head, recess, [0, 0.212, 0.258], [0.59, 0.128, 0.065], undefined, 'metal')
-      s.bevel(head, amber, [0, 0.215, 0.296], [0.42, 0.055, 0.025], undefined, 'glow')
+      for (const side of sides) {
+        s.relief(head, amber, [[side * 0.025, -0.025], [side * 0.206, -0.019], [side * 0.229, 0.031], [side * 0.029, 0.022]],
+          0.011, [0, 0.215, 0.296], undefined, 'glow')
+        s.facet(head, 0xffead2, [side * 0.167, 0.229, 0.304], [0.046, 0.011, 0.008], undefined, 'glow')
+      }
       s.bevel(head, steel, [0, 0.335, 0.22], [0.61, 0.065, 0.18], [-0.14, 0, 0], 'trim')
       for (const x of [-0.22, 0.22]) {
         s.lathe(root, iron, [x, 0.82, -0.33], [[0.102, 0], [0.102, 0.47], [0.071, 0.50], [0.071, 0.56]], undefined, 'metal')
@@ -344,17 +390,20 @@ export const machines: Record<string, Blueprint> = {
       piston(s, arm, [0.026, 0, 0], [0.18, -0.18, 0.37], 0.14)
       const shield = s.group(arm, [0.42, -0.18, 0.46], [-0.24, 0.075, 0])
       s.lathe(shield, iron, [0, 0, 0], [[0, -0.12], [0.45, -0.12], [0.61, -0.065], [0.65, 0.014], [0.59, 0.085], [0.43, 0.122], [0, 0.142]], frontDisc, 'metal')
-      s.torus(shield, brass, [0, 0, 0.048], 0.602, 0.043, undefined, 'trim')
-      s.disc(shield, turquoise, [0, 0, 0.112], [0.46, 0.52, 0.086], frontDisc, 'metal')
-      s.torus(shield, ice, [0, 0, 0.161], 0.445, 0.018, undefined, 'glow')
-      s.torus(shield, steel, [0, 0, 0.166], 0.266, 0.026, undefined, 'trim')
+      s.lathe(shield, brass, [0, 0, 0], [[0.64, 0.019], [0.643, 0.055], [0.608, 0.081], [0.566, 0.095],
+        [0.548, 0.088]], frontDisc, 'trim')
+      s.lathe(shield, turquoise, [0, 0, 0], [[0.56, 0.089], [0.508, 0.127], [0.43, 0.141],
+        [0.26, 0.165], [0, 0.168]], frontDisc, 'metal')
       optic(s, shield, [0, 0, 0.187], 0.143, ice)
       for (let index = 0; index < 6; index++) {
         const angle = index * turn / 6
-        s.bevel(shield, steel, [Math.cos(angle) * 0.52, Math.sin(angle) * 0.52, 0.122],
-          [0.15, 0.102, 0.063], [0, 0, angle], 'trim')
-        s.bevel(shield, ice, [Math.cos(angle) * 0.51, Math.sin(angle) * 0.51, 0.162],
-          [0.059, 0.037, 0.023], [0, 0, angle], 'glow')
+        const sector = s.group(shield, [0, 0, 0], [0, 0, angle])
+        s.relief(sector, iron, [[0.20, 0], [0.34, -0.135], [0.53, -0.19], [0.558, -0.07], [0.56, 0.094],
+          [0.39, 0.079]], 0.05, [0, 0, 0.135], [0, 0.075, 0], 'metal')
+        s.relief(sector, steel, [[0.26, 0], [0.36, -0.095], [0.51, -0.154], [0.522, -0.05], [0.529, 0.062],
+          [0.397, 0.043]], 0.022, [0, 0, 0.156], [0, 0.075, 0], 'trim')
+        s.relief(sector, ice, [[0.32, -0.01], [0.407, -0.055], [0.485, -0.074], [0.486, -0.05], [0.404, -0.032]],
+          0.01, [0, 0, 0.179], [0, 0.075, 0], 'glow')
       }
     },
   },
@@ -382,6 +431,10 @@ export const machines: Record<string, Blueprint> = {
       s.bevel(root, iron, [0, 0.987, -0.31], [0.85, 0.21, 0.86], undefined, 'metal')
       s.bevel(root, blue, [0, 1.09, -0.32], [0.69, 0.113, 0.69], undefined, 'metal')
       for (const x of [-0.22, 0, 0.22]) s.bevel(root, recess, [x, 1.153, -0.457], [0.129, 0.046, 0.29])
+      for (const y of [0.711, 0.813]) {
+        s.relief(root, ivory, patrolChevron.map(([x, mark]) => [x * 0.124, mark * 0.053]),
+          0.023, [0, y, 0.742 - (y - 0.711) * 0.31], [0.33, 0, 0], 'metal')
+      }
       const turret = s.joint(root, 'head', [0, 1.12, 0.069])
       s.disc(turret, iron, [0, 0.04, 0], [0.26, 0.29, 0.12], undefined, 'metal')
       s.bevel(turret, blue, [0, 0.17, 0], [0.66, 0.23, 0.37], undefined, 'metal')
@@ -423,7 +476,11 @@ export const machines: Record<string, Blueprint> = {
         const pole = side === -1 ? 0xd66a59 : 0x4daeca
         s.bevel(magnet, pole, [side * 0.43, -0.006, 0.42], [0.30, 0.23, 0.30], undefined, 'metal')
         s.bevel(magnet, brass, [side * 0.43, 0, 0.285], [0.315, 0.25, 0.062], undefined, 'trim')
-        s.bevel(magnet, violet, [side * 0.43, 0.121, 0.435], [0.12, 0.024, 0.075], undefined, 'glow')
+        for (const x of [-0.061, 0.061]) {
+          s.relief(magnet, violet, [[-0.029, -0.057], [0.029, -0.057], [0.029, 0.037], [0.012, 0.057], [-0.029, 0.057]],
+            0.014, [side * 0.43 + x, 0.115, 0.448], topRing, 'glow')
+        }
+        bolts(s, magnet, [[side * 0.43, -0.045, 0.572]], 0.054)
       }
       for (const x of [-0.28, 0, 0.28]) {
         s.lathe(root, iron, [x, 0.96, -0.57], [[0.137, 0], [0.137, 0.14], [0.106, 0.19], [0.106, 0.235]], undefined, 'metal')
@@ -457,7 +514,7 @@ export const machines: Record<string, Blueprint> = {
       for (const side of sides) {
         const leg = s.joint(root, 'leg', [side * 0.355, 0.83, -0.21], side)
         s.ellipsoid(leg, copper, [side * 0.034, -0.09, -0.067], [0.202, 0.32, 0.28], [0.36, 0, 0], 'metal')
-        s.disc(leg, brass, [side * 0.212, -0.162, -0.03], [0.133, 0.161, 0.072], axleDisc, 'trim')
+        bearing(s, leg, [side * 0.227, -0.162, -0.03], 0.145, side, leather)
         piston(s, leg, [side * 0.124, -0.23, -0.122], [side * 0.102, -0.643, 0.17], 0.092, leather)
         s.bevel(leg, rubber, [side * 0.075, -0.755, 0.34], [0.34, 0.151, 0.77])
         s.bevel(leg, copper, [side * 0.075, -0.65, 0.36], [0.30, 0.153, 0.69], undefined, 'metal')
@@ -510,8 +567,15 @@ export const machines: Record<string, Blueprint> = {
         0.099, [0, 0, 0], undefined, 'metal')
       s.relief(hatch, ivory, [[-0.235, -0.11], [-0.26, 0.061], [-0.167, 0.201], [0.168, 0.201], [0.26, 0.061], [0.235, -0.11]],
         0.049, [0, 0, 0.064], undefined, 'metal')
-      s.tube(hatch, green, [[-0.213, -0.048, 0.092], [-0.071, -0.028, 0.092], [-0.015, 0.045, 0.092], [0.071, -0.002, 0.092], [0.203, 0.024, 0.092]], 0.017, 'metal')
-      for (const x of [-0.098, 0, 0.098]) s.bevel(hatch, amber, [x, 0.131, 0.095], [0.064, 0.030, 0.023], undefined, 'glow')
+      s.relief(hatch, green, [[-0.203, -0.064], [-0.194, -0.037], [-0.081, -0.017], [-0.007, 0.071], [0.078, 0.018],
+        [0.196, 0.042], [0.204, 0.014], [0.073, -0.015], [-0.004, 0.032], [-0.065, -0.043]],
+        0.015, [0, 0, 0.096], undefined, 'metal')
+      for (const side of sides) {
+        s.bevel(hatch, brass, [side * 0.161, -0.135, 0.064], [0.128, 0.08, 0.064], undefined, 'trim')
+        bolts(s, hatch, [[side * 0.195, 0.151, 0.095]], 0.021)
+      }
+      s.bevel(hatch, recess, [0, 0.123, 0.098], [0.256, 0.067, 0.02], undefined, 'metal')
+      for (const x of [-0.074, 0, 0.074]) s.bevel(hatch, amber, [x, 0.123, 0.113], [0.046, 0.033, 0.015], undefined, 'glow')
       const crown = s.joint(root, 'crest', [0, 1.69, 0])
       s.lathe(crown, iron, [0, 0, 0], [[0.125, 0], [0.125, 0.072], [0.092, 0.10], [0.092, 0.125]], undefined, 'metal')
       s.torus(crown, brass, [0, 0.109, 0], 0.093, 0.020, topRing, 'trim')
@@ -580,8 +644,11 @@ export const machines: Record<string, Blueprint> = {
         s.disc(speaker, recess, [0, 0, -0.014], [0.254, 0.264, 0.12], frontDisc, 'metal')
         s.lathe(speaker, iron, [0, 0, 0], [[0.235, 0.033], [0.239, 0.074], [0.223, 0.087],
           [0.195, 0.086], [0.151, 0.071], [0.080, 0.057], [0, 0.054]], frontDisc, 'metal')
-        s.torus(speaker, brass, [0, 0, 0.085], 0.246, 0.030, undefined, 'trim')
-        s.torus(speaker, steel, [0, 0, 0.079], 0.175, 0.015, undefined, 'metal')
+        s.lathe(speaker, brass, [0, 0, 0], [[0.266, 0.062], [0.276, 0.084], [0.249, 0.112], [0.223, 0.100]], frontDisc, 'trim')
+        for (const angle of [0.52, 2.62, 4.71]) {
+          s.relief(speaker, steel, [[-0.025, 0.094], [0.025, 0.094], [0.031, 0.225], [-0.031, 0.225]],
+            0.022, [0, 0, 0.080], [0, 0, angle], 'metal')
+        }
         s.ellipsoid(speaker, light, [0, 0, 0.063], [0.067, 0.067, 0.040], undefined, 'glow')
         const siren = s.joint(root, 'crest', [side * 0.438, 1.49, -0.11], side, [0, 0, -side * 0.31])
         s.disc(siren, iron, [0, 0.095, 0], [0.113, 0.13, 0.22], undefined, 'metal')
@@ -659,7 +726,9 @@ export const machines: Record<string, Blueprint> = {
       const jade = 0x397b68
       const lacquer = 0x96483e
       s.disc(root, iron, [0, 0.914, -0.018], [0.24, 0.22, 0.39], undefined, 'metal')
-      for (const y of [0.79, 0.88, 0.98]) s.torus(root, steel, [0, y, -0.016], 0.232, 0.031, topRing, 'metal')
+      s.lathe(root, steel, [0, 0.76, -0.016], [[0.21, 0], [0.254, 0.019], [0.261, 0.038], [0.237, 0.051],
+        [0.237, 0.088], [0.261, 0.107], [0.263, 0.126], [0.237, 0.146], [0.237, 0.184], [0.264, 0.204],
+        [0.259, 0.231], [0.226, 0.246]], undefined, 'metal')
       s.relief(root, jade, [[-0.43, 0.24], [-0.34, 0.36], [0.34, 0.36], [0.43, 0.24], [0.29, -0.185], [0.145, -0.258],
         [-0.145, -0.258], [-0.29, -0.185]], 0.43, [0, 1.29, -0.034], [-0.10, 0, 0], 'metal')
       s.tube(root, brass, [[-0.355, 1.53, 0.22], [-0.192, 1.37, 0.24], [0.003, 1.19, 0.258], [0.19, 1.35, 0.24], [0.349, 1.52, 0.209]], 0.034, 'trim')
@@ -684,6 +753,7 @@ export const machines: Record<string, Blueprint> = {
         const elbow: Point = [side * 0.161, -0.28, 0.17]
         piston(s, arm, [side * 0.043, 0, 0], elbow, 0.078)
         s.ellipsoid(arm, iron, elbow, [0.10, 0.095, 0.10], undefined, 'metal')
+        bearing(s, arm, [side * 0.242, elbow[1], elbow[2]], 0.073, side, jade)
         const guard = s.group(arm, [side * 0.055, -0.181, 0.274], [-0.46, side * 0.35, -side * 0.56])
         s.bevel(guard, jade, [0, 0, 0], [0.194, 0.31, 0.192], undefined, 'metal')
         s.bevel(guard, brass, [0, 0.09, 0.09], [0.177, 0.052, 0.041], undefined, 'trim')
@@ -851,7 +921,7 @@ export const machines: Record<string, Blueprint> = {
       for (const [y, z] of [[1.224, 0.39], [1.447, 0.118]]) {
         s.disc(root, iron, [0, y, z], [0.132, 0.132, 0.96], axleDisc, 'metal')
         for (const x of [-0.402, -0.216, -0.03, 0.156, 0.342]) {
-          s.torus(root, steel, [x, y, z], 0.127, 0.026, axleRing, 'metal')
+          s.disc(root, steel, [x, y, z], [0.154, 0.154, 0.052], axleDisc, 'metal')
           s.bevel(root, brass, [x + 0.051, y + 0.106, z + 0.077], [0.086, 0.116, 0.092], [0.53, 0, 0], 'trim')
         }
       }
@@ -867,7 +937,8 @@ export const machines: Record<string, Blueprint> = {
       }
 
       const grab = s.joint(root, 'arm', [0.558, 1.153, 0.061], 1, [-0.17, 0, 0.19])
-      s.disc(grab, brass, [0.066, 0, 0], [0.163, 0.173, 0.188], axleDisc, 'trim')
+      s.disc(grab, iron, [0.057, 0, 0], [0.173, 0.173, 0.171], axleDisc, 'metal')
+      bearing(s, grab, [0.146, 0, 0], 0.162, 1, green)
       piston(s, grab, [0.07, 0, 0], [0.225, -0.3, 0.368], 0.135, green)
       s.bevel(grab, green, [0.229, -0.32, 0.394], [0.36, 0.22, 0.25], undefined, 'metal')
       for (const x of [0.095, 0.243, 0.39]) {
@@ -905,6 +976,8 @@ export const machines: Record<string, Blueprint> = {
 
       const bladeOutline = [[-0.135, -0.09], [0.012, -0.155], [0.23, -0.071], [0.427, 0.108], [0.524, 0.333], [0.527, 0.52],
         [0.462, 0.679], [0.427, 0.44], [0.313, 0.269], [0.16, 0.154], [-0.077, 0.102]] as const
+      const bladeEdge = [[0.011, -0.135], [0.22, -0.058], [0.42, 0.121], [0.509, 0.334], [0.51, 0.514],
+        [0.465, 0.652], [0.473, 0.464], [0.463, 0.335], [0.378, 0.15], [0.194, -0.004]] as const
       for (const side of sides) {
         const leg = s.joint(root, 'leg', [side * 0.30, 0.80, -0.06], side, [0, side * 0.17, side * 0.05])
         piston(s, leg, [0, 0, 0], [side * 0.087, -0.58, 0.033], 0.133)
@@ -922,8 +995,10 @@ export const machines: Record<string, Blueprint> = {
         piston(s, upper, [side * 0.358, -0.072, 0.031], [side * 0.39, -0.123, 0.299], 0.067, crimson)
         const blade = s.group(upper, [side * 0.344, -0.209, 0.375], [-0.38, side * 0.29, side * 0.22])
         s.relief(blade, steel, bladeOutline.map(([x, y]) => [side * x, y] as const), 0.092, [0, 0, 0], undefined, 'metal')
-        s.tube(blade, iron, [[0, -0.086, 0.058], [side * 0.211, 0.002, 0.058], [side * 0.365, 0.154, 0.058],
-          [side * 0.463, 0.367, 0.058]], [0.034, 0.031, 0.024, 0.015], 'metal')
+        s.relief(blade, ivory, bladeEdge.map(([x, y]) => [side * x, y]), 0.015, [0, 0, 0.049], undefined, 'metal')
+        s.relief(blade, iron, [[-0.095, -0.065], [0.086, -0.061], [0.224, 0.012], [0.333, 0.121],
+          [0.38, 0.236], [0.266, 0.108], [0.124, 0.024], [-0.079, 0.018]].map(([x, y]) => [side * x, y]),
+          0.023, [0, 0, 0.051], undefined, 'metal')
         bolts(s, blade, [[0, -0.06, 0.071], [side * 0.21, 0.037, 0.071]], 0.038)
 
         const lower = s.joint(root, 'arm', [side * 0.388, 1.174, 0.07], side, [-0.22, 0, -side * 0.14])
@@ -1044,10 +1119,10 @@ export const machines: Record<string, Blueprint> = {
         [0.251, -0.342], [0, -0.484], [-0.251, -0.342], [-0.393, -0.157]] as const
       s.relief(barrier, steel, outer, 0.193, [0, 0, 0], undefined, 'trim')
       s.relief(barrier, blue, outer.map(([x, y]) => [x * 0.87, y * 0.86] as const), 0.062, [0, 0, 0.112], undefined, 'metal')
-      s.relief(barrier, ice, [[-0.259, 0.144], [0, 0.046], [0.259, 0.144], [0.237, 0.035], [0, -0.065], [-0.237, 0.035]],
+      s.relief(barrier, ice, patrolChevron.map(([x, y]) => [x * 0.259, y * 0.105]),
         0.022, [0, 0, 0.154], undefined, 'glow')
-      s.relief(barrier, ivory, [[-0.188, -0.047], [0, -0.132], [0.188, -0.047], [0.158, -0.152], [0, -0.241], [-0.158, -0.152]],
-        0.027, [0, 0, 0.154], undefined, 'metal')
+      s.relief(barrier, ivory, patrolChevron.map(([x, y]) => [x * 0.194, y * 0.099]),
+        0.027, [0, -0.135, 0.154], undefined, 'metal')
       bolts(s, barrier, [[-0.348, 0.217, 0.138], [0.348, 0.217, 0.138], [0, -0.363, 0.143]], 0.025)
 
       const head = s.joint(root, 'head', [0, 1.249, -0.08])
@@ -1100,7 +1175,7 @@ export const machines: Record<string, Blueprint> = {
       for (const side of sides) {
         const leg = s.joint(root, 'leg', [side * 0.175, 0.542, -0.174], side, [0, side * 0.19, side * 0.14])
         s.ellipsoid(leg, copper, [side * 0.046, -0.106, -0.033], [0.156, 0.214, 0.206], [0.34, 0, 0], 'metal')
-        s.disc(leg, brass, [side * 0.174, -0.134, -0.009], [0.102, 0.111, 0.065], axleDisc, 'trim')
+        bearing(s, leg, [side * 0.183, -0.134, -0.009], 0.105, side, leather)
         piston(s, leg, [side * 0.06, -0.18, -0.036], [side * 0.065, -0.369, 0.158], 0.063)
         s.bevel(leg, rubber, [side * 0.067, -0.468, 0.25], [0.25, 0.14, 0.57])
         s.bevel(leg, copper, [side * 0.067, -0.387, 0.28], [0.229, 0.14, 0.49], undefined, 'metal')
@@ -1135,8 +1210,8 @@ export const machines: Record<string, Blueprint> = {
       for (const side of sides) {
         const thigh = s.joint(root, 'leg', [side * 0.32, 0.948, -0.271], side, [0, side * 0.10, side * 0.14])
         s.ellipsoid(thigh, ceramic, [side * 0.079, -0.149, 0.065], [0.207, 0.34, 0.285], [-0.45, 0, 0], 'metal')
-        s.disc(thigh, green, [side * 0.259, -0.178, 0.092], [0.139, 0.165, 0.093], axleDisc, 'metal')
-        s.disc(thigh, brass, [side * 0.312, -0.178, 0.092], [0.079, 0.078, 0.045], axleDisc, 'trim')
+        s.disc(thigh, green, [side * 0.245, -0.178, 0.092], [0.151, 0.151, 0.078], axleDisc, 'metal')
+        bearing(s, thigh, [side * 0.285, -0.178, 0.092], 0.141, side, green)
         s.tube(thigh, iron, [[side * 0.10, -0.26, 0.16], [side * 0.113, -0.496, -0.069], [side * 0.093, -0.797, 0.068]],
           [0.134, 0.105, 0.103], 'metal')
         piston(s, thigh, [side * 0.208, -0.373, -0.053], [side * 0.193, -0.778, 0.058], 0.062)
@@ -1173,6 +1248,7 @@ export const machines: Record<string, Blueprint> = {
       for (const side of sides) {
         optic(s, head, [side * 0.25, 0.213, 0.291], 0.104, amber, [-0.24, side * 0.57, 0])
         s.bevel(head, ceramic, [side * 0.233, 0.30, 0.276], [0.22, 0.099, 0.28], [0.23, side * 0.11, side * 0.16], 'metal')
+        grille(s, head, [side * 0.286, 0.113, 0.505], 0.177, 0.117, [0.12, side * 1.18, -side * 0.08])
         for (const [index, z] of [0.31, 0.438, 0.548].entries()) {
           s.disc(head, ivory, [side * (0.253 - index * 0.016), -0.043, z], [0.048, 0.009, 0.141 - index * 0.021], [0.17, 0, side * 0.13], 'metal')
         }

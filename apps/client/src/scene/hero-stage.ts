@@ -1,11 +1,11 @@
-import { CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3 } from 'three'
+import { CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Vector3 } from 'three'
 import type { Material } from 'three'
-import { makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
-import { disposeVisualResources } from './characters.ts'
+import { makeContactShadow, makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
+import { CharacterLibrary, disposeVisualResources } from './characters.ts'
 import type { Character } from './characters.ts'
 import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
 import type { CombatHero, HeroSides, PlayerImpact } from './battle-presentation.ts'
-import { heroAttack, heroCharacters } from './hero-models.ts'
+import { heroAttack, heroBlueprints } from './hero-models.ts'
 
 type Side = keyof HeroSides
 type Project = (position: Vector3) => { x: number; y: number }
@@ -39,9 +39,14 @@ function pedestal(side: Side) {
     color: 0x3a4854, roughness: 0.67, metalness: 0.37,
   }))
   face.position.y = 0.253
+  const shadow = new Mesh(new PlaneGeometry(1.47, 1.40), new MeshBasicMaterial({
+    map: makeContactShadow(), color: 0x050811, transparent: true, depthWrite: false, opacity: 0.68,
+  }))
+  shadow.position.y = 0.277
+  shadow.rotation.x = -Math.PI / 2
   const ring = makeRing(0.79, 0.858, color, 0.72)
   ring.position.y = 0.279
-  stand.add(footing, rim, face, ring)
+  stand.add(footing, rim, face, shadow, ring)
   for (let i = 0; i < 10; i += 1) {
     const theta = (i + 0.5) * Math.PI / 5
     const notch = new Mesh(new CylinderGeometry(0.038, 0.048, 0.035, 4), new MeshBasicMaterial({ color }))
@@ -53,6 +58,7 @@ function pedestal(side: Side) {
 
 export class HeroStage {
   readonly group = new Group()
+  private readonly assets = new CharacterLibrary(heroBlueprints)
   private readonly figures: Partial<Record<Side, Figure>> = {}
   private readonly source = new Vector3()
   private readonly target = new Vector3()
@@ -70,7 +76,7 @@ export class HeroStage {
       }
       this.remove(side)
       if (!next) continue
-      const character = heroCharacters.create(next.id)
+      const character = this.assets.create(next.id)
       if (!character) continue
       const group = new Group()
       group.position.copy(home[side])
@@ -113,6 +119,7 @@ export class HeroStage {
   dispose() {
     this.remove('near')
     this.remove('far')
+    this.assets.dispose()
     this.group.removeFromParent()
   }
 

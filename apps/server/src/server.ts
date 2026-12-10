@@ -26,7 +26,10 @@ const VERSIONS = {
 }
 const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
 const PREVIOUS_VERSIONS = { protocolVersion: 2, rulesVersion: '0.2.0', contentVersion: '0.3.0' }
-const PREVIOUS_PROTOCOLS = [3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' }))
+const PREVIOUS_PROTOCOLS = [
+  ...[3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' })),
+  { protocolVersion: 5, rulesVersion: '0.4.0', contentVersion: '0.5.0' },
+]
 
 function keepReplayVersions(stored: StoredRoom): StoredRoom {
   const { protocolVersion, rulesVersion, contentVersion } = stored

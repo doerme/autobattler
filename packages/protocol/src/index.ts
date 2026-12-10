@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
 export const BOARD_SIZE = 7
 export const MAX_PLAYERS = 8
 export const HERO_OPTIONS_PER_SEAT = 3
@@ -25,6 +25,10 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ChooseHero'), heroId: id }),
   z.strictObject({ type: z.literal('UseHeroPower'), targetId: id.optional() }),
   z.strictObject({ type: z.literal('BuyUnit'), slot: index, offerId: id }),
+  z.strictObject({
+    type: z.literal('BuyAndPlayUnit'), slot: index, offerId: id, playSlot: index,
+    targetId: id.optional(), magnetic: z.boolean().optional(),
+  }),
   z.strictObject({ type: z.literal('PlayUnit'), unitId: id, slot: index, targetId: id.optional(), magnetic: z.boolean().optional() }),
   z.strictObject({ type: z.literal('MoveUnit'), unitId: id, slot: index }),
   z.strictObject({ type: z.literal('SellUnit'), unitId: id }),
@@ -61,6 +65,12 @@ const unitSchema = z.strictObject({
   deathrattles: z.array(z.strictObject({ unitId: id, golden: z.boolean() })).optional(),
 })
 const board = z.array(unitSchema.nullable()).length(BOARD_SIZE)
+
+const shopPlaySchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('deploy'), slot: index, targetIds: z.array(id) }),
+  z.strictObject({ kind: z.literal('magnetic'), slots: z.array(index) }),
+])
+const shopActionSchema = z.strictObject({ canBuy: z.boolean(), play: shopPlaySchema.optional() })
 
 const choiceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ id, kind: z.literal('discover'), options: z.array(z.strictObject({ id, unitId: id })).min(1).max(3) }),
@@ -117,6 +127,7 @@ export const snapshotSchema = z.strictObject({
     frozen: z.boolean(), shop: z.array(z.strictObject({
       id, unitId: id, attackBonus: stat.optional(), healthBonus: stat.optional(),
     }).nullable()),
+    shopActions: z.record(id, shopActionSchema).optional(),
     board, bench: z.array(unitSchema).max(BOARD_SIZE),
     choice: choiceSchema.nullable().optional(),
     effects: recruitEffectsSchema.optional(),
@@ -154,6 +165,7 @@ export type Receipt = z.infer<typeof receiptSchema>
 export type Keyword = z.infer<typeof keywordSchema>
 export type UnitView = z.infer<typeof unitSchema>
 export type ShopOffer = NonNullable<z.infer<typeof snapshotSchema>['you']['shop'][number]>
+export type ShopPlay = z.infer<typeof shopPlaySchema>
 export type RecruitChoice = z.infer<typeof choiceSchema>
 export type RecruitEffects = z.infer<typeof recruitEffectsSchema>
 export type UnitEffect = z.infer<typeof unitEffectSchema>

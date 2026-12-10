@@ -65,6 +65,7 @@ interface Actor {
   pivot: Group
   marker?: Mesh
   character?: Character
+  shadow: Mesh<PlaneGeometry, MeshBasicMaterial>
   shieldRing: ReturnType<typeof makeRing>
   shieldShell: Mesh<SphereGeometry, ShaderMaterial>
   gilding: ReturnType<typeof makeRing>
@@ -426,6 +427,7 @@ export class BattleScene {
     this.shieldMaterial.dispose()
     this.renderer.domElement.removeEventListener('click', this.click)
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     this.effects.dispose()
     this.renderer.domElement.remove()
     this.labels.remove()
@@ -540,6 +542,10 @@ export class BattleScene {
     const shadow = new Mesh(this.shadowGeometry, this.shadowMaterial)
     shadow.rotation.x = -Math.PI / 2
     shadow.position.y = 0.007
+    if (character) {
+      const size = character.bounds.getSize(this.targetPosition)
+      shadow.scale.set(MathUtils.clamp(size.x * 0.66, 0.42, 1.15), MathUtils.clamp(size.z * 0.76, 0.48, 1.27), 1)
+    }
     const shieldRing = makeRing(0.61, 0.70, 0xadede1, 0.78)
     shieldRing.position.y = 0.016
     const gilding = this.goldRing.clone()
@@ -567,7 +573,7 @@ export class BattleScene {
     this.labels.append(label)
 
     return {
-      unit, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, character,
+      unit, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, character, shadow,
       shieldRing, shieldShell, gilding, pulse,
       label, attackLabel, healthLabel, attackNumber, healthNumber, keywordLabel, statValues,
     }
@@ -811,7 +817,7 @@ export class BattleScene {
     const idleSeconds = (now / 1000 + actor.slot * 0.36 + Number(actor.friendly) * 0.47)
     let pose: Parameters<Character['sample']>[0] = 'idle'
     let progress = 0
-    let yaw = actor.friendly ? Math.PI : 0
+    let yaw = actor.friendly ? 1.23 : -0.22
     let tilt = 0
     let retreating = false
     let scale = actor.unit.golden ? 1.06 : 1
@@ -866,6 +872,7 @@ export class BattleScene {
 
     pivot.rotation.set(tilt, yaw, 0, 'YXZ')
     pivot.scale.setScalar(scale)
+    actor.shadow.rotation.z = yaw
     actor.character?.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
     if (actor.marker) actor.marker.rotation.y = idleSeconds * 1.1
     if (!actor.retired) {

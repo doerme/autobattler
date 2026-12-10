@@ -1,3 +1,4 @@
+import { Vector3 } from 'three'
 import type { Group } from 'three'
 import type { Blueprint, Point, Sculpt } from '../sculpt'
 
@@ -6,27 +7,49 @@ const ivory = 0xffe4b2
 const ink = 0x231b24
 const brass = 0xdca65d
 
+type EyeShape = 'round' | 'slit' | 'bead'
+
 function offset(point: Point, origin: Point): Point {
   return [point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]]
 }
 
-function eye(s: Sculpt, parent: Group, at: Point, size: number, iris: number, yaw = 0, shines = false): void {
-  const [x, y, z] = at
-  const rotation: Point = [0, yaw, 0]
-  const dx = Math.sin(yaw) * size
-  const dz = Math.cos(yaw) * size
-  s.ellipsoid(parent, ink, at, [size, size * 0.76, size * 0.45], rotation)
-  s.ellipsoid(parent, iris, [x + dx * 0.38, y, z + dz * 0.38], [size * 0.74, size * 0.56, size * 0.22], rotation, shines ? 'glow' : 'matte')
-  s.ellipsoid(parent, 0x1c1722, [x + dx * 0.57, y, z + dz * 0.57], [size * 0.25, size * 0.46, size * 0.09], rotation)
-  s.ellipsoid(parent, 0xfff5db, [x - size * 0.18 + dx * 0.53, y + size * 0.24, z + dz * 0.56], [size * 0.16, size * 0.14, size * 0.09], rotation)
+function eye(s: Sculpt, parent: Group, at: Point, size: number, iris: number, yaw: number, shape: EyeShape = 'round', shines = false): void {
+  const socket = s.group(parent, at, [-0.12, yaw, yaw * (shape === 'slit' ? 0.35 : 0.12)])
+  const height = size * (shape === 'slit' ? 0.65 : 0.81)
+  s.ellipsoid(socket, ink, [0, 0, 0], [size, height, size * 0.45])
+  s.ellipsoid(socket, iris, [0, -height * 0.08, size * 0.35], [size * 0.76, height * 0.73, size * 0.24], undefined, shines ? 'glow' : 'matte')
+  if (shape !== 'bead') {
+    const pupil = shape === 'slit' ? [0.16, 0.66] : [0.34, 0.57]
+    s.ellipsoid(socket, 0x1c1722, [0, -height * 0.06, size * 0.55], [size * pupil[0], height * pupil[1], size * 0.10])
+  }
+  s.facet(socket, 0xfff5db, [-size * 0.25, height * 0.29, size * 0.55], [size * 0.17, size * 0.15, size * 0.08])
 }
 
-function furLock(s: Sculpt, parent: Group, color: number, base: Point, tip: Point, width: number): void {
-  s.tube(parent, color, [base, [
-    (base[0] + tip[0]) / 2,
-    (base[1] + tip[1]) / 2,
-    (base[2] + tip[2]) / 2 + width * 0.44,
-  ], tip], [width, width * 0.67, 0.006])
+function furLock(s: Sculpt, parent: Group, color: number, base: Point, tip: Point, width: number, outward: Point = [0, 0, 1]): void {
+  const start = new Vector3(...base)
+  const length = new Vector3(...tip).sub(start)
+  const across = new Vector3(...outward).cross(length).normalize()
+  const normal = length.clone().cross(across).normalize()
+  // A broad root sits inside the coat while the crest sweeps toward a narrow tip.
+  const profile = [[0, 0.72, -0.21, 0.25], [0.24, 1, -0.06, 0.71], [0.53, 0.78, 0.07, 0.64], [0.79, 0.43, 0.16, 0.43], [1, 0.055, 0, 0.06]]
+  const crossSection = [[-1, 0], [-0.52, 0.58], [-0.05, 1], [0.49, 0.66], [1, 0]]
+  const rows = profile.map(([along, halfWidth, sweep, crest]) => crossSection.map(([side, rise]): Point => {
+    const point = start.clone().addScaledVector(length, along)
+      .addScaledVector(across, (side * halfWidth + sweep) * width)
+      .addScaledVector(normal, (crest * rise - 0.09 * Math.abs(side)) * width)
+    return [point.x, point.y, point.z]
+  }))
+  s.ribbon(parent, color, rows, 'matte', width * 0.56)
+}
+
+function scute(s: Sculpt, parent: Group, color: number, at: Point, size: Point, rotation: Point): void {
+  const plate = s.group(parent, at, rotation)
+  const profile = [[0.79, 0.61, -0.24], [0.38, 1, 0.27], [-0.25, 0.88, 0.68], [-0.94, 0.11, 0.39]]
+  s.ribbon(plate, color, profile.map(([along, width, rise]) => [-1, 0, 1].map((across): Point => [
+    size[0] * across * width,
+    size[1] * (along + Math.abs(across) * 0.11),
+    size[2] * (rise - Math.abs(across) * 0.53),
+  ])), 'matte', size[2] * 0.47)
 }
 
 function paw(s: Sculpt, parent: Group, at: Point, size: number, fur: number, nail: number): void {
@@ -59,12 +82,19 @@ function pawLeg(
 
 function tigerStripes(s: Sculpt, center: Point, radii: Point, locations: readonly number[], stripe: number): void {
   for (const [index, location] of locations.entries()) {
-    const arc = [-1.29, -0.85, -0.43, 0, 0.43, 0.85, 1.29].map((angle): Point => {
-      const z = location + Math.abs(angle) * (index % 2 ? 0.14 : -0.13)
-      const ring = Math.sqrt(1 - (z / radii[2]) ** 2)
-      return [center[0] + Math.sin(angle) * radii[0] * ring, center[1] + Math.cos(angle) * radii[1] * ring, center[2] + z]
+    const profile = [[-1.34, 0.006], [-0.91, 0.035], [-0.46, 0.057], [0, 0.041], [0.48, 0.052], [0.90, 0.027], [1.39, 0.005]]
+    const rows = profile.map(([angle, width]) => {
+      // Leave room for both edges of the stripe before projecting it onto the hide.
+      const limit = radii[2] * 0.97 - width
+      const sweep = location + Math.abs(angle) ** 1.35 * (index % 2 ? 0.132 : -0.118) + angle * 0.015
+      const middle = Math.max(-limit, Math.min(limit, sweep))
+      return [-1, 0, 1].map((edge): Point => {
+        const z = middle + width * edge
+        const ring = Math.sqrt(1 - (z / radii[2]) ** 2)
+        return [center[0] + Math.sin(angle) * (radii[0] * ring + 0.013), center[1] + Math.cos(angle) * (radii[1] * ring + 0.013), center[2] + z]
+      })
     })
-    s.tube(s.root, stripe, arc, [0.007, 0.035, 0.054, 0.048, 0.049, 0.035, 0.007])
+    s.ribbon(s.root, stripe, rows, 'matte', 0.011)
   }
 }
 
@@ -85,10 +115,13 @@ function catMuzzle(s: Sculpt, head: Group, light: number, width: number, noseCol
   for (const side of sides) {
     s.ellipsoid(head, light, [side * width * 0.48, -0.075, 0.365], [width * 0.57, 0.103, 0.16])
     for (let i = 0; i < 3; i++) {
-      s.ellipsoid(head, 0x653c38, [side * (width * 0.36 + i * 0.040), -0.072 + i * 0.018, 0.519 - i * 0.014], [0.012, 0.012, 0.009])
+      s.facet(head, 0x653c38, [side * (width * 0.36 + i * 0.040), -0.072 + i * 0.018, 0.519 - i * 0.014], [0.014, 0.011, 0.008], [0, side * 0.44, 0.28])
     }
-    s.tube(head, light, [[side * width * 0.55, -0.091, 0.482], [side * (width + 0.045), -0.093, 0.442], [side * (width + 0.139), -0.118, 0.398]], [0.014, 0.011, 0.004])
+    for (const [height, reach] of [[-0.075, 0.139], [-0.115, 0.10]]) {
+      s.tube(head, light, [[side * width * 0.58, height, 0.506], [side * (width + 0.037), height - 0.006, 0.457], [side * (width + reach), height - 0.038, 0.407]], [0.010, 0.008, 0.003])
+    }
   }
+  s.tube(head, 0x59303a, [[0, -0.05, 0.535], [0, -0.108, 0.523], [0, -0.133, 0.508]], [0.018, 0.013, 0.006])
   s.ellipsoid(head, noseColor, [0, -0.018, 0.50], [width * 0.46, 0.056, 0.060])
 }
 
@@ -97,10 +130,16 @@ function ratFace(s: Sculpt, head: Group, coat: number, mask: number, ear: number
   s.ellipsoid(head, mask, [0, -0.087, 0.325], [0.158, 0.120, 0.255], [0.32, 0, 0])
   s.ellipsoid(head, 0xae5c69, [0, -0.078, 0.553], [0.081, 0.061, 0.057])
   for (const side of sides) {
-    const tilt: Point = [0.20, side * 0.32, -side * 0.43]
-    s.ellipsoid(head, coat, [side * 0.22, 0.278, 0.008], [0.163, 0.239, 0.068], tilt)
-    s.ellipsoid(head, ear, [side * 0.231, 0.285, 0.064], [0.115, 0.178, 0.036], tilt)
-    s.ellipsoid(head, mask, [side * 0.195, 0.196, 0.112], [0.080, 0.097, 0.049], tilt)
+    const pinna = s.group(head, [side * 0.22, 0.278, 0.008], [0.20, side * 0.32, -side * 0.43])
+    s.ellipsoid(pinna, coat, [0, 0, 0], [0.163, 0.239, 0.068])
+    s.ribbon(pinna, ear, [
+      [[-0.046, 0.17, 0.047], [0, 0.192, 0.047], [0.049, 0.169, 0.046]],
+      [[-0.105, 0.095, 0.062], [0, 0.112, 0.067], [0.109, 0.096, 0.060]],
+      [[-0.111, 0.009, 0.068], [-side * 0.021, 0.007, 0.073], [0.114, 0.011, 0.066]],
+      [[-0.074, -0.100, 0.061], [-side * 0.022, -0.089, 0.085], [0.071, -0.10, 0.06]],
+      [[-0.031, -0.143, 0.049], [-side * 0.026, -0.151, 0.069], [0.028, -0.143, 0.053]],
+    ], 'matte', 0.016)
+    furLock(s, pinna, mask, [-side * 0.044, -0.15, 0.066], [side * 0.033, -0.021, 0.071], 0.044)
     eye(s, head, [side * 0.204, 0.059, 0.272], 0.068, iris, side * 0.66)
     s.bevel(head, ivory, [side * 0.038, -0.181, 0.481], [0.062, 0.093, 0.051], [0.27, 0, side * 0.09])
     for (let i = 0; i < 2; i++) {
@@ -138,7 +177,8 @@ function spiderLegs(
       s.ellipsoid(lower, bands, [0, 0, 0], [width * 0.84, width * 0.72, width * 0.87])
       s.tube(lower, shin, [[0, 0, 0], [fx * 0.26, fy * 0.36, fz * 0.29], [fx * 0.54, fy * 0.72, fz * 0.68], [fx, fy, fz]],
         [width * 0.69, width * 0.58, width * 0.41, 0.013])
-      s.facet(lower, shell, [fx * 0.33, fy * 0.38, fz * 0.31], [width * 0.64, width * 1.23, width * 0.68])
+      scute(s, lower, shell, [fx * 0.32 + side * width * 0.51, fy * 0.39, fz * 0.34 + width * 0.29],
+        [width * 0.68, -fy * 0.20, width * 0.64], [0.19, side * 0.84, side * 0.18])
     }
   }
 }
@@ -161,15 +201,21 @@ export const beasts: Record<string, Blueprint> = {
       }
       s.tube(s.root, skin, [...coil, [-0.50, 0.96, 0.16], [-0.28, 1.22, 0.34], [0.04, 1.46, 0.40], [0.13, 1.66, 0.52]],
         [...girth, 0.26, 0.225, 0.195, 0.175])
-      for (let i = 4; i <= 24; i += 2) {
+      for (let i = 3; i < coil.length; i++) {
         const [x, y, z] = coil[i]
         const yaw = Math.atan2(x, z + 0.12)
-        s.ellipsoid(s.root, plates, [x + Math.sin(yaw) * 0.125, y + 0.146, z + Math.cos(yaw) * 0.125], [0.141, 0.096, 0.144], [0.40, yaw, 0])
-        s.facet(s.root, 0x78ba8c, [x, y + 0.230, z], [0.080, 0.065, 0.124], [0, yaw, 0])
+        const [dx, , dz] = offset(coil[Math.min(i + 1, coil.length - 1)], coil[i - 1])
+        const radius = girth[i]
+        scute(s, s.root, i % 2 ? 0x659f81 : 0x80b38c, [x, y + radius * 0.94, z],
+          [radius * 0.40, 0.134, 0.066], [-Math.PI / 2, 0, Math.atan2(dx, dz)])
+        scute(s, s.root, i % 2 ? plates : 0x4a9380,
+          [x + Math.sin(yaw) * radius * 0.88, y + radius * 0.43, z + Math.cos(yaw) * radius * 0.88],
+          [radius * 0.51, 0.111, 0.061], [-0.43, yaw, -0.84])
       }
       const throat: readonly Point[] = [[-0.45, 0.87, 0.45], [-0.39, 1.03, 0.51], [-0.27, 1.19, 0.55], [-0.09, 1.33, 0.57], [0.06, 1.47, 0.60]]
       for (const [i, position] of throat.entries()) {
-        s.ellipsoid(s.root, i % 2 ? 0xd0c99c : belly, position, [0.188 - i * 0.011, 0.090, 0.073], [0.19, 0.15, -0.43])
+        scute(s, s.root, i % 2 ? 0xd0c99c : belly, [position[0], position[1], position[2] + 0.034],
+          [0.188 - i * 0.011, 0.107, 0.055], [0.19, 0.15, -0.43])
       }
       const head = s.joint(s.root, 'head', [0.13, 1.62, 0.48], 0, [0, -0.14, -0.06])
       s.ellipsoid(head, skin, [0, 0.077, 0.067], [0.305, 0.226, 0.306], [-0.16, 0, 0])
@@ -185,7 +231,7 @@ export const beasts: Record<string, Blueprint> = {
           s.tube(head, plates, [[side * 0.23, -0.082, 0.105], [side * (0.35 + i * 0.043), 0.019 + i * 0.084, 0.076], [side * (0.48 - i * 0.029), 0.075 + i * 0.10, 0.143]], [0.039, 0.044, 0.009])
         }
         s.ellipsoid(head, 0x16333b, [side * 0.224, 0.104, 0.32], [0.102, 0.078, 0.119], [0, side * 0.37, side * 0.32])
-        eye(s, head, [side * 0.235, 0.082, 0.399], 0.083, 0xd3ee62, side * 0.53, true)
+        eye(s, head, [side * 0.235, 0.082, 0.399], 0.083, 0xd3ee62, side * 0.53, 'slit', true)
         s.ellipsoid(head, 0x193336, [side * 0.098, 0.103, 0.554], [0.039, 0.026, 0.032])
         s.tube(head, ivory, [[side * 0.145, 0.020, 0.484], [side * 0.150, -0.114, 0.514], [side * 0.124, -0.249, 0.468]], [0.053, 0.032, 0.005])
         s.tube(head, 0x70a983, [[side * 0.179, 0.211, 0.052], [side * 0.234, 0.313, 0.015], [side * 0.271, 0.373, -0.073]], [0.077, 0.048, 0.007])
@@ -206,10 +252,10 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         const fore = pawLeg(s, side, [side * 0.32, 1.06, 0.41], [side * 0.37, 0.116, 0.56 + side * 0.07], 0.213, coat, snow, -0.077, 0x566580)
         pawLeg(s, side, [side * 0.28, 0.88, -0.60], [side * 0.35, 0.104, -0.70 - side * 0.07], 0.19, shadow, coat, 0.19, 0x566580)
-        furLock(s, fore, snow, [side * 0.090, -0.18, -0.042], [side * 0.135, -0.48, -0.14], 0.089)
+        furLock(s, fore, snow, [side * 0.14, -0.18, 0.039], [side * 0.201, -0.48, -0.14], 0.089, [side, 0, 0.37])
         for (let i = 0; i < 4; i++) {
-          furLock(s, s.root, i % 2 ? coat : snow, [side * (0.25 + 0.041 * i), 1.41 - i * 0.13, 0.53 - i * 0.14],
-            [side * (0.48 + i * 0.026), 1.20 - i * 0.145, 0.29 - i * 0.174], 0.133)
+          furLock(s, s.root, i < 2 ? snow : coat, [side * (0.27 + 0.035 * i), 1.45 - i * 0.15, 0.54 - i * 0.10],
+            [side * (0.48 + i * 0.030), 1.24 - i * 0.152, 0.27 - i * 0.15], 0.160 - i * 0.013, [side * 0.78, 0.26, 0.61])
         }
         s.tube(s.root, 0x343d63, [[side * 0.43, 1.36, 0.33], [side * 0.42, 1.20, 0.611], [side * 0.23, 1.08, 0.761], [0, 1.05, 0.787]], [0.048, 0.051, 0.052, 0.057])
       }
@@ -217,8 +263,8 @@ export const beasts: Record<string, Blueprint> = {
       s.facet(s.root, 0x79e0eb, [0, 1.053, 0.874], [0.077, 0.100, 0.044], undefined, 'glow')
       const tail = s.joint(s.root, 'tail', [0, 0.96, -0.73])
       s.tube(tail, shadow, [[0, 0, 0], [0.10, 0.13, -0.28], [0.31, 0.36, -0.61], [0.48, 0.54, -0.64]], [0.146, 0.166, 0.124, 0.019])
-      furLock(s, tail, snow, [0.14, 0.22, -0.39], [0.53, 0.61, -0.71], 0.138)
-      furLock(s, tail, coat, [0.13, 0.08, -0.35], [0.49, 0.32, -0.69], 0.101)
+      furLock(s, tail, snow, [0.14, 0.22, -0.39], [0.53, 0.61, -0.71], 0.138, [0.25, 0.91, 0.27])
+      furLock(s, tail, coat, [0.13, 0.08, -0.35], [0.49, 0.32, -0.69], 0.101, [0.17, -0.83, 0.54])
       const head = s.joint(s.root, 'head', [0, 1.43, 0.55])
       s.ellipsoid(head, coat, [0, 0.066, 0.047], [0.329, 0.274, 0.331])
       s.ellipsoid(head, shadow, [0, -0.052, 0.301], [0.23, 0.124, 0.270])
@@ -230,10 +276,10 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         s.relief(head, snow, [[-0.143, -0.08], [0.140, -0.06], [side * 0.100, 0.293], [-side * 0.024, 0.222]], 0.119, [side * 0.211, 0.345, 0.001], [-0.18, side * 0.17, -side * 0.16])
         s.relief(head, 0x7e87a5, [[-0.083, -0.049], [0.079, -0.04], [side * 0.050, 0.186]], 0.053, [side * 0.221, 0.377, 0.070], [-0.18, side * 0.17, -side * 0.16])
-        furLock(s, head, snow, [side * 0.210, -0.005, 0.212], [side * 0.448, -0.150, 0.092], 0.143)
-        furLock(s, head, coat, [side * 0.218, -0.090, 0.113], [side * 0.401, -0.272, 0.028], 0.113)
-        eye(s, head, [side * 0.191, 0.102, 0.318], 0.083, 0x82e9f1, side * 0.49, true)
-        s.ellipsoid(head, snow, [side * 0.182, 0.173, 0.300], [0.124, 0.056, 0.075], [0, side * 0.38, side * 0.26])
+        furLock(s, head, coat, [side * 0.218, -0.090, 0.133], [side * 0.401, -0.272, 0.028], 0.113)
+        furLock(s, head, snow, [side * 0.210, 0.002, 0.245], [side * 0.448, -0.150, 0.108], 0.133)
+        eye(s, head, [side * 0.191, 0.102, 0.333], 0.083, 0x82e9f1, side * 0.49, 'round', true)
+        furLock(s, head, snow, [side * 0.09, 0.149, 0.353], [side * 0.308, 0.216, 0.221], 0.058)
         s.tube(head, ivory, [[side * 0.159, -0.067, 0.437], [side * 0.166, -0.138, 0.443], [side * 0.158, -0.186, 0.410]], [0.035, 0.025, 0.005])
       }
     },
@@ -297,7 +343,6 @@ export const beasts: Record<string, Blueprint> = {
       s.ellipsoid(s.root, 0xcfbc84, [0, 0.647, -0.11], [0.565, 0.318, 0.678])
       s.ellipsoid(s.root, carapace, [0, 1.038, -0.231], [0.901, 0.625, 0.971])
       s.ellipsoid(s.root, shellLip, [0, 0.989, -0.246], [0.924, 0.140, 0.988])
-      const scute: readonly (readonly [number, number])[] = [[-0.55, -0.38], [-0.06, -0.53], [0.53, -0.36], [0.57, 0.24], [0.11, 0.52], [-0.51, 0.32]]
       for (const side of sides) {
         pawLeg(s, side, [side * 0.527, 0.73, 0.327], [side * 0.67, 0.120, 0.493], 0.231, hide, ridge, 0.10)
         pawLeg(s, side, [side * 0.515, 0.68, -0.64], [side * 0.653, 0.108, -0.656], 0.22, hide, ridge, -0.13)
@@ -307,15 +352,13 @@ export const beasts: Record<string, Blueprint> = {
           s.bevel(s.root, i % 2 ? 0xc0aa72 : 0x8d754a, [x, 1.080, z], [0.270, 0.173, 0.421], [0.15, side * (1.5 - i) * 0.24, side * -0.36])
         }
         for (let i = 0; i < 3; i++) {
-          const outline = scute.map(([x, y]) => [x * 0.55, y * 0.57] as const)
-          s.relief(s.root, i === 1 ? 0x7f9e56 : 0x61854e, outline, 0.103, [side * 0.509, i === 1 ? 1.548 : 1.489, -0.739 + i * 0.487],
+          scute(s, s.root, i === 1 ? 0x8aa35f : 0x72945a, [side * 0.516, i === 1 ? 1.547 : 1.471, -0.739 + i * 0.487], [0.29, 0.27, 0.17],
             [-Math.PI / 2 + (i - 1) * 0.30, -side * 0.44, side * 0.12])
         }
       }
       for (let i = 0; i < 3; i++) {
-        const outline = scute.map(([x, y]) => [x * 0.415, y * 0.497] as const)
-        s.relief(s.root, i === 1 ? 0xaeba69 : 0x92a85d, outline, 0.122, [0, i === 1 ? 1.698 : 1.622, -0.758 + i * 0.50], [-Math.PI / 2 + (i - 1) * 0.26, 0, 0])
-        s.facet(s.root, 0xd1cc85, [0, i === 1 ? 1.79 : 1.72, -0.758 + i * 0.50], [0.082, 0.066, 0.102])
+        scute(s, s.root, i === 1 ? 0xc0c377 : 0xa2b367, [0, i === 1 ? 1.664 : 1.58, -0.758 + i * 0.50], [0.231, 0.281, 0.20],
+          [-Math.PI / 2 + (i - 1) * 0.26, 0, 0])
       }
       const tail = s.joint(s.root, 'tail', [0, 0.59, -0.84])
       s.tube(tail, hide, [[0, 0, 0], [0.12, -0.14, -0.34], [0.28, -0.24, -0.50], [0.48, -0.26, -0.57]], [0.152, 0.126, 0.078, 0.012])
@@ -353,7 +396,10 @@ export const beasts: Record<string, Blueprint> = {
         pawLeg(s, side, [side * 0.277, 0.751, 0.228], [side * 0.629, 0.087, 0.590 + side * 0.075], 0.162, skin, 0x7aab81, -0.134)
         pawLeg(s, side, [side * 0.306, 0.662, -0.61], [side * 0.567, 0.113, -0.558 - side * 0.095], 0.206, dark, skin, 0.143)
         for (let i = 0; i < 4; i++) {
-          s.ellipsoid(s.root, 0x90bb65, [side * (0.304 + Math.sin(i) * 0.022), 0.871 - i * 0.038, 0.205 - i * 0.246], [0.110, 0.081, 0.142], [0, -side * 0.29, -side * 0.61])
+          scute(s, s.root, i % 2 ? 0x80aa68 : 0x94b66c, [side * (0.332 + Math.sin(i) * 0.031), 0.894 - i * 0.038, 0.223 - i * 0.235],
+            [0.137, 0.104, 0.088], [-0.26, side * 1.02, -side * 0.55])
+          scute(s, s.root, 0x548b6c, [side * (0.364 + Math.sin(i) * 0.022), 0.748 - i * 0.029, 0.087 - i * 0.231],
+            [0.105, 0.079, 0.072], [-0.13, side * 1.18, -side * 0.5])
         }
       }
       for (let i = 0; i < 5; i++) {
@@ -373,7 +419,7 @@ export const beasts: Record<string, Blueprint> = {
       s.tube(jaw, 0xdd7292, [[0, -0.01, 0.353], [0.008, -0.03, 0.461], [0.085, -0.069, 0.563]], [0.041, 0.034, 0.012])
       for (const side of sides) {
         s.ellipsoid(head, 0xacc267, [side * 0.192, 0.115, 0.21], [0.124, 0.087, 0.155], [0, side * 0.32, side * 0.29])
-        eye(s, head, [side * 0.219, 0.049, 0.286], 0.086, 0xfabe56, side * 0.69, true)
+        eye(s, head, [side * 0.219, 0.049, 0.286], 0.086, 0xfabe56, side * 0.69, 'slit', true)
         s.ellipsoid(head, dark, [side * 0.121, 0.019, 0.532], [0.043, 0.032, 0.028])
         for (let i = 0; i < 3; i++) {
           s.tube(head, ivory, [[side * 0.16, -0.097, 0.48 - i * 0.089], [side * 0.181, -0.163, 0.483 - i * 0.089], [side * 0.174, -0.210 + i * 0.017, 0.457 - i * 0.089]], [0.037 - i * 0.005, 0.026 - i * 0.005, 0.005])
@@ -412,7 +458,7 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         s.ellipsoid(head, dark, [side * 0.267, 0.315, 0.016], [0.136, 0.151, 0.076], [0, side * 0.23, -side * 0.26])
         s.ellipsoid(head, 0xd69064, [side * 0.271, 0.328, 0.073], [0.088, 0.109, 0.041], [0, side * 0.23, -side * 0.26])
-        eye(s, head, [side * 0.180, 0.100, 0.373], 0.081, 0xf9cd60, side * 0.37)
+        eye(s, head, [side * 0.180, 0.100, 0.373], 0.081, 0xf9cd60, side * 0.37, 'slit')
         furLock(s, head, light, [side * 0.230, 0.013, 0.298], [side * 0.417, -0.153, 0.248], 0.119)
         s.tube(head, dark, [[side * 0.303, 0.210, 0.192], [side * 0.216, 0.215, 0.347], [side * 0.105, 0.174, 0.394]], [0.013, 0.050, 0.010])
         s.tube(head, dark, [[side * 0.353, 0.070, 0.147], [side * 0.341, 0.031, 0.275], [side * 0.247, 0.027, 0.383]], [0.013, 0.041, 0.009])
@@ -450,7 +496,7 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         s.relief(head, coat, [[-0.137, -0.078], [0.14, -0.070], [side * 0.089, 0.245], [side * 0.006, 0.214]], 0.134, [side * 0.199, 0.323, 0.022], [0.11, side * 0.14, -side * 0.24])
         s.relief(head, 0xc67874, [[-0.095, -0.049], [0.097, -0.041], [side * 0.049, 0.148]], 0.048, [side * 0.215, 0.342, 0.096], [0.11, side * 0.14, -side * 0.24])
-        eye(s, head, [side * 0.160, 0.089, 0.348], 0.101, 0xa7c77c, side * 0.47)
+        eye(s, head, [side * 0.160, 0.089, 0.348], 0.101, 0xa7c77c, side * 0.47, 'slit')
         s.tube(head, stripe, [[side * 0.248, 0.242, 0.164], [side * 0.179, 0.239, 0.277], [side * 0.087, 0.184, 0.355]], [0.014, 0.032, 0.007])
         s.tube(head, stripe, [[side * 0.302, 0.096, 0.163], [side * 0.300, 0.047, 0.240], [side * 0.243, 0.012, 0.308]], [0.010, 0.026, 0.007])
       }
@@ -473,8 +519,8 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         pawLeg(s, side, [side * 0.287, 0.612, -0.554], [side * 0.366, 0.097, -0.673], 0.17, coat, 0x9e6c81, 0.128)
         pawLeg(s, side, [side * 0.211, 0.927, 0.31], [side * 0.222, side > 0 ? 0.24 : 0.086, 0.609], 0.131, coat, 0xb37889, -0.116)
-        furLock(s, s.root, 0x787789, [side * 0.156, 1.267, -0.099], [side * 0.337, 1.133, -0.452], 0.105)
-        furLock(s, s.root, 0x696576, [side * 0.270, 1.157, -0.15], [side * 0.386, 0.962, -0.518], 0.115)
+        furLock(s, s.root, 0x787789, [side * 0.156, 1.267, -0.099], [side * 0.337, 1.133, -0.452], 0.105, [side * 0.52, 1, 0.12])
+        furLock(s, s.root, 0x696576, [side * 0.270, 1.157, -0.15], [side * 0.386, 0.962, -0.518], 0.115, [side, 0.47, 0.25])
       }
       const tail = s.joint(s.root, 'tail', [0.026, 0.552, -0.811])
       s.tube(tail, 0xa2687c, [[0, 0, 0], [-0.158, -0.124, -0.224], [-0.360, -0.183, -0.387],
@@ -585,13 +631,16 @@ export const beasts: Record<string, Blueprint> = {
       s.ellipsoid(s.root, 0xe8b16c, [0, 0.758, -0.069], [0.40, 0.295, 0.684])
       s.ellipsoid(s.root, mane, [0, 1.132, 0.327], [0.628, 0.633, 0.543], [-0.23, 0, 0])
       s.ellipsoid(s.root, 0x8a4938, [0, 1.413, 0.381], [0.598, 0.574, 0.490], [-0.22, 0, 0])
-      for (let i = 0; i < 12; i++) {
-        const angle = i * Math.PI / 6
+      for (let i = 0; i < 10; i++) {
+        const angle = i * Math.PI / 5 + 0.14
         const x = Math.sin(angle)
         const y = Math.cos(angle)
-        const maneTip: Point = [x * (0.646 + (i % 3) * 0.030), 1.333 + y * 0.681 - 0.088, 0.368 - y * 0.173]
-        furLock(s, s.root, i % 3 === 1 ? red : mane, [x * 0.394, 1.414 + y * 0.390, 0.612], maneTip, 0.18)
-        furLock(s, s.root, i % 3 === 1 ? gold : red, [x * 0.293, 1.448 + y * 0.341, 0.699], [maneTip[0] * 0.82 + 0.051, maneTip[1] + 0.08, maneTip[2] + 0.083], 0.124)
+        const sweptX = Math.sin(angle + 0.21)
+        const maneTip: Point = [sweptX * (0.65 + (i % 3) * 0.025), 1.29 + y * 0.66, 0.46 - y * 0.15]
+        const outward: Point = [x * 0.61, y * 0.53, 1]
+        furLock(s, s.root, y > 0.35 ? red : mane, [x * 0.394, 1.41 + y * 0.39, 0.73], maneTip, 0.19, outward)
+        furLock(s, s.root, y > 0.1 ? gold : red, [x * 0.267, 1.45 + y * 0.30, 0.8],
+          [sweptX * 0.55, 1.34 + y * 0.55, 0.58 - y * 0.10], 0.133, outward)
       }
       for (const side of sides) {
         pawLeg(s, side, [side * 0.405, 1.044, 0.372], [side * 0.470, 0.115, 0.668 + side * 0.075], 0.214, coat, pale, -0.071)
@@ -689,7 +738,7 @@ export const beasts: Record<string, Blueprint> = {
         for (const cheek of sides) {
           s.tube(head, 0x655262, [[cheek * 0.181, 0.214, -0.024], [cheek * 0.234, 0.363, -0.04], [cheek * 0.216, 0.511, -0.109]], [0.107, 0.074, 0.011])
           s.ellipsoid(head, scale, [cheek * 0.183, 0.184, 0.242], [0.132, 0.098, 0.140], [0, cheek * 0.39, cheek * 0.44])
-          eye(s, head, [cheek * 0.194, 0.117, 0.342], 0.078, ember, cheek * 0.57, true)
+          eye(s, head, [cheek * 0.194, 0.117, 0.342], 0.078, ember, cheek * 0.57, 'slit', true)
           s.ellipsoid(head, scale, [cheek * 0.228, -0.09, 0.176], [0.109, 0.124, 0.127], [0.31, cheek * 0.23, 0])
           s.tube(jaw, ivory, [[cheek * 0.179, -0.003, 0.313], [cheek * 0.202, 0.076, 0.369], [cheek * 0.175, 0.184, 0.338]], [0.062, 0.042, 0.008])
           s.tube(head, ivory, [[cheek * 0.151, -0.081, 0.472], [cheek * 0.146, -0.153, 0.456], [cheek * 0.131, -0.199, 0.428]], [0.039, 0.028, 0.006])
@@ -726,8 +775,8 @@ export const beasts: Record<string, Blueprint> = {
       ], shell, black, lilac, 0.106)
       for (const side of sides) {
         for (const [i, z] of [-0.948, -0.619, -0.291].entries()) {
-          s.relief(s.root, i === 1 ? 0x79618e : 0x68517b, [[-0.205, -0.118], [0.083, -0.152], [0.257, -0.014], [0.125, 0.148], [-0.138, 0.162]], 0.095,
-            [side * (i === 1 ? 0.401 : 0.342), i === 0 ? 1.513 : 1.675 - i * 0.068, z], [-Math.PI / 2, -side * 0.52, (i - 1) * 0.22])
+          scute(s, s.root, i === 1 ? 0x88719d : 0x745988,
+            [side * (i === 1 ? 0.434 : 0.374), i === 0 ? 1.511 : 1.682 - i * 0.058, z], [0.23, 0.198, 0.155], [-1.04, side * 0.54, side * (i - 1) * 0.23])
           s.tube(s.root, lilac, [[side * 0.434, 1.318 + i * 0.023, z - 0.14], [side * (0.558 + i * 0.01), 1.38 + i * 0.051, z - 0.079], [side * 0.641, 1.456 + i * 0.062, z - 0.111]], [0.080, 0.060, 0.008])
         }
         s.tube(s.root, 0x7db469, [[side * 0.090, 1.686, -0.165], [side * 0.159, 1.800, -0.425], [side * 0.127, 1.780, -0.694], [side * 0.046, 1.743, -0.879]], [0.023, 0.046, 0.041, 0.010])
@@ -740,9 +789,9 @@ export const beasts: Record<string, Blueprint> = {
       s.relief(face, lilac, [[-0.283, 0.076], [-0.175, 0.203], [0, 0.128], [0.175, 0.203], [0.283, 0.076], [0.149, 0.009], [0, 0.059], [-0.149, 0.009]], 0.061,
         [0, 0.077, 0.284], [-0.31, 0, 0])
       for (const side of sides) {
-        eye(s, face, [side * 0.109, 0.014, 0.419], 0.111, venom, side * 0.24, true)
+        eye(s, face, [side * 0.109, 0.014, 0.419], 0.111, venom, side * 0.24, 'bead', true)
         for (const [x, y, z, size] of [[0.248, 0.054, 0.355, 0.066], [0.210, 0.157, 0.349, 0.046], [0.132, 0.192, 0.343, 0.034]]) {
-          eye(s, face, [side * x, y, z], size, 0xd2eeab, side * 0.57, true)
+          eye(s, face, [side * x, y, z], size, 0xd2eeab, side * 0.57, 'bead', true)
         }
         const fang = s.joint(face, 'jaw', [side * 0.180, -0.09, 0.258], side)
         s.ellipsoid(fang, shell, [side * 0.037, -0.025, 0.060], [0.121, 0.126, 0.158])
@@ -914,8 +963,9 @@ export const beasts: Record<string, Blueprint> = {
       for (const side of sides) {
         pawLeg(s, side, [side * 0.408, 0.64, 0.196], [side * 0.642, 0.102, 0.471 + side * 0.067], 0.184, hide, ridge, -0.13)
         pawLeg(s, side, [side * 0.379, 0.571, -0.592], [side * 0.550, 0.089, -0.662], 0.163, deep, hide, 0.14)
-        for (let i = 0; i < 4; i++) {
-          s.ellipsoid(s.root, ridge, [side * (0.418 - i * 0.037), 0.805 - i * 0.044, 0.368 - i * 0.241], [0.093, 0.067, 0.109], [-0.24, side * 0.18, side * -0.57])
+        for (const [x, y, z] of [[0.492, 0.947, 0.386], [0.531, 0.943, 0.152], [0.484, 0.901, -0.08], [0.463, 0.813, -0.346]]) {
+          scute(s, s.root, ridge, [side * x, y, z], [0.143, 0.106, 0.077], [-0.36, side * 1.04, -side * 0.48])
+          scute(s, s.root, 0x829656, [side * (x + 0.017), y - 0.124, z - 0.10], [0.104, 0.077, 0.064], [-0.15, side * 1.24, -side * 0.51])
         }
       }
       const tail = s.joint(s.root, 'tail', [0, 0.684, -0.869])
@@ -937,7 +987,7 @@ export const beasts: Record<string, Blueprint> = {
         s.tube(s.root, belly, [[root[0], root[1] - 0.048, root[2] + 0.196], [shoulder[0], shoulder[1] - 0.041, shoulder[2] + 0.164],
           [throat[0], throat[1] - 0.045, throat[2] + 0.129], [at[0], at[1] - 0.087, at[2] + 0.084]], [0.145, 0.123, 0.090, 0.069])
         for (const [x, y, z] of [shoulder, throat]) {
-          s.ellipsoid(s.root, 0xf0cc93, [x, y - 0.046, z + 0.222], [0.109, 0.046, 0.044], [0.21, yaw * 0.67, -side * 0.39])
+          scute(s, s.root, 0xf0cc93, [x, y - 0.046, z + 0.232], [0.131, 0.072, 0.053], [0.21, yaw * 0.67, -side * 0.39])
           s.facet(s.root, fin, [x + side * 0.096, y + 0.137, z - 0.103], [0.087, 0.119, 0.087], [-0.46, 0, -side * 0.45])
         }
         const head = s.joint(s.root, 'head', at, side, [side * 0.055, yaw, -side * 0.106])
@@ -951,7 +1001,7 @@ export const beasts: Record<string, Blueprint> = {
         for (const cheek of sides) {
           s.tube(head, 0x82c0a4, [[cheek * 0.151, -0.025, 0.074], [cheek * 0.249, 0.096, 0.019], [cheek * 0.265, 0.184, -0.081]], [0.084, 0.062, 0.006])
           s.ellipsoid(head, skin, [cheek * 0.157, 0.121, 0.238], [0.094, 0.065, 0.105], [0, cheek * 0.44, cheek * 0.29])
-          eye(s, head, [cheek * 0.169, 0.073, 0.288], 0.064, 0xffcb5b, cheek * 0.47, true)
+          eye(s, head, [cheek * 0.169, 0.073, 0.288], 0.064, 0xffcb5b, cheek * 0.47, 'slit', true)
           s.ellipsoid(head, deep, [cheek * 0.095, 0.051, 0.464], [0.033, 0.023, 0.026])
           for (let i = 0; i < 2; i++) {
             s.tube(head, ivory, [[cheek * (0.128 + i * 0.016), -0.048, 0.419 - i * 0.095], [cheek * 0.137, -0.111 + i * 0.017, 0.424 - i * 0.095],
@@ -1022,7 +1072,7 @@ export const beasts: Record<string, Blueprint> = {
         s.relief(head, 0x956e75, [[-0.068, -0.052], [0.077, -0.042], [side * 0.047, tip * 0.66]], 0.041,
           [side * 0.222, 0.319, 0.041], [0.15, side * 0.12, side * -0.27])
         furLock(s, head, pale, [side * 0.224, -0.025, 0.199], [side * 0.373, -0.124, 0.099], 0.120)
-        eye(s, head, [side * 0.178, 0.105, 0.335], 0.075, 0xd6e075, side * 0.56, true)
+        eye(s, head, [side * 0.178, 0.105, 0.335], 0.075, 0xd6e075, side * 0.56, 'round', true)
         s.ellipsoid(head, coat, [side * 0.159, 0.172, 0.329], [0.115, 0.045, 0.076], [0, side * 0.34, side * 0.37])
         s.tube(head, ivory, [[side * 0.150, -0.078, 0.471], [side * 0.152, -0.163, 0.478], [side * 0.125, -0.223, 0.448]], [0.043, 0.025, 0.005])
       }
@@ -1054,8 +1104,8 @@ export const beasts: Record<string, Blueprint> = {
       s.ellipsoid(face, shell, [0, 0.056, 0.135], [0.293, 0.253, 0.234])
       s.ellipsoid(face, dark, [0, 0.042, 0.276], [0.244, 0.169, 0.138], [-0.23, 0, 0])
       for (const side of sides) {
-        eye(s, face, [side * 0.102, 0.088, 0.391], 0.103, 0xffce73, side * 0.31, true)
-        eye(s, face, [side * 0.223, 0.140, 0.295], 0.055, 0xffa35a, side * 0.68, true)
+        eye(s, face, [side * 0.102, 0.088, 0.391], 0.103, 0xffce73, side * 0.31, 'bead', true)
+        eye(s, face, [side * 0.223, 0.140, 0.295], 0.055, 0xffa35a, side * 0.68, 'bead', true)
         s.ellipsoid(face, bands, [side * 0.135, 0.215, 0.161], [0.099, 0.049, 0.074], [-0.29, 0, side * 0.27])
         const fang = s.joint(face, 'jaw', [side * 0.156, -0.049, 0.231], side)
         s.ellipsoid(fang, shell, [side * 0.013, -0.026, 0.071], [0.093, 0.097, 0.103])

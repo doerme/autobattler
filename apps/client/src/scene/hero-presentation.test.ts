@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { heroRoster } from '@autobattler/content'
-import { BOARD_SIZE } from '@autobattler/protocol'
+import { BOARD_SIZE, PROTOCOL_VERSION } from '@autobattler/protocol'
 import type { BattleView, Snapshot } from '@autobattler/protocol'
 import { Mesh, Vector3 } from 'three'
 import { battleImpact, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard } from './battle-presentation.ts'
@@ -80,7 +80,7 @@ const battle: BattleView = {
 }
 const snapshot: Snapshot = {
   type: 'Snapshot', round: 1, phase: 'combat', phaseId: 3, serverTime: 0, deadline: 3500, battleStartedAt: 0,
-  contentVersion: '0.5.0', rulesVersion: '0.4.0', protocolVersion: 5,
+  contentVersion: '0.5.0', rulesVersion: '0.4.0', protocolVersion: PROTOCOL_VERSION,
   players: heroRoster.slice(0, 8).map(({ name, id }, seat) => ({ seat, name, heroId: id, kind: 'human',
     ready: false, health: seat === 4 ? 3 : 30, tier: 1, rank: null })),
   you: { seat: 4, gold: 3, upgradeCost: 5, frozen: false, shop: [], board, bench: [] },

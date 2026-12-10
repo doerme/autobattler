@@ -8,18 +8,27 @@ const bone = 0xffdf9e
 const rope = 0xb79b71
 const iron = 0x3a6270
 const horizontal: Point = [Math.PI / 2, 0, 0]
+const threeDigits = [-1, 0, 1] as const
 
 function webFoot(s: Sculpt, side: number, hip: Point, bend: Point, ankle: Point, hide: number,
   web: number, width: number): void {
   const leg = s.joint(s.root, 'leg', hip, side)
   s.tube(leg, hide, [[0, 0, 0], bend, ankle], [width * 1.29, width * 1.12, width * 0.72])
   const foot = s.group(leg, ankle, [0, side * 0.23, 0])
-  s.relief(foot, web, [[-width * 0.67, -0.046], [-width * 1.36, 0.213], [-width * 0.79, 0.198], [0, 0.283],
-    [width * 0.73, 0.192], [width * 1.33, 0.207], [width * 0.64, -0.046]], 0.038, [0, -0.062, 0], horizontal)
+  s.ribbon(foot, web, [
+    [[-width * 0.57, -0.055, -0.041], [-width * 0.28, -0.045, -0.045], [0, -0.041, -0.049],
+      [width * 0.28, -0.045, -0.045], [width * 0.57, -0.055, -0.041]],
+    [[-width * 1.06, -0.059, 0.091], [-width * 0.58, -0.049, 0.111], [0, -0.042, 0.133],
+      [width * 0.58, -0.049, 0.111], [width * 1.06, -0.059, 0.089]],
+    [[-width * 1.43, -0.065, 0.214], [-width * 0.73, -0.069, 0.183], [0, -0.057, 0.273],
+      [width * 0.73, -0.066, 0.184], [width * 1.43, -0.065, 0.216]],
+  ], 'matte', 0.022)
   s.ellipsoid(foot, hide, [0, -0.014, 0.047], [width * 0.92, 0.082, 0.105])
-  for (const toe of [-1, 0, 1]) {
+  for (const toe of threeDigits) {
     s.tube(foot, hide, [[toe * width * 0.5, -0.006, 0.026], [toe * width * 0.97, -0.024, 0.119],
       [toe * width * 1.41, -0.052, 0.277 - Math.abs(toe) * 0.057]], [width * 0.4, width * 0.35, width * 0.15])
+    s.facet(foot, bone, [toe * width * 1.39, -0.050, 0.271 - Math.abs(toe) * 0.055],
+      [width * 0.15, width * 0.11, 0.025], [0.24, toe * 0.12, 0])
   }
 }
 
@@ -30,8 +39,12 @@ function webHand(s: Sculpt, body: Group, side: number, at: Point, elbow: Point, 
   s.tube(arm, hide, [[0, 0, 0], elbow, palm], [width, width * 0.81, width * 0.61])
   const hand = s.group(arm, palm)
   s.ellipsoid(hand, hide, [0, 0, 0.015], [width, width * 0.77, width * 0.89])
-  s.ellipsoid(hand, web, [-side * width * 0.1, 0.007, width * 0.66], [width * 0.97, width * 0.47, width * 0.65])
-  for (const finger of [-1, 0, 1]) {
+  s.ribbon(hand, web, [
+    [[-width * 0.70, 0.010, width * 0.35], [0, 0.02, width * 0.41], [width * 0.70, 0.010, width * 0.35]],
+    [[-width * 0.71, 0.011, width * 0.86], [0, -0.006, width], [width * 0.71, 0.011, width * 0.86]],
+    [[-width * 0.65, -0.003, width * 1.23], [0, -0.011, width * 1.06], [width * 0.65, -0.003, width * 1.23]],
+  ], 'matte', width * 0.18)
+  for (const finger of threeDigits) {
     s.tube(hand, hide, [[finger * width * 0.54, 0.019, 0.034],
       [finger * width * 0.63, 0.022, width * 1.32], [finger * width * 0.7, -0.04, width * 1.43]],
       [width * 0.3, width * 0.28, width * 0.13])
@@ -39,60 +52,108 @@ function webHand(s: Sculpt, body: Group, side: number, at: Point, elbow: Point, 
   return hand
 }
 
+interface FishEyeOptions {
+  lid?: number
+  squint?: number
+  gaze?: number
+  gleaming?: boolean
+}
+
 function fishEye(s: Sculpt, head: Group, at: Point, size: number, base: number, iris: number, turn: number,
-  gleaming = false): void {
+  { lid = base, squint = 0.18, gaze = 0, gleaming = false }: FishEyeOptions = {}): void {
   const eye = s.group(head, at, [-0.14, turn, 0])
   s.ellipsoid(eye, base, [0, 0, 0], [size * 1.21, size * 1.15, size * 0.94])
   s.ellipsoid(eye, iris, [0, 0, size * 0.67], [size * 0.86, size * 0.89, size * 0.435], undefined,
     gleaming ? 'glow' : 'matte')
-  s.ellipsoid(eye, 0x212b37, [0, -size * 0.028, size * 1.04], [size * 0.31, size * 0.64, size * 0.14])
-  s.ellipsoid(eye, 0xfff2d2, [-size * 0.12, size * 0.26, size * 1.145], [size * 0.19, size * 0.19, size * 0.09])
+  const pupilX = gaze - Math.sign(turn) * 0.10
+  s.ellipsoid(eye, 0x212b37, [size * pupilX, -size * 0.048, size * 1.045],
+    [size * (0.33 - squint * 0.105), size * (0.58 - squint * 0.12), size * 0.141], [0, 0, -0.08 * Math.sign(turn)])
+  s.ellipsoid(eye, 0xfff2d2, [size * (pupilX - 0.11), size * 0.19, size * 1.145], [size * 0.168, size * 0.157, size * 0.083])
+  const lidRows = [0.36, 0.18, 0].map(lidHeight => [-0.96, -0.52, 0, 0.52, 0.96].map((x): Point => {
+    const y = 0.85 - 0.35 * x * x - squint * (0.42 - Math.sign(turn) * x * 0.30) + lidHeight * (1 - 0.73 * x * x)
+    const eyeSurface = 0.94 * Math.sqrt(Math.max(0, 1 - (x / 1.21) ** 2 - (y / 1.15) ** 2))
+    const irisSection = 1 - (x / 0.86) ** 2 - (y / 0.89) ** 2
+    const irisSurface = irisSection > 0 ? 0.67 + 0.435 * Math.sqrt(irisSection) : 0
+    const z = Math.max(eyeSurface, irisSurface) + 0.025
+    return [x * size, y * size, z * size]
+  }))
+  s.ribbon(eye, lid, lidRows, 'matte', size * 0.16)
 }
 
 function mouth(s: Sculpt, head: Group, at: Point, width: number, length: number, lip: number, chin: number,
   gape = 0.058, teeth = 3): Group {
-  s.ellipsoid(head, 0x302333, [at[0], at[1], at[2] + length * 0.3], [width * 0.92, gape * 1.54, length * 0.98])
-  s.ellipsoid(head, lip, [at[0], at[1] + gape, at[2]], [width, 0.106, length])
+  s.ellipsoid(head, 0x342431, [at[0], at[1], at[2] + length * 0.27], [width * 0.93, gape * 1.44, length * 0.80])
+  s.ellipsoid(head, lip, [at[0], at[1] + gape, at[2]], [width, 0.105, length])
   const jaw = s.joint(head, 'jaw', [at[0], at[1] - gape, at[2] - length * 0.61])
-  s.ellipsoid(jaw, chin, [0, -0.01, length * 0.81], [width * 0.92, 0.078, length * 0.96], [0.065, 0, 0])
+  s.ellipsoid(jaw, chin, [0, -0.021, length * 0.81], [width * 0.92, 0.078, length * 0.96], [0.065, 0, 0])
+  s.ellipsoid(jaw, 0xa3575b, [0, 0.034, length * 1.39], [width * 0.33, 0.026, length * 0.23], [-0.19, 0, 0])
+  for (const side of sides) {
+    const crease = s.group(head, [at[0] + side * width * 0.87, at[1] + gape * 0.26, at[2] + length * 0.53],
+      [-0.13, side * 0.58, side * 0.26])
+    s.relief(crease, 0x523a43, [[-0.035, 0.018], [0.022, 0.024], [0.036, 0.01], [0.006, -0.005], [-0.026, -0.004]],
+      0.009, [0, 0, 0])
+  }
   for (let i = 0; i < teeth; i++) {
     const x = width * (i / Math.max(1, teeth - 1) - 0.5) * 1.45
-    const z = length * (1.53 - Math.abs(x / width) * 0.54)
-    s.tube(jaw, bone, [[x, 0.019, z], [x * 1.05, 0.068 + Math.abs(x) * 0.082, z - 0.009]], [0.022, 0.006])
+    const z = length * (1.65 - Math.abs(x / width) * 0.53)
+    const height = 0.036 + gape * 0.49 + Math.abs(x) * 0.085
+    s.relief(jaw, bone, [[-0.022, 0], [0.021, 0], [0.017, height * 0.62], [x * 0.065, height],
+      [-0.013, height * 0.55]], 0.022, [x, 0.013, z], [-0.14, x * 2.1, x * -0.61])
   }
   return jaw
 }
 
 function fin(s: Sculpt, parent: Group, at: Point, rotation: Point, outline: readonly (readonly [number, number])[],
   rays: readonly (readonly [number, number])[], membrane: number, rib: number): void {
-  s.relief(parent, membrane, outline, 0.035, at, rotation)
   const frame = s.group(parent, at, rotation)
+  s.relief(frame, membrane, outline, 0.024, [0, 0, 0])
   for (const [x, y] of rays) {
-    s.tube(frame, rib, [[0, 0, 0.028], [x * 0.57, y * 0.49, 0.033], [x, y, 0.021]], [0.027, 0.023, 0.006])
+    const length = Math.hypot(x, y)
+    for (const face of sides) {
+      const rows = [[0.066, 0.015, 0.015], [0.43, 0.025, 0.052], [0.76, 0.016, 0.046], [0.992, 0.003, 0.020]]
+        .map(([t, width, rise]) => threeDigits.map((column): Point => [
+          x * t - (y / length) * width * column,
+          y * t + (x / length) * width * column,
+          face * (column === 0 ? rise : 0.012),
+        ]))
+      s.ribbon(frame, rib, rows, 'matte', 0.010)
+    }
   }
 }
 
 function gills(s: Sculpt, head: Group, at: Point, side: number, size: number, dark: number, ridge: number): void {
   for (let i = 0; i < 3; i++) {
-    const z = at[2] - i * size * 0.29
-    const x = at[0] - side * i * size * 0.026
-    s.tube(head, dark, [[x, at[1] + size * 0.49, z - size * 0.022], [x + side * size * 0.085, at[1], z],
-      [x - side * size * 0.092, at[1] - size * 0.49, z + size * 0.19]], [0.007, 0.019, 0.006])
-    s.tube(head, ridge, [[x - side * 0.006, at[1] + size * 0.44, z - 0.019], [x + side * size * 0.082, at[1], z - 0.024],
-      [x - side * size * 0.102, at[1] - size * 0.44, z + size * 0.17 - 0.02]], [0.009, 0.017, 0.006])
+    const z = at[2] - i * size * 0.32
+    const x = at[0] + side * size * (0.18 - i * 0.045)
+    const rows = [[0.56, -0.15, 0.075, 0.021], [0.19, 0.11, 0, 0.107],
+      [-0.22, 0.015, 0.11, 0.097], [-0.55, -0.10, 0.26, 0.025]] as const
+    s.ribbon(head, dark, rows.map(([y, bulge, sweep, width]) => [
+      [x + side * size * bulge, at[1] + size * y, z + size * (sweep - width)],
+      [x + side * size * bulge, at[1] + size * y, z + size * (sweep + width)],
+    ]), 'matte', 0.012)
+    s.ribbon(head, ridge, rows.map(([y, bulge, sweep, width]) => [
+      [x + side * size * (bulge + 0.05), at[1] + size * y, z + size * (sweep - width * 1.86)],
+      [x + side * size * (bulge + 0.03), at[1] + size * y, z + size * (sweep - width * 0.95)],
+    ]), 'matte', 0.014)
   }
 }
 
 function scutes(s: Sculpt, body: Group, at: Point, radius: Point, colors: readonly [number, number]): void {
   for (const side of sides) {
     for (let row = 0; row < 3; row++) {
-      const height = 0.36 - row * 0.34
-      const surface = Math.sqrt(1 - height * height)
+      const height = 0.40 - row * 0.31
       for (let column = 0; column < 3; column++) {
-        const angle = side * (0.89 + column * 0.3 + row * 0.084)
-        s.ellipsoid(body, colors[(row + column) % 2], [at[0] + radius[0] * surface * Math.sin(angle),
-          at[1] + radius[1] * height, at[2] + radius[2] * surface * Math.cos(angle)],
-        [0.064, 0.059, 0.032], [0.14, angle, side * -0.19])
+        const angle = 0.87 + column * 0.315 + (row % 2) * 0.117
+        const rows = [[0.136, 0.098, 0.003], [0.054, 0.164, 0.017], [-0.047, 0.151, 0.031],
+          [-0.157, 0.033, 0.013]].map(([offset, width, relief]) => threeDigits.map((edge): Point => {
+          const latitude = height + offset + edge * 0.020
+          const longitude = side * (angle + edge * width + offset * 0.37)
+          const surface = Math.sqrt(1 - latitude * latitude)
+          const rise = relief * (edge === 0 ? 1 : 0.40)
+          return [at[0] + (radius[0] + rise) * surface * Math.sin(longitude), at[1] + radius[1] * latitude,
+            at[2] + (radius[2] + rise) * surface * Math.cos(longitude)]
+        }))
+        s.ribbon(body, colors[(row + column) % 2], rows, 'matte', 0.012)
       }
     }
   }
@@ -117,7 +178,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 1.018, -0.022], [0.112, -0.19, -0.126])
       s.ellipsoid(body, hide, [0, 0, 0], [0.334, 0.465, 0.28])
       s.ellipsoid(body, mint, [-0.022, -0.075, 0.187], [0.244, 0.342, 0.154])
-      scutes(s, body, [0, -0.042, -0.015], [0.326, 0.427, 0.287], [0x47a594, 0x6eaf8c])
+      scutes(s, body, [0, 0, 0], [0.334, 0.465, 0.28], [0x50a895, 0x77b696])
       const tail = s.joint(body, 'tail', [0, -0.283, -0.198])
       s.tube(tail, hide, [[0, 0, 0], [0.077, -0.067, -0.293], [0.263, 0.014, -0.468], [0.383, 0.183, -0.533]],
         [0.154, 0.126, 0.069, 0.013])
@@ -127,7 +188,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.027, -0.026], [0.346, 0.258, 0.265])
       mouth(s, head, [0, -0.107, 0.16], 0.248, 0.189, mint, 0xd5d28f, 0.052, 4)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.245, 0.084, 0.139], 0.102, 0x68b797, 0xffc166, side * 0.7)
+        fishEye(s, head, [side * 0.245, 0.084, 0.139], 0.102, 0x68b797, 0xffc166, side * 0.7,
+          { lid: hide, squint: 0.10, gaze: -0.11 })
         gills(s, head, [side * 0.316, -0.034, 0.038], side, 0.133, 0x245c5c, 0x69b191)
       }
       const comb = s.joint(head, 'crest', [0, 0.151, -0.103])
@@ -162,6 +224,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.956, 0], [0.01, 0.107, 0.024])
       s.ellipsoid(body, hide, [0, -0.076, -0.042], [0.459, 0.552, 0.359])
       s.ellipsoid(body, belly, [0, -0.099, 0.186], [0.414, 0.435, 0.26])
+      scutes(s, body, [0, -0.076, -0.042], [0.459, 0.552, 0.359], [0x649986, 0x83ad8a])
       s.relief(body, burgundy, [[-0.341, 0.259], [0.341, 0.259], [0.453, -0.256], [0.571, -0.72], [0.282, -0.826],
         [-0.158, -0.859], [-0.513, -0.68], [-0.416, -0.235]], 0.085, [0, 0.09, -0.288], [0.27, 0, 0.04])
       s.tube(body, velvet, [[-0.333, 0.328, -0.211], [-0.44, -0.088, -0.347], [-0.474, -0.422, -0.433],
@@ -177,7 +240,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.017, 0], [0.399, 0.29, 0.314])
       mouth(s, head, [0, -0.127, 0.185], 0.301, 0.192, 0x7bc395, 0xc6d09b, 0.064, 4)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.304, 0.086, 0.173], 0.114, 0x6fac90, 0xffaf70, side * 0.65)
+        fishEye(s, head, [side * 0.304, 0.086, 0.173], 0.114, 0x6fac90, 0xffaf70, side * 0.65,
+          { lid: hide, squint: 0.59 })
         fin(s, head, [side * 0.3, -0.052, -0.107], [-0.68, side * 0.61, 0], [[0, -0.087], [side * 0.15, 0.132],
           [side * 0.377, 0.215], [side * 0.314, 0.06], [side * 0.389, -0.037], [side * 0.259, -0.123]],
         [[side * 0.377, 0.215], [side * 0.389, -0.037], [side * 0.259, -0.123]], 0xa9608c, 0xe9979e)
@@ -233,7 +297,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, pearl, [0, -0.012, 0.101], [0.252, 0.238, 0.228])
       mouth(s, head, [0, -0.105, 0.224], 0.172, 0.153, pearl, cloth, 0.043, 0)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.234, 0.097, 0.149], 0.088, pearl, 0xeac766, side * 0.68)
+        fishEye(s, head, [side * 0.234, 0.097, 0.149], 0.088, pearl, 0xeac766, side * 0.68,
+          { lid: 0x8eb7bc, squint: 0.31 })
         gills(s, head, [side * 0.266, -0.067, 0.087], side, 0.154, 0x497384, 0xadd6d3)
         const mantle = s.joint(body, 'wing', [side * 0.196, 0.215, -0.154], side, [0.47, side * 0.33, 0])
         fin(s, mantle, [0, 0, 0], [0, 0, 0], [[0, -0.121], [side * 0.156, 0.218], [side * 0.267, 0.368],
@@ -287,7 +352,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.026, -0.024], [0.317, 0.265, 0.251])
       mouth(s, head, [0, -0.102, 0.19], 0.221, 0.187, 0x84b88a, jade, 0.052, 3)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.247, 0.093, 0.136], 0.098, 0x6ea884, 0xcaf388, side * 0.75, true)
+        fishEye(s, head, [side * 0.247, 0.093, 0.136], 0.098, 0x6ea884, 0xcaf388, side * 0.75,
+          { lid: hide, squint: 0.47, gaze: -0.065, gleaming: true })
         fin(s, head, [side * 0.24, -0.024, -0.082], [0.353, side * -0.748, 0], [[0, -0.075], [side * 0.139, 0.083],
           [side * 0.373, 0.131], [side * 0.28, 0.002], [side * 0.335, -0.074], [side * 0.197, -0.147]],
         [[side * 0.373, 0.131], [side * 0.335, -0.074], [side * 0.197, -0.147]], 0x4b8d78, 0xa3b578)
@@ -331,7 +397,8 @@ export const murlocs: Record<string, Blueprint> = {
         [0.473, 0.474, 0.095], [0.405, 0.822, 0.347], [0.133, 1.135, 0.306]], [0.019, 0.074, 0.087, 0.101, 0.116, 0.064])
       for (const [x, y, z, turn] of [[-0.167, 0.261, -0.012, -0.22], [0.01, 0.272, -0.022, -0.09],
         [0.208, 0.289, -0.027, 0.34], [0.385, 0.375, 0.091, 0.56], [0.464, 0.5, 0.163, 0.53], [0.457, 0.647, 0.26, 0.41]] as const) {
-        s.ellipsoid(s.root, 0x929746, [x, y, z], [0.054, 0.096, 0.03], [0.28, turn, -turn * 1.4])
+        s.relief(s.root, 0x939650, [[-0.055, 0.053], [0.054, 0.063], [0.067, -0.031], [0.016, -0.089],
+          [-0.037, -0.078]], 0.033, [x, y, z], [0.28, turn, -turn * 1.4])
       }
       const tail = s.joint(s.root, 'tail', [-0.408, 0.165, -0.29], -1)
       s.tube(tail, hide, [[0, 0, 0], [-0.246, 0.02, 0.01], [-0.407, 0.111, 0.144], [-0.404, 0.229, 0.349]],
@@ -347,7 +414,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, 0x668e4d, [0.006, 0.002, 0.223], [0.182, 0.131, 0.227], [0.15, 0, 0])
       mouth(s, head, [0.004, -0.106, 0.281], 0.176, 0.232, 0x7c9d58, ochre, 0.071, 5)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.186, 0.089, 0.142], 0.076, 0x73944f, acid, side * 0.85, true)
+        fishEye(s, head, [side * 0.186, 0.089, 0.142], 0.076, 0x73944f, acid, side * 0.85,
+          { lid: 0x486548, squint: 0.82, gleaming: true })
         gills(s, head, [side * 0.228, 0.026, 0.01], side, 0.153, 0x354936, 0x7d9852)
         s.tube(head, 0xc3a876, [[side * 0.097, -0.047, 0.41], [side * 0.211, -0.101, 0.519],
           [side * 0.3, -0.196, 0.51]], [0.026, 0.019, 0.005])
@@ -378,7 +446,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.919, -0.033], [0.326, 0.12, 0.091])
       s.ellipsoid(body, hide, [0, -0.009, -0.052], [0.424, 0.49, 0.352])
       s.ellipsoid(body, silt, [0.027, -0.094, 0.156], [0.36, 0.335, 0.236])
-      scutes(s, body, [0, 0.02, -0.051], [0.411, 0.461, 0.344], [0xac8c5d, 0x969565])
+      scutes(s, body, [0, -0.009, -0.052], [0.424, 0.49, 0.352], [0xaa895d, 0x9a9867])
       const tail = s.joint(body, 'tail', [0, -0.21, -0.283])
       s.tube(tail, hide, [[0, 0, 0], [-0.107, -0.027, -0.261], [-0.253, 0.17, -0.376], [-0.37, 0.246, -0.397]],
         [0.172, 0.144, 0.081, 0.022])
@@ -390,9 +458,12 @@ export const murlocs: Record<string, Blueprint> = {
       const head = s.joint(body, 'head', [0.037, 0.4, 0.172], 0, [-0.308, -0.211, -0.083])
       s.ellipsoid(head, hide, [0, 0.036, -0.028], [0.416, 0.284, 0.339])
       mouth(s, head, [0.019, -0.099, 0.191], 0.31, 0.197, 0xa69064, silt, 0.063, 2)
-      fishEye(s, head, [0.309, 0.112, 0.139], 0.118, 0xb39764, 0xf0a14d, 0.7)
+      fishEye(s, head, [0.309, 0.112, 0.139], 0.118, 0xb39764, 0xf0a14d, 0.7, { lid: kelp, squint: 0.74 })
       s.ellipsoid(head, 0xa09373, [-0.304, 0.102, 0.148], [0.13, 0.123, 0.11], [0, -0.57, -0.26])
-      s.ellipsoid(head, 0xc8dbd0, [-0.345, 0.096, 0.218], [0.089, 0.084, 0.053], [0, -0.62, 0])
+      s.ellipsoid(head, 0xb7cebf, [-0.345, 0.096, 0.218], [0.089, 0.084, 0.053], [0, -0.62, 0])
+      s.ellipsoid(head, 0x819f9b, [-0.377, 0.084, 0.249], [0.043, 0.055, 0.022], [0, -0.62, -0.20])
+      s.tube(head, silt, [[-0.401, 0.129, 0.195], [-0.362, 0.154, 0.239], [-0.302, 0.138, 0.255]],
+        [0.012, 0.025, 0.014])
       s.tube(head, 0x72574c, [[-0.385, 0.205, 0.197], [-0.363, 0.131, 0.254], [-0.304, 0.024, 0.244]],
         [0.015, 0.021, 0.012])
       for (const side of sides) {
@@ -441,7 +512,9 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.064, -0.027], [0.31, 0.247, 0.281])
       mouth(s, head, [0, -0.091, 0.175], 0.217, 0.202, 0x627da1, belly, 0.061, 6)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.228, 0.118, 0.125], 0.106, 0x608aa5, glow, side * 0.68, true)
+        fishEye(s, head, [side * 0.228, 0.118, 0.125], 0.106, 0x608aa5, glow, side * 0.68,
+          { lid: 0x50658f, squint: 0.37, gaze: 0.08, gleaming: true })
+        gills(s, head, [side * 0.281, -0.019, 0.023], side, 0.126, 0x303f68, 0x628b9f)
         const filaments = s.joint(head, 'wing', [side * 0.243, -0.02, -0.11], side, [0.6, side * 0.39, 0])
         fin(s, filaments, [0, 0, 0], [0, 0, 0], [[0, -0.083], [side * 0.129, 0.179], [side * 0.348, 0.329],
           [side * 0.25, 0.191], [side * 0.46, 0.224], [side * 0.334, 0.117], [side * 0.472, 0.086],
@@ -481,7 +554,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.984, 0.041], [0.305, 0.31, -0.158])
       s.ellipsoid(body, hide, [0, 0.031, -0.028], [0.326, 0.471, 0.303])
       s.ellipsoid(body, belly, [0, -0.079, 0.167], [0.235, 0.345, 0.167])
-      scutes(s, body, [0, 0.031, -0.036], [0.326, 0.447, 0.296], [scales, 0x6abda4])
+      scutes(s, body, [0, 0.031, -0.028], [0.326, 0.471, 0.303], [scales, 0x6abda4])
       const tail = s.joint(body, 'tail', [-0.027, -0.281, -0.19], -1)
       s.tube(tail, hide, [[0, 0, 0], [-0.081, 0.045, -0.28], [-0.163, 0.155, -0.476], [-0.313, 0.265, -0.538]],
         [0.163, 0.137, 0.082, 0.013])
@@ -491,7 +564,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.048, -0.018], [0.3, 0.225, 0.266])
       mouth(s, head, [0, -0.096, 0.193], 0.248, 0.205, scales, belly, 0.055, 5)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.227, 0.118, 0.134], 0.095, scales, 0xfbc05f, side * 0.72)
+        fishEye(s, head, [side * 0.227, 0.118, 0.134], 0.095, scales, 0xfbc05f, side * 0.72,
+          { lid: hide, squint: 0.51, gaze: -0.04 })
         gills(s, head, [side * 0.268, -0.035, 0.007], side, 0.139, 0x274b67, scales)
       }
       const dorsal = s.joint(head, 'crest', [0, 0.151, -0.071], 0, [0.06, 0.14, 0.167])
@@ -535,6 +609,7 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(body, hide, [0, 0.002, -0.038], [0.438, 0.507, 0.368])
       s.ellipsoid(body, belly, [0, -0.122, 0.146], [0.376, 0.334, 0.25])
       s.ellipsoid(body, carapace, [0, 0.179, 0.067], [0.431, 0.274, 0.36])
+      scutes(s, body, [0, 0.002, -0.038], [0.438, 0.507, 0.368], [0x58878c, 0x749e97])
       s.relief(body, coral, [[-0.281, 0.196], [-0.113, 0.086], [0, 0.258], [0.108, 0.084], [0.277, 0.189],
         [0.176, -0.009], [0, -0.132], [-0.184, -0.019]], 0.063, [0, 0.098, 0.395])
       for (const side of sides) {
@@ -552,7 +627,9 @@ export const murlocs: Record<string, Blueprint> = {
       s.relief(head, carapace, circlet, 0.067, [0, 0.018, 0.227], [-0.03, 0, 0])
       s.facet(head, brass, [0, 0.203, 0.284], [0.059, 0.092, 0.036], undefined, 'trim')
       for (const side of sides) {
-        fishEye(s, head, [side * 0.28, 0.09, 0.161], 0.108, 0x689390, 0xff7f53, side * 0.66)
+        fishEye(s, head, [side * 0.28, 0.09, 0.161], 0.108, 0x689390, 0xff7f53, side * 0.66,
+          { lid: hide, squint: 0.78 })
+        gills(s, head, [side * 0.324, -0.043, 0.027], side, 0.135, 0x374958, 0x70a39e)
         s.tube(head, bone, [[side * 0.274, 0.164, 0.005], [side * 0.4, 0.278, -0.014],
           [side * 0.499, 0.419, -0.079], [side * 0.482, 0.528, -0.142]], [0.085, 0.074, 0.045, 0.008])
         s.tube(head, bone, [[side * 0.18, 0.203, -0.155], [side * 0.258, 0.361, -0.239],
@@ -570,8 +647,11 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(buckler, bone, [0, 0, 0], [0.223, 0.248, 0.088])
       s.ellipsoid(buckler, coral, [0, 0.009, 0.033], [0.195, 0.218, 0.083])
       for (const x of [-0.144, -0.071, 0.005, 0.082, 0.156]) {
-        s.tube(buckler, 0xe99f78, [[x * 0.13, -0.173, 0.074], [x * 0.73, 0.028, 0.122 - x * x],
-          [x, 0.173 - Math.abs(x) * 0.46, 0.088]], [0.021, 0.023, 0.007])
+        const rows = [[0.13, -0.166, 0.085, 0.008], [0.55, -0.035, 0.116, 0.019],
+          [0.85, 0.084, 0.117, 0.016], [1, 0.196 - Math.abs(x) * 0.45, 0.086, 0.003]]
+          .map(([factor, y, z, width]) => threeDigits.map((column): Point => [x * factor + column * width, y,
+            z - x * x + (column === 0 ? 0.015 : 0)]))
+        s.ribbon(buckler, 0xe99f78, rows, 'matte', 0.015)
       }
       const grip = webHand(s, body, 1, [0.381, 0.145, -0.008], [0.113, -0.101, 0.04], [0.24, 0.15, 0.186], hide, belly, 0.116)
       const axe = s.group(grip, [0.029, 0.03, 0.098], [0.22, 0.108, -0.362])
@@ -595,6 +675,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.983, -0.015], [-0.161, 0.169, 0.195])
       s.ellipsoid(body, hide, [0, 0.029, -0.026], [0.302, 0.435, 0.276])
       s.ellipsoid(body, pale, [0, -0.045, 0.172], [0.244, 0.345, 0.182], [0.09, 0, 0])
+      scutes(s, body, [0, 0.029, -0.026], [0.302, 0.435, 0.276], [0x81a851, 0x9eb660])
       for (const y of [-0.236, -0.133, -0.024]) {
         s.tube(body, 0xa9a04d, [[-0.146, y + 0.048, 0.274], [0, y, 0.355], [0.153, y + 0.046, 0.285]], 0.018)
       }
@@ -608,7 +689,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.022, -0.039], [0.331, 0.257, 0.274])
       mouth(s, head, [0, -0.095, 0.153], 0.228, 0.161, goldgreen, pale, 0.075, 4)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.255, 0.102, 0.11], 0.105, goldgreen, 0xffae64, side * 0.7)
+        fishEye(s, head, [side * 0.255, 0.102, 0.11], 0.105, goldgreen, 0xffae64, side * 0.7,
+          { lid: hide, squint: 0.10, gaze: -0.14 })
         fin(s, head, [side * 0.281, -0.047, -0.094], [0.54, side * 0.49, 0], [[0, -0.086], [side * 0.09, 0.14],
           [side * 0.289, 0.232], [side * 0.353, 0.119], [side * 0.351, 0.013], [side * 0.188, -0.103]],
         [[side * 0.289, 0.232], [side * 0.353, 0.119], [side * 0.351, 0.013]], orange, 0xf4c35e)
@@ -634,10 +716,20 @@ export const murlocs: Record<string, Blueprint> = {
       }
       const wave = webHand(s, body, 1, [0.261, 0.131, -0.003], [0.182, -0.091, 0.08], [0.277, 0.117, 0.246], hide, pale, 0.091)
       const surf = s.joint(wave, 'crest', [0, 0.046, 0.135], 1)
-      s.tube(surf, 0x61c7c0, [[-0.078, -0.067, 0], [0.103, -0.009, 0.009], [0.225, 0.161, 0.025],
-        [0.178, 0.3, 0.019], [0.052, 0.288, 0.084]], [0.039, 0.061, 0.071, 0.053, 0.01], 'glow')
-      s.tube(surf, 0xd1f9dd, [[0.171, 0.08, 0.067], [0.191, 0.226, 0.071], [0.11, 0.31, 0.074], [0.016, 0.274, 0.085]],
-        [0.016, 0.033, 0.027, 0.009], 'glow')
+      s.ribbon(surf, 0x61c7c0, [
+        [[0.044, 0.279, 0.081], [0.054, 0.297, 0.079], [0.064, 0.319, 0.067]],
+        [[0.123, 0.231, 0.102], [0.172, 0.276, 0.086], [0.209, 0.321, 0.049]],
+        [[0.143, 0.105, 0.077], [0.227, 0.153, 0.083], [0.276, 0.189, 0.027]],
+        [[0.074, -0.035, 0.044], [0.133, 0, 0.068], [0.203, 0.032, 0.045]],
+        [[-0.092, -0.089, 0], [-0.067, -0.060, 0.032], [-0.041, -0.044, 0.044]],
+      ], 'glow', 0.025)
+      s.ribbon(surf, 0xd1f9dd, [
+        [[0.022, 0.272, 0.084], [0.063, 0.307, 0.095]],
+        [[0.094, 0.293, 0.103], [0.121, 0.328, 0.088]],
+        [[0.166, 0.264, 0.102], [0.201, 0.311, 0.079]],
+        [[0.206, 0.174, 0.095], [0.247, 0.207, 0.076]],
+        [[0.201, 0.107, 0.080], [0.217, 0.114, 0.077]],
+      ], 'glow', 0.015)
       for (const [x, y, z] of [[0.046, 0.195, 0.14], [-0.014, 0.26, 0.195], [0.185, 0.33, 0.049]] as const) {
         s.ellipsoid(surf, 0xbdf0da, [x, y, z], [0.028, 0.035, 0.025], undefined, 'glow')
       }
@@ -655,7 +747,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.886, -0.027], [0.286, -0.305, 0.043])
       s.ellipsoid(body, hide, [0, -0.041, -0.063], [0.419, 0.432, 0.391])
       s.ellipsoid(body, belly, [0.008, -0.106, 0.197], [0.323, 0.308, 0.22])
-      scutes(s, body, [0, 0.024, -0.078], [0.403, 0.353, 0.371], [0x9a99a7, slate])
+      scutes(s, body, [0, -0.041, -0.063], [0.419, 0.432, 0.391], [0x9298ad, 0x596d93])
       const tail = s.joint(body, 'tail', [0.003, -0.252, -0.293])
       s.tube(tail, hide, [[0, 0, 0], [0.06, -0.017, -0.272], [0.235, 0.017, -0.459], [0.316, 0.102, -0.502]],
         [0.178, 0.137, 0.094, 0.017])
@@ -709,6 +801,7 @@ export const murlocs: Record<string, Blueprint> = {
       const body = s.group(s.root, [0, 0.827, 0.01], [0.089, -0.324, -0.175])
       s.ellipsoid(body, hide, [0, -0.007, -0.038], [0.277, 0.36, 0.264])
       s.ellipsoid(body, belly, [0, -0.072, 0.171], [0.213, 0.251, 0.151])
+      scutes(s, body, [0, -0.007, -0.038], [0.277, 0.36, 0.264], [0x67adad, 0x84beb3])
       const tail = s.joint(body, 'tail', [0.029, -0.174, -0.199], 1)
       s.tube(tail, hide, [[0, 0, 0], [0.109, -0.041, -0.194], [0.247, 0.045, -0.375], [0.268, 0.195, -0.475]],
         [0.13, 0.108, 0.061, 0.011])
@@ -719,7 +812,8 @@ export const murlocs: Record<string, Blueprint> = {
       s.ellipsoid(head, hide, [0, 0.07, -0.021], [0.321, 0.282, 0.267])
       mouth(s, head, [0, -0.082, 0.166], 0.199, 0.165, 0x83b7ac, belly, 0.042, 2)
       for (const side of sides) {
-        fishEye(s, head, [side * 0.242, 0.121, 0.154], 0.119, 0x86c3b5, 0xffd27f, side * 0.61)
+        fishEye(s, head, [side * 0.242, 0.121, 0.154], 0.119, 0x86c3b5, 0xffd27f, side * 0.61,
+          { lid: 0x65aab0, squint: 0, gaze: 0.13 })
         s.ellipsoid(head, pink, [side * 0.24, -0.041, 0.215], [0.054, 0.035, 0.029], [0, side * 0.46, 0])
         fin(s, head, [side * 0.249, -0.022, -0.095], [0.39, side * 0.43, 0], [[0, -0.07], [side * 0.096, 0.098],
           [side * 0.205, 0.185], [side * 0.259, 0.1], [side * 0.243, -0.024], [side * 0.143, -0.091]],
@@ -737,9 +831,12 @@ export const murlocs: Record<string, Blueprint> = {
       const flag = s.group(hold, [-0.035, 0.029, 0.071], [0.142, -0.26, 0.23])
       s.tube(flag, 0x826449, [[-0.021, -0.46, 0.023], [0, 0, 0], [0.022, 0.601, -0.03]], [0.029, 0.034, 0.02])
       s.ellipsoid(flag, bone, [0.025, 0.613, -0.031], [0.051, 0.059, 0.046])
-      s.relief(flag, 0xe2a94c, [[0, 0.201], [-0.143, 0.142], [-0.297, 0.15], [-0.225, 0.044], [-0.309, -0.023],
-        [-0.136, -0.043], [-0.011, 0.021]], 0.036, [0.008, 0.36, -0.019], [0.04, -0.28, 0])
-      s.ellipsoid(flag, pink, [-0.129, 0.435, 0.051], [0.063, 0.044, 0.015], [0, -0.28, 0.05])
+      s.ribbon(flag, 0xe2a94c, [
+        [[-0.283, 0.511, -0.067], [-0.153, 0.512, -0.026], [0.016, 0.560, -0.019]],
+        [[-0.237, 0.426, -0.079], [-0.148, 0.445, 0.026], [0.013, 0.466, -0.003]],
+        [[-0.296, 0.344, -0.057], [-0.138, 0.319, -0.016], [0.007, 0.379, -0.016]],
+      ], 'matte', 0.024)
+      s.facet(flag, pink, [-0.136, 0.439, 0.038], [0.077, 0.046, 0.018], [0, -0.18, 0.12])
       for (const y of [0.414, 0.517]) s.torus(flag, rope, [0.017, y, -0.025], 0.03, 0.011, horizontal)
       const reach = webHand(s, body, 1, [0.221, 0.096, 0.04], [0.132, -0.1, 0.083], [0.189, -0.01, 0.278], hide, belly, 0.076)
       s.torus(reach, rope, [0, 0.002, -0.034], 0.07, 0.018, [0.28, -0.3, 0.26])

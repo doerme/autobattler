@@ -1,7 +1,7 @@
 import { economy, effectValue, heroes, recruitUnits, units } from '@autobattler/content'
 import type { BuffEffect, HeroId, Race, SummonEffect, UnitDefinition, UnitEffects } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
-import type { HeroPowerView, Keyword, PlayerKind, RecruitChoice, RecruitCommand, RecruitEffects, ShopOffer, UnitEffect, UnitView } from '@autobattler/protocol'
+import type { HeroPowerView, Keyword, PlayerKind, RecruitChoice, RecruitCommand, RecruitEffects, ShopOffer, ShopPlay, Snapshot, UnitEffect, UnitView } from '@autobattler/protocol'
 import { adjacentUnits, auraContributions, copySummon, summonMultipliers } from './effects.ts'
 import type { MatchState } from './index.ts'
 import { nextInt } from './random.ts'
@@ -150,6 +150,11 @@ function addKeyword(unit: OwnedUnit, keyword: Keyword) {
   return true
 }
 
+function bonusKeywords(unit: OwnedUnit) {
+  const base = units[unit.unitId].keywords
+  return unit.keywords.filter(keyword => !base?.includes(keyword))
+}
+
 function applyGains(unit: OwnedUnit, attackGain: number, healthGain: number, keywords: readonly Keyword[] = []): EffectTarget | undefined {
   unit.attack += attackGain
   unit.health += healthGain
@@ -173,13 +178,10 @@ function combine(state: MatchState, player: Player, unit: OwnedUnit, others: Own
     golden.attack += member.attack - base.attack
     golden.health += member.health - base.health
     golden.copies += member.copies
-    for (const keyword of member.keywords) {
-      if (!base.keywords?.includes(keyword)) addKeyword(golden, keyword)
-    }
+    for (const keyword of bonusKeywords(member)) addKeyword(golden, keyword)
     if (member.deathrattles) (golden.deathrattles ??= []).push(...member.deathrattles)
     for (const [unitId, copies] of Object.entries(member.extraCopies ?? {})) addExtraCopies(golden, unitId, copies)
   }
-  player.bench.push(golden)
   // Gains from this batch follow the copies that merged into the golden unit.
   if (player.kind === 'human' && player.effects) {
     for (const event of player.effects.events) {
@@ -215,13 +217,18 @@ function buffOffer(offer: ShopOffer, attack: number, health: number) {
   if (health) offer.healthBonus = (offer.healthBonus ?? 0) + health
 }
 
-function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false, bonus?: OfferBonuses) {
-  const duplicates = golden ? [] : matches(player, unitId).slice(0, 2)
-  if (!canReceive(player, duplicates)) return undefined
+function acquireUnit(state: MatchState, player: Player, unitId: string, copies: number, golden: boolean,
+  duplicates: OwnedUnit[], bonus?: OfferBonuses) {
   const unit = newUnit(state, unitId, copies, golden)
   unit.attack += bonus?.attackBonus ?? 0
   unit.health += bonus?.healthBonus ?? 0
-  if (duplicates.length === 2) return combine(state, player, unit, duplicates)
+  return duplicates.length === 2 ? combine(state, player, unit, duplicates) : unit
+}
+
+function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false) {
+  const duplicates = golden ? [] : matches(player, unitId).slice(0, 2)
+  if (!canReceive(player, duplicates)) return undefined
+  const unit = acquireUnit(state, player, unitId, copies, golden, duplicates)
   player.bench.push(unit)
   return unit
 }
@@ -229,7 +236,7 @@ function gainUnit(state: MatchState, player: Player, unitId: string, copies: num
 function combineOnBoard(state: MatchState, player: Player, unit: OwnedUnit) {
   if (unit.golden || !player.board.includes(unit)) return
   const others = matches(player, unit.unitId).filter(ally => ally !== unit).slice(0, 2)
-  if (others.length === 2 && canReceive(player, others)) combine(state, player, unit, others)
+  if (others.length === 2 && canReceive(player, others)) player.bench.push(combine(state, player, unit, others))
 }
 
 function drawFromPool(state: MatchState, choices: readonly UnitDefinition[]): string {
@@ -262,20 +269,35 @@ export function fillShop(state: MatchState, player: Player) {
     player.shop[slot] ?? drawOffer(state, player.tier))
 }
 
-function buy(state: MatchState, player: Player, slot: number, offerId: string, cost: number = economy.buy, extraHealth = 0): string | null {
+function offerForPurchase(player: Player, slot: number, offerId: string, cost: number): ShopOffer | string {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= player.shop.length) return '该商店位置已更新。'
   const offer = player.shop[slot]
   if (!offer || offer.id !== offerId) return '该商店位置已更新。'
   if (player.gold < cost) return '金币不足。'
+  return offer
+}
+
+function purchase(state: MatchState, player: Player, slot: number, offer: ShopOffer, duplicates: OwnedUnit[],
+  cost: number = economy.buy, extraHealth = 0) {
   const bonus = { ...offer, healthBonus: (offer.healthBonus ?? 0) + extraHealth }
   const purchaseCount = (player.heroPurchaseCount ?? 0) + 1
   const firstDragon = player.heroId === 'dragonScribe' && units[offer.unitId].race === 'DRAGON' && !player.heroTurnTriggers
   if (firstDragon) buffOffer(bonus, 1, 2)
   if (player.heroId === 'greenApprentice' && purchaseCount % 4 === 0) buffOffer(bonus, 2, 1)
-  if (!gainUnit(state, player, offer.unitId, 1, false, bonus)) return '待命区已满。'
+  const unit = acquireUnit(state, player, offer.unitId, 1, false, duplicates, bonus)
   if (firstDragon) player.heroTurnTriggers = 1
   if (player.heroId === 'greenApprentice') player.heroPurchaseCount = purchaseCount
   player.gold -= cost
   player.shop[slot] = null
+  return unit
+}
+
+function buy(state: MatchState, player: Player, slot: number, offerId: string, cost: number = economy.buy, extraHealth = 0): string | null {
+  const offer = offerForPurchase(player, slot, offerId, cost)
+  if (typeof offer === 'string') return offer
+  const duplicates = matches(player, offer.unitId).slice(0, 2)
+  if (!canReceive(player, duplicates)) return '待命区已满。'
+  player.bench.push(purchase(state, player, slot, offer, duplicates, cost, extraHealth))
   return null
 }
 
@@ -517,32 +539,108 @@ function magnetize(player: Player, unit: OwnedUnit, host: OwnedUnit) {
   recordEffect(player, unit, 'magnetic', gain ? 'buff' : 'action', [gain ?? { id: host.id }])
 }
 
+function battlecryTargets(board: Player['board'], unitId: string) {
+  const effect = units[unitId].effects?.battlecry
+  const scope = effect?.kind === 'buff' ? effect.target : undefined
+  return typeof scope === 'object' && 'mode' in scope && scope.mode === 'chosen'
+    ? board.filter((ally): ally is OwnedUnit => ally !== null && raceOf(ally) === scope.race)
+    : []
+}
+
+function selectBattlecryTarget(eligible: OwnedUnit[], targetId?: string): OwnedUnit | string | undefined {
+  const target = eligible.find(ally => ally.id === targetId)
+  if (eligible.length && !target) return '请选择符合条件的友方随从。'
+  if (targetId !== undefined && !target) return '该战吼目标无效。'
+  return target
+}
+
+const mechanicalHost = (unit: OwnedUnit | null | undefined) => unit && raceOf(unit) === 'MECHANICAL' ? unit : undefined
+
+function planShopPlay(player: Player, offer: ShopOffer, duplicates: OwnedUnit[]) {
+  // The purchased unit plays after any golden merge removes its board copies.
+  const board = player.board.map(ally => duplicates.length === 2 && ally && duplicates.includes(ally) ? null : ally)
+  return { board, slot: board.indexOf(null), targets: battlecryTargets(board, offer.unitId) }
+}
+
+function magneticOffer(offer: ShopOffer, duplicates: OwnedUnit[]) {
+  const definition = units[offer.unitId]
+  if (duplicates.length < 2) return !!definition.keywords?.includes('magnetic')
+  const keywords = definition.goldenKeywords ?? definition.keywords
+  return !!keywords?.includes('magnetic') || duplicates.some(unit => bonusKeywords(unit).includes('magnetic'))
+}
+
+export function shopActionsFor(state: MatchState, player: Player, now: number): Snapshot['you']['shopActions'] {
+  if (state.phase !== 'recruit') return undefined
+  const canPurchase = state.deadline !== null && now < state.deadline &&
+    player.kind === 'human' && !player.ready && player.rank === null && !player.choice && player.gold >= economy.buy
+  const actions: NonNullable<Snapshot['you']['shopActions']> = {}
+  for (const offer of player.shop) {
+    if (!offer) continue
+    if (!canPurchase) {
+      actions[offer.id] = { canBuy: false }
+      continue
+    }
+    const duplicates = matches(player, offer.unitId).slice(0, 2)
+    const canBuy = canReceive(player, duplicates)
+    const { board, slot, targets } = planShopPlay(player, offer, duplicates)
+    let play: ShopPlay | undefined
+    if (slot >= 0) play = { kind: 'deploy', slot, targetIds: targets.map(unit => unit.id) }
+    else if (magneticOffer(offer, duplicates)) {
+      const slots = board.flatMap((unit, index) => mechanicalHost(unit) ? [index] : [])
+      if (slots.length) play = { kind: 'magnetic', slots }
+    }
+    actions[offer.id] = { canBuy, ...(play && { play }) }
+  }
+  return actions
+}
+
+function buyAndPlay(state: MatchState, player: Player, { slot, offerId, playSlot, targetId, magnetic }:
+  Extract<RecruitCommand, { type: 'BuyAndPlayUnit' }>): string | null {
+  const offer = offerForPurchase(player, slot, offerId, economy.buy)
+  if (typeof offer === 'string') return offer
+  if (!Number.isInteger(playSlot) || playSlot < 0 || playSlot >= BOARD_SIZE) return '无效的站位。'
+  const duplicates = matches(player, offer.unitId).slice(0, 2)
+  const plan = planShopPlay(player, offer, duplicates)
+  const host = magnetic ? mechanicalHost(plan.board[playSlot]) : undefined
+  if (magnetic) {
+    if (plan.slot >= 0) return '有空位时请直接上场。'
+    if (!host || !magneticOffer(offer, duplicates)) return '磁力只能合体到友方机械。'
+  } else if (plan.board[playSlot]) return '该站位已有随从。'
+  const target = selectBattlecryTarget(plan.targets, targetId)
+  if (typeof target === 'string') return target
+
+  return withRecruitEffects(player, () => {
+    const unit = purchase(state, player, slot, offer, duplicates)
+    resolvePlay(state, player, unit, playSlot, target, host)
+    return null
+  })
+}
+
 function play(state: MatchState, player: Player, { unitId, slot, targetId, magnetic }: Extract<RecruitCommand, { type: 'PlayUnit' }>): string | null {
   const index = player.bench.findIndex(unit => unit.id === unitId)
   if (index < 0) return '待命区没有这名随从。'
   const unit = player.bench[index]
-  const host = player.board[slot]
+  const host = magnetic ? mechanicalHost(player.board[slot]) : undefined
   if (magnetic) {
-    if (!host || raceOf(host) !== 'MECHANICAL' || !unit.keywords.includes('magnetic')) return '磁力只能合体到友方机械。'
-  } else if (host) return '该站位已有随从。'
+    if (!host || !unit.keywords.includes('magnetic')) return '磁力只能合体到友方机械。'
+  } else if (player.board[slot]) return '该站位已有随从。'
 
-  const effects = units[unit.unitId].effects
-  const scope = effects?.battlecry?.kind === 'buff' ? effects.battlecry.target : undefined
-  let target: OwnedUnit | undefined
-  if (typeof scope === 'object' && 'mode' in scope && scope.mode === 'chosen') {
-    const eligible = deployed(player).filter(ally => raceOf(ally) === scope.race)
-    target = eligible.find(ally => ally.id === targetId)
-    if (eligible.length && !target) return '请选择符合条件的友方随从。'
-  }
-  if (targetId && !target) return '该战吼目标无效。'
-
+  const target = selectBattlecryTarget(battlecryTargets(player.board, unit.unitId), targetId)
+  if (typeof target === 'string') return target
   player.bench.splice(index, 1)
+  resolvePlay(state, player, unit, slot, target, host)
+  return null
+}
+
+function resolvePlay(state: MatchState, player: Player, unit: OwnedUnit, slot: number, target: OwnedUnit | undefined,
+  host?: OwnedUnit) {
   delete unit.shiftsInBench
-  if (magnetic && host) magnetize(player, unit, host)
+  if (host) magnetize(player, unit, host)
   else {
     player.board[slot] = unit
     summoned(state, player, unit)
   }
+  const effects = units[unit.unitId].effects
   const action = effects?.battlecry
   const choice = action && battlecry(state, player, unit, action, slot, target)
   if (action?.kind === 'buff' && action.scale === 'pastPogos') player.pogosPlayed = (player.pogosPlayed ?? 0) + 1
@@ -559,14 +657,19 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
   }
   combineOnBoard(state, player, unit)
   if (choice) offerChoice(state, player, choice)
-  return null
 }
 
 export function recruit(state: MatchState, player: Player, command: RecruitCommand): string | null {
+  if (command.type !== 'ChooseOption' && player.choice) return '请先完成当前选择。'
+  if (command.type === 'BuyAndPlayUnit') return buyAndPlay(state, player, command)
+  return withRecruitEffects(player, () => resolveRecruitCommand(state, player, command))
+}
+
+function withRecruitEffects(player: Player, resolve: () => string | null) {
   const previous = player.effects
   const before = player.kind === 'human' ? deployed(player) : undefined
   resetRecruitEffects(player)
-  const reason = resolveRecruitCommand(state, player, command)
+  const reason = resolve()
   if (before) {
     if (reason === null) recordNewAuras(player, before)
     else if (previous) player.effects = previous
@@ -708,10 +811,9 @@ function useHeroPower(state: MatchState, player: Player, targetId?: string): str
   return null
 }
 
-function resolveRecruitCommand(state: MatchState, player: Player, command: RecruitCommand): string | null {
-  if (command.type === 'ChooseOption') return chooseOption(state, player, command.choiceId, command.optionId)
-  if (player.choice) return '请先完成当前选择。'
+function resolveRecruitCommand(state: MatchState, player: Player, command: Exclude<RecruitCommand, { type: 'BuyAndPlayUnit' }>): string | null {
   switch (command.type) {
+    case 'ChooseOption': return chooseOption(state, player, command.choiceId, command.optionId)
     case 'UseHeroPower': return useHeroPower(state, player, command.targetId)
     case 'BuyUnit': return buy(state, player, command.slot, command.offerId)
     case 'PlayUnit': return play(state, player, command)
@@ -830,10 +932,7 @@ export function recruitBot(state: MatchState, player: Player) {
         continue
       }
       if (empty >= 0) {
-        const effect = units[held.unitId].effects?.battlecry
-        const scope = effect?.kind === 'buff' ? effect.target : undefined
-        const target = typeof scope === 'object' && 'mode' in scope && scope.mode === 'chosen'
-          ? deployed(player).find(unit => raceOf(unit) === scope.race) : undefined
+        const [target] = battlecryTargets(player.board, held.unitId)
         recruit(state, player, { type: 'PlayUnit', unitId: held.id, slot: empty, targetId: target?.id })
         finishChoices(state, player)
         continue
