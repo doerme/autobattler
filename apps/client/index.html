@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#171918" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>炉火战团 · 训练场</title>
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="masthead-inner">
+        <div class="brand"><span class="brand-symbol" aria-hidden="true">♜</span>炉火战团</div>
+        <button class="quiet" id="help" type="button">玩法说明</button>
+      </div>
+    </header>
+    <main class="layout">
+      <div class="page-heading">
+        <div><h1>训练对局</h1><p>招募随从，编排阵容，迎战三位对手。</p></div>
+        <p class="connection" id="connection" role="status" hidden></p>
+      </div>
+
+      <div class="workspace">
+        <div class="main-column">
+          <section class="panel arena" aria-labelledby="arena-title">
+            <div class="panel-bar arena-bar">
+              <div class="arena-heading"><h2 id="arena-title">战场</h2><span id="phase" class="phase">阵容预览</span></div>
+              <div class="arena-actions">
+                <div id="playback" class="toolbar" hidden>
+                  <button type="button" id="speed" aria-label="切换播放速度">1×</button>
+                  <button type="button" id="skip">跳过演出</button>
+                </div>
+                <span id="timer" class="timer" hidden></span>
+              </div>
+            </div>
+            <div class="stage">
+              <div id="scene" class="scene" role="img" aria-label="双方随从的三维战场。也可通过下方站位按钮摆阵。"></div>
+              <div class="stage-caption" id="stage-caption"></div>
+              <p class="scene-fallback" id="scene-fallback" hidden>当前浏览器无法启动 3D 渲染。下方站位仍可操作。</p>
+            </div>
+            <div class="slots" id="slots" aria-label="你的七个站位"></div>
+          </section>
+
+          <section class="panel shop" aria-labelledby="shop-title">
+            <div class="panel-bar shop-bar">
+              <div class="arena-heading"><h2 id="shop-title">酒馆商店</h2><span id="tier" class="muted">一阶</span></div>
+              <div class="toolbar shop-actions" aria-label="商店操作">
+                <strong class="gold" id="gold"><span aria-hidden="true">◈</span> 3 金币</strong>
+                <button type="button" id="reroll">刷新 <span>1</span></button>
+                <button type="button" id="freeze" aria-pressed="false">冻结</button>
+                <button type="button" id="upgrade">升阶</button>
+              </div>
+            </div>
+            <div class="shop-items" id="shop-items"></div>
+          </section>
+        </div>
+
+        <aside class="side-column" aria-label="对局操作和状态">
+          <section class="panel tactics" aria-labelledby="seats-title">
+            <div class="panel-bar"><h2 id="seats-title">对局席位</h2><span class="muted" id="alive">4 人</span></div>
+            <ul id="players" class="players"></ul>
+            <div class="turn-action">
+              <button class="primary" type="button" id="start">开始训练 <span aria-hidden="true">→</span></button>
+              <button class="primary" type="button" id="ready" hidden>结束招募 <span aria-hidden="true">→</span></button>
+              <span class="turn-hint" id="turn-hint">一人对战三名酒馆机器人</span>
+            </div>
+          </section>
+
+          <section class="panel reserves" aria-labelledby="bench-title">
+            <div class="panel-bar"><h2 id="bench-title">待命区</h2><span class="muted" id="bench-count">0 / 7</span></div>
+            <div class="bench-items" id="bench"></div>
+            <div class="selection" id="selection" hidden></div>
+          </section>
+
+          <section class="panel report" aria-labelledby="report-title">
+            <div class="panel-bar"><h2 id="report-title">战报</h2><button class="quiet text-button" type="button" id="download" hidden>下载回放</button></div>
+            <p class="report-body" id="report" aria-live="polite">首场战斗结束后显示对局结果。</p>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <form method="dialog">
+        <h2 id="help-title">玩法说明</h2>
+        <ol>
+          <li>用 3 金币招募一名随从，它会进入待命区。选中随从，再点击一个空站位即可上阵，也可以直接拖拽。</li>
+          <li>选中已上阵的随从，再点击目标站位可以换位。买到三个同名基础随从会自动合为金色随从。</li>
+          <li>用金币刷新商店或升阶。冻结可以保留未买的随从到下一回合。</li>
+          <li>结束招募后，随从自动轮流出手。输掉战斗会损失生命，最后存活者获胜。</li>
+        </ol>
+        <p class="credits"><a href="/models/CREDITS.md" target="_blank" rel="noopener">角色模型来源和授权</a></p>
+        <button class="primary" type="submit">返回战场</button>
+      </form>
+    </dialog>
+  </body>
+</html>

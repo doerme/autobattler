@@ -1,0 +1,141 @@
+[
+  {
+    "id": "silver-guard",
+    "name": "银盾卫士",
+    "visual": "knight",
+    "keywords": [
+      "taunt",
+      "shield"
+    ],
+    "text": "嘲讽。圣盾抵挡第一次伤害。",
+    "sourceId": "ICC_038",
+    "dbfId": 42467,
+    "tier": 1,
+    "race": "NONE",
+    "attack": 1,
+    "health": 1
+  },
+  {
+    "id": "gear-scout",
+    "name": "齿轮哨兵",
+    "visual": "robot",
+    "effect": {
+      "kind": "grow",
+      "attack": 1
+    },
+    "text": "每个招募回合开始时，获得 +1 攻击。",
+    "sourceId": "BGS_027",
+    "dbfId": 60055,
+    "tier": 1,
+    "race": "MECHANICAL",
+    "attack": 1,
+    "health": 2
+  },
+  {
+    "id": "ember-fox",
+    "name": "赤尾猎狐",
+    "visual": "fox",
+    "effect": {
+      "kind": "recruitSummon",
+      "unitId": "fox-cub",
+      "count": 1
+    },
+    "text": "上阵时，在空位召唤一只 1/1 狐崽。",
+    "sourceId": "CFM_315",
+    "dbfId": 40426,
+    "tier": 1,
+    "race": "BEAST",
+    "attack": 1,
+    "health": 1
+  },
+  {
+    "id": "foundry-golem",
+    "name": "炉铸傀儡",
+    "visual": "robot",
+    "effect": {
+      "kind": "deathSummon",
+      "unitId": "broken-golem",
+      "count": 1
+    },
+    "text": "亡语：召唤一个 2/1 残甲傀儡。",
+    "sourceId": "EX1_556",
+    "dbfId": 778,
+    "tier": 2,
+    "race": "MECHANICAL",
+    "attack": 2,
+    "health": 3
+  },
+  {
+    "id": "rivet-commander",
+    "name": "铆钉指挥官",
+    "visual": "robot",
+    "effect": {
+      "kind": "buff",
+      "target": "mechanical",
+      "attack": 2,
+      "health": 0
+    },
+    "text": "上阵时，你的其他机械获得 +2 攻击。",
+    "sourceId": "GVG_048",
+    "dbfId": 2016,
+    "tier": 2,
+    "race": "MECHANICAL",
+    "attack": 3,
+    "health": 3
+  },
+  {
+    "id": "pack-warden",
+    "name": "巡林教官",
+    "visual": "knight",
+    "effect": {
+      "kind": "buff",
+      "target": "strongestBeast",
+      "attack": 2,
+      "health": 2,
+      "keyword": "taunt"
+    },
+    "text": "上阵时，最强的友方野兽获得 +2/+2 和嘲讽。",
+    "sourceId": "DS1_070",
+    "dbfId": 1003,
+    "tier": 3,
+    "race": "NONE",
+    "attack": 4,
+    "health": 3
+  },
+  {
+    "id": "frost-stalker",
+    "name": "霜鬃猎兽",
+    "visual": "fox",
+    "effect": {
+      "kind": "deathSummon",
+      "unitId": "frost-cub",
+      "count": 2
+    },
+    "text": "亡语：召唤两只 2/2 霜鬃幼兽。",
+    "sourceId": "EX1_534",
+    "dbfId": 1261,
+    "tier": 4,
+    "race": "BEAST",
+    "attack": 6,
+    "health": 5
+  },
+  {
+    "id": "bastion-captain",
+    "name": "壁垒队长",
+    "visual": "knight",
+    "effect": {
+      "kind": "buff",
+      "target": "adjacent",
+      "attack": 1,
+      "health": 1,
+      "keyword": "taunt"
+    },
+    "text": "上阵时，相邻的友方随从获得 +1/+1 和嘲讽。",
+    "sourceId": "EX1_093",
+    "dbfId": 763,
+    "tier": 4,
+    "race": "NONE",
+    "attack": 2,
+    "health": 3
+  }
+]

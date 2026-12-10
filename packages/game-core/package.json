@@ -1,0 +1,11 @@
+{
+  "name": "@autobattler/game-core",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "node --test src/*.test.ts" },
+  "dependencies": {
+    "@autobattler/content": "workspace:*",
+    "@autobattler/protocol": "workspace:*"
+  }
+}
