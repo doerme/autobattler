@@ -27,16 +27,16 @@ function assertInventory(state: MatchState) {
   }
 }
 
-test('a fixed seed reproduces shields, damage and death summons', () => {
-  const left = row(unit('silver-guard', 'guard'), unit('foundry-golem', 'golem'))
-  const right = row({ ...unit('frost-stalker', 'hunter'), health: 4 })
+test('a fixed seed reproduces shields and damage', () => {
+  const left = row(unit('ICC_038', 'guard'), unit('EX1_556', 'golem'))
+  const right = row({ ...unit('EX1_534', 'hunter'), health: 4 })
   const first = simulateBattle(left, right, 0, 1, null, 1, 1, 172)
   assert.deepEqual(first, simulateBattle(left, right, 0, 1, null, 1, 1, 172))
   assert.deepEqual(first.events[0], { type: 'Attack', attackerId: 'guard', targetId: 'hunter' })
   assert.ok(first.events.some(event => event.type === 'ShieldBroken' && event.unitId === 'guard'))
-  assert.ok(first.events.some(event => event.type === 'Summon' && event.unit.unitId === 'broken-golem'))
+  assert.ok(first.events.some(event => event.type === 'Damage' && event.unitId === 'hunter'))
   assert.equal(left[0]?.health, 1)
-  assert.deepEqual(left[0]?.keywords, ['taunt', 'shield'])
+  assert.deepEqual(new Set(left[0]?.keywords), new Set(['taunt', 'shield']))
 })
 
 test('freezing preserves offers and stale offer IDs cannot purchase a replacement', () => {
@@ -58,7 +58,7 @@ test('three copies merge and selling the golden unit returns all three to the po
   const match = createMatch(13, 0)
   const player = match.players[0]
   for (const offer of player.shop) if (offer) match.pool[offer.unitId] += 1
-  const unitId = 'gear-scout'
+  const unitId = 'BGS_027'
   player.shop = Array.from({ length: 3 }, (_, i) => ({ id: `fixture-${i}`, unitId }))
   match.pool[unitId] -= 3
   player.gold = 9
@@ -72,6 +72,34 @@ test('three copies merge and selling the golden unit returns all three to the po
   assert.equal(golden.health, 4)
   assertInventory(match)
   assert.equal(applyCommand(match, 0, { type: 'SellUnit', unitId: golden.id }, 2), null)
+  assertInventory(match)
+})
+
+test('upgrading and refreshing the tavern unlocks tier five and six offers', () => {
+  const match = createMatch(172, 0)
+  const player = match.players[0]
+  for (let tier = 2; tier <= 6; tier += 1) {
+    player.gold = economy.goldCap
+    assert.equal(applyCommand(match, 0, { type: 'UpgradeTavern' }, 1), null)
+    assert.equal(player.tier, tier)
+
+    let offeredAtCurrentTier = false
+    for (let refresh = 0; refresh < 20 && !offeredAtCurrentTier; refresh += 1) {
+      player.gold = economy.goldCap
+      assert.equal(applyCommand(match, 0, { type: 'RerollShop' }, 1), null)
+      const shop = snapshotSchema.parse(snapshotFor(match, 0, 1)).you.shop
+      assert.equal(shop.length, economy.shopSize[tier - 1])
+      const offerTiers = shop.flatMap(offer => offer ? [units[offer.unitId].tier] : [])
+      assert.ok(offerTiers.every(offerTier => offerTier <= tier))
+      offeredAtCurrentTier = offerTiers.includes(tier)
+    }
+    assert.ok(offeredAtCurrentTier, `No tier ${tier} offer appeared`)
+  }
+  assert.equal(player.upgradeCost, null)
+  const slot = player.shop.findIndex(offer => offer && units[offer.unitId].tier === 6)
+  const offer = player.shop[slot]!
+  assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot, offerId: offer.id }, 1), null)
+  assert.equal(player.bench[0].unitId, offer.unitId)
   assertInventory(match)
 })
 

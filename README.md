@@ -32,7 +32,7 @@ corepack pnpm start
 | `apps/server` | Fastify、WebSocket、训练房间、指令去重和回放 |
 | `packages/game-core` | TypeScript 规则引擎、共享池、对局模拟和本地机器人 |
 | `packages/protocol` | Zod 协议、指令、公开状态和战斗事件 |
-| `packages/content` | 原始随从数据、八个启用单位、技能和经济配置 |
-| `tools/content-import` | 从原始数据与原型单位映射生成运行配置 |
+| `packages/content` | 原始随从数据、92 个商店单位、技能和经济配置 |
+| `tools/content-import` | 从原始随从数据生成运行配置 |
 
-修改 `packages/content/source/prototype-units.json` 后执行 `corepack pnpm content:import`。当前从 92 条源记录启用了八个单位，覆盖四阶商店。它们使用三款带骨骼动画的样例 GLB，后续可以按单位替换为对应的正式角色。当前对手使用本地规则，Jev 实验按开发方案推进。 [开发方案](docs/development-plan.md) · [模型授权](apps/client/public/models/CREDITS.md)
+修改 `packages/content/source/battlegrounds-48705-zhCN.json` 后，运行 `corepack pnpm content:import` 重新生成商店数据。当前商店收录源文件的 92 个原版随从，覆盖 1–6 阶。随从支持嘲讽和圣盾，其他原版技能在游戏内标注为尚未实装。随从共用三款样例模型。 [商店数据](packages/content/src/recruits.json) · [模型授权](apps/client/public/models/CREDITS.md)

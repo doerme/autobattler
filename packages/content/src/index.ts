@@ -1,7 +1,7 @@
 import type { Keyword } from '@autobattler/protocol'
 import recruits from './recruits.json' with { type: 'json' }
 
-export const CONTENT_VERSION = '0.1.0'
+export const CONTENT_VERSION = '0.3.0'
 export const economy = {
   startingHealth: 30,
   startingGold: 3,
@@ -9,9 +9,9 @@ export const economy = {
   buy: 3,
   sell: 1,
   reroll: 1,
-  shopSize: [3, 4, 4, 5],
-  copies: [16, 12, 10, 8],
-  upgrade: [5, 7, 8],
+  shopSize: [3, 4, 4, 5, 5, 6],
+  copies: [16, 12, 10, 8, 6, 4],
+  upgrade: [5, 7, 8, 9, 10],
   recruitMs: 45_000,
   maxBattleMs: 20_000,
   maxRounds: 24,
@@ -37,16 +37,11 @@ export interface UnitDefinition {
   keywords?: Keyword[]
   effect?: Effect
   sourceId?: string
+  dbfId?: number
 }
 
-// The importer generates recruit stats from the original snapshot and the curated mappings.
 export const recruitUnits = recruits as UnitDefinition[]
-const tokens: UnitDefinition[] = [
-  { id: 'fox-cub', name: '赤尾狐崽', tier: 1, attack: 1, health: 1, visual: 'fox', race: 'BEAST', text: '赤尾猎狐召唤的衍生随从。' },
-  { id: 'broken-golem', name: '残甲傀儡', tier: 1, attack: 2, health: 1, visual: 'robot', race: 'MECHANICAL', text: '炉铸傀儡召唤的衍生随从。' },
-  { id: 'frost-cub', name: '霜鬃幼兽', tier: 1, attack: 2, health: 2, visual: 'fox', race: 'BEAST', text: '霜鬃猎兽召唤的衍生随从。' },
-]
 
 export const units: Readonly<Record<string, UnitDefinition>> = Object.fromEntries(
-  [...recruitUnits, ...tokens].map(unit => [unit.id, unit]),
+  recruitUnits.map(unit => [unit.id, unit]),
 )

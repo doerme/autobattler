@@ -23,9 +23,9 @@ const dom = {
 const playerPreview = ['你', '铸匠布林', '巡林者维拉', '守夜人奥伦'].map((name, seat) => ({
   name, seat, health: economy.startingHealth, tier: 1, rank: null,
 }))
-const roles: Record<string, string> = { NONE: '中立', BEAST: '野兽', MECHANICAL: '机械' }
-const tiers = ['一阶', '二阶', '三阶', '四阶']
-const previewUnits = ['silver-guard', 'ember-fox', 'gear-scout']
+const roles: Record<string, string> = { NONE: '中立', BEAST: '野兽', MECHANICAL: '机械', DEMON: '恶魔', DRAGON: '龙', MURLOC: '鱼人' }
+const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
+const previewUnits = ['ICC_038', 'CFM_315', 'BGS_027']
 const previewBoard: (UnitView | null)[] = Array<null>(BOARD_SIZE).fill(null)
 previewUnits.forEach((id, i) => {
   const unit = units[id]
