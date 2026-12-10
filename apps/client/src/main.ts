@@ -5,10 +5,13 @@ import {
   BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
 } from '@autobattler/protocol'
 import type {
-  BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, Snapshot, UnitEffect, UnitView,
+  BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, ShopOffer, Snapshot, UnitEffect, UnitView,
 } from '@autobattler/protocol'
 import { BattleScene, battleSides } from './scene'
 import type { PlayerImpact } from './scene'
+import { arenaForRound } from './scene/arena-themes'
+import { RecruitModels } from './scene/recruit-models'
+import type { RecruitModelSlot } from './scene/recruit-models'
 import { effectGains, effectLook, effectTargetLook, keywordNames } from './unit-effects'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -24,7 +27,7 @@ const dom = {
   lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
   phase: element('phase'), timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
-  scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
+  stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
   recruitTimer: element('recruit-timer'), recruitTime: element('recruit-time'),
@@ -34,11 +37,15 @@ const dom = {
   choice: element('recruit-choice'), choiceTitle: element('choice-title'), choiceOptions: element('choice-options'),
   connection: element('connection'), start: element<HTMLButtonElement>('start'), ready: element<HTMLButtonElement>('ready'),
   turnAction: element('turn-action'), readyLabel: element('ready-label'),
-  hint: element('turn-hint'), players: element('players'), alive: element('alive'), selection: element('selection'),
+  hint: element('turn-hint'), players: element('players'), alive: element('alive'),
   bench: element('bench'), benchCount: element('bench-count'), shop: element('shop'), tier: element('tier'), gold: element('gold'),
   tavernUpgrade: element('tavern-upgrade'),
   reroll: element<HTMLButtonElement>('reroll'), upgrade: element<HTMLButtonElement>('upgrade'),
   freeze: element<HTMLButtonElement>('freeze'), shopItems: element('shop-items'), download: element<HTMLButtonElement>('download'),
+  unitPopover: element('unit-popover'), unitTitle: element('unit-popover-title'), unitMeta: element('unit-popover-meta'),
+  unitStats: element('unit-popover-stats'), unitDetails: element('unit-popover-details'), unitHint: element('unit-popover-hint'),
+  unitAction: element<HTMLButtonElement>('unit-popover-action'), unitSell: element<HTMLButtonElement>('unit-popover-sell'),
+  unitClose: element<HTMLButtonElement>('unit-popover-close'),
   report: element('report'), notice: element('notice'), helpDialog: element<HTMLDialogElement>('help-dialog'),
 }
 
@@ -59,12 +66,14 @@ const initialReport = '首场战斗结束后显示对局结果。'
 const invitePrefix = '#invite='
 const openedWithInvite = location.hash.startsWith(invitePrefix)
 type RoomState = LobbySnapshot | Snapshot
+type Selection = { area: 'shop' | 'bench' | 'board'; id: string }
 let socket: WebSocket | undefined
 let session = openedWithInvite ? undefined : readSession()
 let roomState: RoomState | undefined
 let joined = false
-let selectedId: string | undefined
-let selectedDrag: string | undefined
+let selection: Selection | undefined
+let selectedDrag: Selection | undefined
+let showUnitPopover = false
 let placement: { phaseId: number; slot: number } | undefined
 let pending: { id: string; phaseId: number; accepted: boolean } | undefined
 let battlePhase: number | undefined
@@ -79,6 +88,8 @@ let noticeTimer: number | undefined
 let pendingTimer: number | undefined
 let roomRequest: 'create' | 'join' | undefined
 let scene: BattleScene | undefined
+let recruitModels: RecruitModels | undefined
+let recruitModelsUnavailable = false
 let seenRecruitEffects = 0
 let recruitEffectTimer: number | undefined
 const recruitMarks = new Map<string, string>()
@@ -208,11 +219,15 @@ function resetRoom() {
   clearPending()
   roomState = undefined
   clearSelection()
+  dom.unitPopover.hidden = true
+  unitPopoverObserver.disconnect()
+  recruitModels?.setSlots([])
   battlePhase = undefined
   replayAvailable = false
   pendingReport = undefined
   clearTavernUpgrade()
   clearBattleImpact()
+  reorderPlayerRows([])
   seenRecruitEffects = 0
   clearRecruitFeedback()
   invites.clear()
@@ -409,7 +424,7 @@ function connect(value: Session) {
 function startArena() {
   if (scene || !dom.fallback.hidden) return
   try {
-    scene = new BattleScene(dom.scene, onSlot)
+    scene = new BattleScene(dom.scene, onSlot, reducedMotion)
     scene.setBoard(previewBoard)
   } catch (error) {
     console.warn('3D scene unavailable.', error)
@@ -467,9 +482,7 @@ function battleDamage(state: Snapshot, battle: BattleView): PlayerImpact | undef
   }
 }
 
-function showBattleImpact(impact: PlayerImpact, showOnStage: boolean) {
-  playerImpact = { ...impact, at: performance.now() }
-  if (!showOnStage) return
+function showBattleImpact(impact: PlayerImpact) {
   const label = document.createElement('p')
   label.className = 'battle-impact-label'
   label.textContent = `${impact.name}受到伤害　−${impact.amount}`
@@ -534,6 +547,7 @@ function showRecruitFeedback(state: Snapshot, events: readonly UnitEffect[]) {
 
 function syncArena(state: Snapshot, previous?: RoomState) {
   if (previous?.phaseId !== state.phaseId) {
+    clearSelection()
     clearRecruitFeedback()
     clearTavernUpgrade()
     clearBattleImpact()
@@ -549,28 +563,23 @@ function syncArena(state: Snapshot, previous?: RoomState) {
     const impact = battleDamage(state, battle)
     pendingReport = resultText(state, battle)
     const reduced = reducedMotion.matches
-    const hit = (damage: PlayerImpact) => {
-      const current = gameState()
-      if (current?.phaseId !== state.phaseId) return
-      showBattleImpact(damage, !scene || reduced)
+    const finish = () => {
+      if (gameState()?.phaseId !== state.phaseId || !pendingReport) return
       showBattleReport()
       render()
     }
-    const finish = () => {
-      const current = gameState()
-      if (current?.phaseId !== state.phaseId) return
-      if (pendingReport) {
-        showBattleReport()
-        render()
-      }
+    const hit = (damage: PlayerImpact, animate: boolean) => {
+      if (gameState()?.phaseId !== state.phaseId) return
+      playerImpact = { ...damage, at: performance.now() }
+      if (!animate) showBattleImpact(damage)
+      finish()
     }
     const elapsedMs = Math.max(0, state.serverTime - (state.battleStartedAt ?? state.serverTime))
     if (elapsedMs < 1050) showRecruitFeedback(state, newEffects)
     if (!scene) {
-      if (impact) hit(impact)
+      if (impact) hit(impact, false)
       else finish()
-    }
-    else {
+    } else {
       scene.setSpeed(speed)
       scene.play(battle, state.you.seat, {
         elapsedMs, recruitEffects: effects?.events, impact, reduced, onImpact: hit,
@@ -608,21 +617,43 @@ function canRecruit(): boolean {
 }
 
 function clearSelection() {
-  selectedId = selectedDrag = placement = undefined
+  selection = selectedDrag = placement = undefined
+  showUnitPopover = false
 }
 
-function cancelSelection() {
-  const state = gameState()
-  const benchIndex = state?.you.bench.findIndex(unit => unit.id === selectedId) ?? -1
-  const slot = selectedSlot()
+function unitButton(row: HTMLElement, id: string) {
+  return row.querySelector<HTMLButtonElement>(`[data-recruit-id="${CSS.escape(id)}"]`)
+}
+
+function selectionButton({ area, id }: Selection) {
+  return unitButton(area === 'shop' ? dom.shopItems : area === 'bench' ? dom.bench : dom.slots, id)
+}
+
+function cancelSelection(restoreFocus = true) {
+  const previous = selection
   clearSelection()
   render()
-  const button = slot === undefined ? dom.bench.children[benchIndex] : dom.slots.children[slot]
-  if (button instanceof HTMLButtonElement) button.focus({ preventScroll: true })
+  if (previous && restoreFocus) selectionButton(previous)?.focus({ preventScroll: true })
+}
+
+function inspectUnit(area: Selection['area'], id: string) {
+  if (showUnitPopover && selection?.area === area && selection.id === id) {
+    cancelSelection()
+    return
+  }
+  clearSelection()
+  selection = { area, id }
+  showUnitPopover = true
+  render()
+  if (dom.unitPopover.hidden) return
+  dom.unitPopover.querySelector<HTMLButtonElement>('.unit-popover-actions button:not([hidden]):enabled')
+    ?.focus({ preventScroll: true })
+  if (!dom.unitPopover.contains(document.activeElement)) dom.unitClose.focus({ preventScroll: true })
 }
 
 function selectedSlot(): number | undefined {
-  const slot = selectedId ? gameState()?.you.board.findIndex(unit => unit?.id === selectedId) : undefined
+  const id = selection?.area === 'board' ? selection.id : undefined
+  const slot = id ? gameState()?.you.board.findIndex(unit => unit?.id === id) : undefined
   return slot !== undefined && slot >= 0 ? slot : undefined
 }
 
@@ -657,6 +688,7 @@ function playFromBench(state: Snapshot, unit: UnitView, slot: number) {
   }
   if (!occupant && battlecryTargets(unit, board).length) {
     placement = { phaseId: state.phaseId, slot }
+    showUnitPopover = false
     render()
     dom.slots.querySelector<HTMLButtonElement>('.play-target:enabled')?.focus()
     return
@@ -665,31 +697,35 @@ function playFromBench(state: Snapshot, unit: UnitView, slot: number) {
   send({ type: 'PlayUnit', unitId: unit.id, slot, ...(occupant ? { magnetic: true } : {}) })
 }
 
-function onSlot(slot: number) {
+function onSlot(slot?: number) {
+  if (slot === undefined) {
+    if (selection) cancelSelection(false)
+    return
+  }
   const state = gameState()
   if (!state || !canRecruit()) return
   const slotUnit = state.you.board[slot]
-  const held = state.you.bench.find(unit => unit.id === selectedId)
+  const held = selection?.area === 'bench' ? state.you.bench.find(unit => unit.id === selection?.id) : undefined
   if (held) {
     playFromBench(state, held, slot)
     return
   }
   const from = selectedSlot()
-  if (selectedId && from !== undefined && from !== slot) {
-    const unitId = selectedId
+  if (selection?.area === 'board' && from !== undefined && from !== slot) {
+    const unitId = selection.id
     clearSelection()
     send({ type: 'MoveUnit', unitId, slot })
     return
   }
-  selectedId = slotUnit?.id === selectedId ? undefined : slotUnit?.id
-  render()
+  if (slotUnit) inspectUnit('board', slotUnit.id)
+  else if (selection) cancelSelection(false)
 }
 
-function setDrag(target: HTMLElement, unitId: string | undefined, enabled: boolean) {
+function setDrag(target: HTMLElement, area: 'bench' | 'board', unitId: string | undefined, enabled: boolean) {
   if (!unitId || !enabled) return
   target.draggable = true
   target.addEventListener('dragstart', event => {
-    selectedDrag = unitId
+    selectedDrag = { area, id: unitId }
     event.dataTransfer?.setData('text/plain', unitId)
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
   })
@@ -698,8 +734,9 @@ function setDrag(target: HTMLElement, unitId: string | undefined, enabled: boole
 
 function dropOn(slot: number) {
   if (!selectedDrag || !canRecruit()) return
-  selectedId = selectedDrag
+  selection = selectedDrag
   selectedDrag = placement = undefined
+  showUnitPopover = false
   onSlot(slot)
 }
 
@@ -819,57 +856,99 @@ function renderLobby(state: LobbySnapshot) {
   }
 }
 
+function makePlayerRow(seat: number) {
+  const row = document.createElement('li')
+  row.className = 'player'
+  const insignia = document.createElement('span')
+  insignia.className = `insignia seat-${seat}`
+  insignia.textContent = String(seat + 1)
+  insignia.setAttribute('aria-label', `${seat + 1} 号席`)
+  const info = document.createElement('div')
+  const name = document.createElement('strong')
+  const nameText = document.createTextNode('')
+  const ownLabel = document.createElement('span')
+  ownLabel.className = 'player-you'
+  ownLabel.textContent = ' · 你'
+  name.append(nameText, ownLabel)
+  const tier = document.createElement('small')
+  info.append(name, tier)
+  const health = document.createElement('span')
+  health.className = 'player-health'
+  const healthText = document.createTextNode('')
+  const damage = document.createElement('span')
+  damage.className = 'player-damage'
+  damage.setAttribute('aria-hidden', 'true')
+  damage.hidden = true
+  health.append(healthText, damage)
+  row.append(insignia, info, health)
+  return { row, nameText, ownLabel, tier, health, healthText, damage, hit: undefined as typeof playerImpact }
+}
+
+const playerRows = Array.from({ length: MAX_PLAYERS }, (_, seat) => makePlayerRow(seat))
+const playerMoves = new Map<HTMLLIElement, Animation>()
+
+function reorderPlayerRows(rows: HTMLLIElement[]) {
+  if (rows.length === dom.players.childElementCount && rows.every((row, i) => row === dom.players.children[i])) return
+
+  // Read the on-screen positions before cancelling any slides that are still running.
+  const before = reducedMotion.matches ? [] : rows.map(row =>
+    row.parentElement === dom.players ? row.getBoundingClientRect() : undefined)
+  for (const move of playerMoves.values()) move.cancel()
+  playerMoves.clear()
+  dom.players.replaceChildren(...rows)
+
+  const offsets = before.map((start, i) => {
+    if (!start) return
+    const end = rows[i].getBoundingClientRect()
+    return { x: start.left - end.left, y: start.top - end.top }
+  })
+  offsets.forEach((offset, i) => {
+    if (!offset || (!offset.x && !offset.y)) return
+    const row = rows[i]
+    // Translate independently of the horizontal hit animation's transform.
+    playerMoves.set(row, row.animate([
+      { translate: `${offset.x}px ${offset.y}px` }, { translate: '0px 0px' },
+    ], { duration: 420, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' }))
+  })
+}
+
 function renderPlayers(state: Snapshot) {
   const { players, you, phase } = state
   const now = performance.now()
-  dom.players.replaceChildren(...players.map(player => {
+  const standings = players.map(player => {
     // Combat snapshots still carry the pre-battle health until the next phase.
     const impact = phase === 'combat' && playerImpact?.seat === player.seat ? playerImpact : undefined
-    const healthValue = impact?.health ?? player.health
-    const impactAge = impact ? now - impact.at : Infinity
-    const row = document.createElement('li')
-    row.className = 'player'
-    row.classList.toggle('you', player.seat === you.seat)
-    if (healthValue === 0) row.classList.add('eliminated')
-    const insignia = document.createElement('span')
-    insignia.className = `insignia seat-${player.seat}`
-    insignia.textContent = String(player.seat + 1)
-    insignia.setAttribute('aria-label', `${player.seat + 1} 号席`)
-    const info = document.createElement('div')
-    const name = document.createElement('strong')
-    name.textContent = player.seat === HOST_SEAT ? '房主' : player.name
-    if (player.seat === you.seat) {
-      const label = document.createElement('span')
-      label.className = 'player-you'
-      label.textContent = ' · 你'
-      name.append(label)
+    return { player, impact, health: impact?.health ?? player.health }
+  }).sort((a, b) => b.health - a.health || (a.player.rank ?? 0) - (b.player.rank ?? 0) || a.player.seat - b.player.seat)
+
+  const rows = standings.map(({ player, impact, health }) => {
+    const seat = playerRows[player.seat]
+    const own = player.seat === you.seat
+    const recruiting = phase === 'recruit' && player.kind === 'human'
+    seat.row.classList.toggle('you', own)
+    seat.row.classList.toggle('eliminated', health === 0)
+    seat.nameText.data = player.seat === HOST_SEAT ? '房主' : player.name
+    seat.ownLabel.hidden = !own
+    const status = recruiting ? (player.ready ? '已准备' : '招募中') : player.kind === 'ai' ? 'AI' : '真人'
+    seat.tier.textContent = player.rank ? `第 ${player.rank} 名` : `${tiers[player.tier - 1]} · ${status}`
+    seat.tier.classList.toggle('player-ready', player.rank === null && recruiting && player.ready)
+    seat.healthText.data = `♥ ${health}`
+    seat.health.setAttribute('aria-label', `${health} 生命`)
+
+    const hit = impact && now - impact.at < 1100 ? impact : undefined
+    if (seat.hit !== hit) {
+      seat.hit = hit
+      seat.row.classList.toggle('player-hit', !!hit)
+      seat.damage.hidden = !hit
+      if (hit) {
+        seat.row.style.setProperty('--hit-age', `${hit.at - now}ms`)
+        seat.damage.textContent = `−${hit.amount}`
+      }
     }
-    const tier = document.createElement('small')
-    if (player.rank) tier.textContent = `第 ${player.rank} 名`
-    else {
-      const status = player.kind === 'ai' ? 'AI' : phase === 'recruit' ? (player.ready ? '已准备' : '招募中') : '真人'
-      tier.textContent = `${tiers[player.tier - 1]} · ${status}`
-      tier.classList.toggle('player-ready', phase === 'recruit' && player.kind === 'human' && player.ready)
-    }
-    info.append(name, tier)
-    const health = document.createElement('span')
-    health.className = 'player-health'
-    health.textContent = `♥ ${healthValue}`
-    health.setAttribute('aria-label', `${healthValue} 生命`)
-    if (impact && impactAge < 1100) {
-      row.classList.add('player-hit')
-      row.style.setProperty('--hit-age', `${-impactAge}ms`)
-      const damage = document.createElement('span')
-      damage.className = 'player-damage'
-      damage.textContent = `−${impact.amount}`
-      damage.setAttribute('aria-hidden', 'true')
-      health.append(damage)
-    }
-    row.append(insignia, info, health)
-    return row
-  }))
-  dom.alive.textContent = `${players.filter(player =>
-    (playerImpact?.seat === player.seat ? playerImpact.health : player.health) > 0).length} 人存活`
+    return seat.row
+  })
+  reorderPlayerRows(rows)
+  dom.alive.textContent = `${standings.filter(({ health }) => health > 0).length} 人存活`
 }
 
 function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: UnitView | undefined, targets: number[]) {
@@ -887,9 +966,12 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
     button.classList.toggle('placement-open', enabled && !!held && !placement && !unit)
     button.classList.toggle('placement-chosen', placement?.slot === slot)
     button.classList.toggle('play-target', enabled && target)
-    button.setAttribute('aria-pressed', String(!!unit && selectedId === unit.id))
     if (unit) {
       button.dataset.recruitId = unit.id
+      button.setAttribute('aria-controls', dom.unitPopover.id)
+      button.setAttribute('aria-haspopup', 'dialog')
+      button.setAttribute('aria-expanded', String(showUnitPopover && selection?.area === 'board' && selection.id === unit.id))
+      button.setAttribute('aria-pressed', String(selection?.area === 'board' && selection.id === unit.id))
       const action = target ? (placement ? ' · 选为战吼目标' : ' · 磁力合体') : ''
       button.setAttribute('aria-label', `${position} · ${name}${action} · ${unit.attack} 攻击 · ${unit.health} 生命`)
       button.title = [name, ...unitDetails(unit)].join('\n')
@@ -903,7 +985,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
     button.addEventListener('click', () => onSlot(slot))
     button.addEventListener('dragover', event => { if (selectedDrag) event.preventDefault() })
     button.addEventListener('drop', event => { event.preventDefault(); dropOn(slot) })
-    setDrag(button, unit?.id, enabled && !placement)
+    setDrag(button, 'board', unit?.id, enabled && !placement)
     return button
   }))
   const focused = dom.slots.children[focusedSlot] as HTMLButtonElement | undefined
@@ -911,7 +993,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
 }
 
 function renderPlacement(held: UnitView | undefined, board: Snapshot['you']['board'], targets: number[]) {
-  dom.placement.hidden = !held
+  dom.placement.hidden = !held || showUnitPopover
   if (!held) {
     dom.placementHint.textContent = ''
     return
@@ -926,7 +1008,7 @@ function renderPlacement(held: UnitView | undefined, board: Snapshot['you']['boa
   if (dom.placementHint.textContent !== hint) dom.placementHint.textContent = hint
 }
 
-function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition, attack: number, health: number, price?: number) {
+function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition, attack: number, health: number) {
   card.className = 'offer'
   card.dataset.race = unit.race
   card.title = unit.text
@@ -941,16 +1023,47 @@ function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition, attack: n
     description.textContent = unit.text
     card.append(description)
   }
-  if (price !== undefined) {
-    const cost = document.createElement('span')
-    cost.className = 'price'
-    cost.textContent = `◈ ${price}`
-    card.append(cost)
-  }
   card.append(stats(attack, health))
 }
 
-function renderShop(state: Snapshot | undefined, enabled: boolean) {
+function shopUnit(offer: ShopOffer): UnitView {
+  const unit = units[offer.unitId]
+  return {
+    id: offer.id, unitId: offer.unitId, golden: false, keywords: unit.keywords ?? [],
+    attack: unit.attack + (offer.attackBonus ?? 0), health: unit.health + (offer.healthBonus ?? 0),
+  }
+}
+
+function restoreUnitFocus(row: HTMLElement, focusedId?: string) {
+  if (focusedId) unitButton(row, focusedId)?.focus({ preventScroll: true })
+}
+
+function makeUnitSlot(unit: UnitView, area: 'shop' | 'bench', models: RecruitModelSlot[]) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'recruit-unit'
+  button.classList.toggle('golden', unit.golden)
+  button.dataset.recruitId = unit.id
+  button.setAttribute('aria-controls', dom.unitPopover.id)
+  button.setAttribute('aria-haspopup', 'dialog')
+  const selected = selection?.area === area && selection.id === unit.id
+  button.classList.toggle('selected', selected)
+  button.setAttribute('aria-expanded', String(selected && showUnitPopover))
+  const label = unitName(unit)
+  button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
+  const model = document.createElement('span')
+  model.className = 'unit-model'
+  model.setAttribute('aria-hidden', 'true')
+  const name = document.createElement('span')
+  name.className = 'recruit-unit-name'
+  name.textContent = label
+  button.append(model, name, stats(unit.attack, unit.health))
+  button.addEventListener('click', () => inspectUnit(area, unit.id))
+  models.push({ id: unit.id, unitId: unit.unitId, golden: unit.golden, element: model })
+  return button
+}
+
+function renderShop(state: Snapshot | undefined, enabled: boolean, models: RecruitModelSlot[]) {
   if (!state || !hasRecruitShop(state)) {
     dom.shop.hidden = true
     dom.shopItems.replaceChildren()
@@ -968,24 +1081,15 @@ function renderShop(state: Snapshot | undefined, enabled: boolean) {
   dom.freeze.setAttribute('aria-pressed', String(frozen))
 
   dom.shopItems.style.setProperty('--offer-count', String(shop.length))
-  dom.shopItems.replaceChildren(...shop.map((offer, slot) => {
-    const card = document.createElement('button')
-    card.type = 'button'
-    card.disabled = !offer || !enabled || gold < economy.buy
-    if (!offer) {
-      card.className = 'offer empty-offer'
-      card.textContent = '空位'
-      return card
-    }
-    const unit = units[offer.unitId]
-    card.dataset.recruitId = offer.id
-    const attack = unit.attack + (offer.attackBonus ?? 0)
-    const health = unit.health + (offer.healthBonus ?? 0)
-    appendUnitCard(card, unit, attack, health, economy.buy)
-    card.setAttribute('aria-label', `招募${unit.name} · ${economy.buy} 金币 · ${attack} 攻击 · ${health} 生命${unit.text ? ` · ${unit.text}` : ''}`)
-    card.addEventListener('click', () => send({ type: 'BuyUnit', slot, offerId: offer.id }))
-    return card
+  const focusedId = (document.activeElement as HTMLElement | null)?.dataset.recruitId
+  dom.shopItems.replaceChildren(...shop.map(offer => {
+    if (offer) return makeUnitSlot(shopUnit(offer), 'shop', models)
+    const empty = document.createElement('span')
+    empty.className = 'recruit-unit empty-recruit-unit'
+    empty.setAttribute('aria-hidden', 'true')
+    return empty
   }))
+  restoreUnitFocus(dom.shopItems, focusedId)
 }
 
 function renderEnemySlots(board?: Snapshot['you']['board']) {
@@ -1040,65 +1144,105 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   if (enabled && !dom.helpDialog.open && (isNew || restoreFocus)) buttons[0]?.focus()
 }
 
-function renderBench(bench: UnitView[], enabled: boolean) {
+function renderBench(bench: UnitView[], enabled: boolean, models: RecruitModelSlot[]) {
   dom.benchCount.textContent = `${bench.length} / ${BOARD_SIZE}`
+  const focusedId = (document.activeElement as HTMLElement | null)?.dataset.recruitId
   dom.bench.replaceChildren(...Array.from({ length: BOARD_SIZE }, (_, index) => {
     const unit = bench[index]
     if (!unit) {
       const empty = document.createElement('span')
-      empty.className = 'bench-unit empty-bench'
+      empty.className = 'recruit-unit empty-recruit-unit'
       empty.setAttribute('aria-hidden', 'true')
       return empty
     }
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'bench-unit'
-    button.classList.toggle('golden', unit.golden)
-    button.dataset.recruitId = unit.id
-    button.disabled = !enabled
-    button.setAttribute('aria-pressed', String(selectedId === unit.id))
-    const label = unitName(unit)
-    button.title = [label, ...unitDetails(unit)].join('\n')
-    button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
-    const name = document.createElement('span')
-    name.textContent = label
-    button.append(name, stats(unit.attack, unit.health))
-    button.addEventListener('click', event => {
-      placement = undefined
-      selectedId = selectedId === unit.id ? undefined : unit.id
-      render()
-      if (event.detail === 0 && selectedId === unit.id) {
-        const destination = dom.slots.querySelector<HTMLButtonElement>('.placement-open:enabled, .play-target:enabled')
-        if (destination) {
-          destination.focus()
-          return
-        }
-      }
-      const focused = dom.bench.children[index] as HTMLButtonElement
-      focused.focus({ preventScroll: true })
-    })
-    setDrag(button, unit.id, enabled)
+    const button = makeUnitSlot(unit, 'bench', models)
+    setDrag(button, 'bench', unit.id, enabled)
     return button
   }))
+  restoreUnitFocus(dom.bench, focusedId)
 }
 
-function renderSelection(unit: UnitView | undefined, enabled: boolean) {
-  dom.selection.hidden = !unit
-  if (!unit) return
-  const name = document.createElement('strong')
-  name.textContent = unitName(unit)
-  const details = unitDetails(unit).map(text => {
+function syncRecruitModels(slots: RecruitModelSlot[]) {
+  if (slots.length && !recruitModels && !recruitModelsUnavailable) {
+    try {
+      recruitModels = new RecruitModels(reducedMotion)
+    } catch (error) {
+      recruitModelsUnavailable = true
+      console.warn('3D recruit models unavailable.', error)
+    }
+  }
+  recruitModels?.setSlots(slots)
+}
+
+function positionUnitPopover() {
+  if (!selection || dom.unitPopover.hidden) return
+  const { clientWidth, clientHeight } = document.documentElement
+  const button = selectionButton(selection)
+  const inView = (rect: DOMRect) => rect.bottom > 0 && rect.top < clientHeight && rect.right > 0 && rect.left < clientWidth
+  const model = selection.area === 'board' ? scene?.unitRect(selection.id) : undefined
+  const anchor = model && inView(model) ? model : button?.getBoundingClientRect()
+  if (!anchor) return
+  const offscreen = !inView(anchor)
+  dom.unitPopover.toggleAttribute('data-anchor-offscreen', offscreen)
+  if (offscreen) return
+
+  const { offsetWidth: width, offsetHeight: height } = dom.unitPopover
+  const margin = 8
+  const gap = 10
+  const clamp = (value: number, max: number) => Math.max(margin, Math.min(value, max - margin))
+  let side: 'right' | 'left' | 'above' | 'below'
+  let left: number
+  let top: number
+  if (clientWidth - anchor.right >= width + gap + margin || anchor.left >= width + gap + margin) {
+    side = clientWidth - anchor.right >= width + gap + margin ? 'right' : 'left'
+    left = side === 'right' ? anchor.right + gap : anchor.left - width - gap
+    top = clamp(anchor.top + (anchor.height - height) / 2, clientHeight - height)
+    dom.unitPopover.style.setProperty('--pointer-offset', `${clamp(anchor.top + anchor.height / 2 - top, height)}px`)
+  } else {
+    const roomAbove = anchor.top
+    const roomBelow = clientHeight - anchor.bottom
+    side = roomBelow >= height + gap + margin || roomBelow >= roomAbove ? 'below' : 'above'
+    top = clamp(side === 'below' ? anchor.bottom + gap : anchor.top - height - gap, clientHeight - height)
+    left = clamp(anchor.left + (anchor.width - width) / 2, clientWidth - width)
+    dom.unitPopover.style.setProperty('--pointer-offset', `${clamp(anchor.left + anchor.width / 2 - left, width)}px`)
+  }
+  dom.unitPopover.dataset.side = side
+  dom.unitPopover.style.left = `${left}px`
+  dom.unitPopover.style.top = `${top}px`
+}
+
+function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlace: boolean) {
+  dom.unitPopover.hidden = !showUnitPopover || !selection || !unit
+  if (dom.unitPopover.hidden || !selection || !unit) {
+    unitPopoverObserver.disconnect()
+    return
+  }
+  const definition = units[unit.unitId]
+  const { area } = selection
+  const gold = gameState()?.you.gold ?? 0
+  dom.unitTitle.textContent = unitName(unit)
+  dom.unitMeta.textContent = [roles[definition.race] ?? definition.race, tiers[definition.tier - 1]].filter(Boolean).join(' · ')
+  dom.unitStats.replaceChildren(stats(unit.attack, unit.health))
+  dom.unitDetails.replaceChildren(...unitDetails(unit).map(text => {
     const line = document.createElement('p')
     line.textContent = text
     return line
-  })
-  const sell = document.createElement('button')
-  sell.type = 'button'
-  sell.textContent = `出售 · ${economy.sell} 金币`
-  sell.disabled = !enabled
-  sell.addEventListener('click', () => send({ type: 'SellUnit', unitId: unit.id }))
-  dom.selection.replaceChildren(name, ...details, sell)
+  }))
+  dom.unitHint.textContent = area === 'shop' ? (enabled && gold < economy.buy ? '金币不足' : '')
+    : area === 'bench' && enabled ? dom.placementHint.textContent : ''
+  dom.unitAction.hidden = area === 'board'
+  dom.unitAction.textContent = area === 'shop' ? `招募 · ${economy.buy} 金币` : '选择上阵位置'
+  dom.unitAction.disabled = !enabled || (area === 'shop' ? gold < economy.buy : !canPlace)
+  dom.unitSell.hidden = area === 'shop'
+  dom.unitSell.textContent = `出售 · ${economy.sell} 金币`
+  dom.unitSell.disabled = !enabled
+  unitPopoverObserver.disconnect()
+  unitPopoverObserver.observe(dom.unitPopover)
+  unitPopoverObserver.observe(selection.area === 'board' ? dom.scene : selection.area === 'shop' ? dom.shop : dom.bench)
+  positionUnitPopover()
 }
+
+const unitPopoverObserver = new ResizeObserver(positionUnitPopover)
 
 function updateTimer() {
   const state = gameState()
@@ -1144,19 +1288,27 @@ function renderBattle(state?: Snapshot) {
   const enabled = canRecruit()
   const fighting = state?.phase === 'combat'
   const finished = state?.phase === 'finished'
-  if (!joined || state?.phase !== 'recruit' || state.you.choice || player?.ready || player?.rank) clearSelection()
+  if (selection?.area === 'board' && (!joined || state?.phase !== 'recruit' || state.you.choice || player?.ready || player?.rank)) clearSelection()
   const battle = fighting ? state.battle : null
+  const theme = arenaForRound(state?.round)
   const sides = battle && state ? battleSides(battle, state.you.seat) : undefined
   const board = battle && sides ? battle[sides.near] : state?.you.board ?? previewBoard
   const bench = state?.you.bench ?? []
-  const held = bench.find(unit => unit.id === selectedId)
-  const selected = held ?? board.find(unit => unit?.id === selectedId) ?? undefined
-  if (!selected) selectedId = placement = undefined
+  const id = selection?.id
+  const offer = selection?.area === 'shop' && state && hasRecruitShop(state) ? state.you.shop.find(unit => unit?.id === id) : undefined
+  const benchUnit = selection?.area === 'bench' ? bench.find(unit => unit.id === id) : undefined
+  const boardUnit = selection?.area === 'board' ? board.find(unit => unit?.id === id) : undefined
+  const selected = offer ? shopUnit(offer) : benchUnit ?? boardUnit ?? undefined
+  if (selection && !selected) clearSelection()
+  const held = enabled ? benchUnit : undefined
   const chosenTargets = placement && held ? battlecryTargets(held, board) : []
   if (placement && (placement.phaseId !== state?.phaseId || board[placement.slot] || !chosenTargets.length)) placement = undefined
   const targets = placement ? chosenTargets : held ? board.flatMap((unit, slot) => canAttachMagnetic(held, unit) ? [slot] : []) : []
   scene?.setSelected(placement?.slot ?? selectedSlot())
   scene?.setPlayTargets(enabled ? targets : [])
+  scene?.setTheme(theme)
+  if (dom.stage.dataset.arena !== theme.id) dom.stage.dataset.arena = theme.id
+  dom.stage.toggleAttribute('data-combat', !!battle)
 
   dom.phase.textContent = state
     ? `第 ${state.round} 回合 · ${finished ? '结算完成' : fighting ? '战斗' : '招募'}`
@@ -1167,9 +1319,9 @@ function renderBattle(state?: Snapshot) {
       : state.players.find(player => player.seat === seat)?.name ?? '对手'
     const nearSeat = sides.near === 'left' ? battle.leftSeat : battle.rightSeat
     const farSeat = sides.far === 'left' ? battle.leftSeat : battle.rightSeat
-    dom.caption.textContent = `${name(nearSeat)} 对阵 ${name(farSeat)}${battle.ghostSeat === null ? '' : ' · 包含淘汰者幻影'}`
+    dom.caption.textContent = `${theme.name} · ${name(nearSeat)} 对阵 ${name(farSeat)}${battle.ghostSeat === null ? '' : ' · 包含淘汰者幻影'}`
   } else {
-    dom.caption.textContent = ''
+    dom.caption.textContent = theme.name
   }
   dom.turnAction.hidden = !state
   if (state) {
@@ -1180,13 +1332,15 @@ function renderBattle(state?: Snapshot) {
   dom.download.hidden = !replayAvailable && !(state && (state.round > 1 || finished))
   renderPlacement(held, board, targets)
   renderSlots(board, enabled, held, targets)
-  renderShop(state, enabled)
+  const models: RecruitModelSlot[] = []
+  renderShop(state, enabled, models)
   renderEnemySlots(!scene && battle && sides ? battle[sides.far] : undefined)
-  renderBench(bench, enabled)
-  renderSelection(selected, enabled)
+  renderBench(bench, enabled, models)
+  syncRecruitModels(models)
   renderChoice(state?.phase === 'recruit' ? state.you.choice : undefined)
   if (recruitMarks.size) renderRecruitMarks()
   updateTimer()
+  renderUnitPopover(selected, enabled, board.includes(null) || targets.length > 0)
 }
 
 function render() {
@@ -1225,7 +1379,24 @@ dom.createRoom.addEventListener('click', () => { void createRoom() })
 dom.start.addEventListener('click', () => send({ type: 'StartMatch' }))
 element('dismiss-error').addEventListener('click', () => showRoomError())
 dom.ready.addEventListener('click', () => send({ type: 'Ready' }))
-dom.cancelPlacement.addEventListener('click', cancelSelection)
+dom.cancelPlacement.addEventListener('click', () => cancelSelection())
+dom.unitClose.addEventListener('click', () => cancelSelection())
+dom.unitAction.addEventListener('click', () => {
+  const state = gameState()
+  if (!selection || !state || !canRecruit()) return
+  if (selection.area === 'shop') {
+    const offerId = selection.id
+    const slot = state.you.shop.findIndex(offer => offer?.id === offerId)
+    if (slot >= 0 && state.you.gold >= economy.buy) send({ type: 'BuyUnit', slot, offerId })
+  } else if (selection.area === 'bench') {
+    showUnitPopover = false
+    render()
+    dom.slots.querySelector<HTMLButtonElement>('.placement-open:enabled, .play-target:enabled')?.focus()
+  }
+})
+dom.unitSell.addEventListener('click', () => {
+  if (selection && selection.area !== 'shop' && canRecruit()) send({ type: 'SellUnit', unitId: selection.id })
+})
 dom.reroll.addEventListener('click', () => send({ type: 'RerollShop' }))
 dom.upgrade.addEventListener('click', () => send({ type: 'UpgradeTavern' }))
 dom.freeze.addEventListener('click', () => send({ type: 'SetShopFrozen', frozen: !(gameState()?.you.frozen ?? false) }))
@@ -1254,10 +1425,18 @@ dom.download.addEventListener('click', async () => {
 })
 element('help').addEventListener('click', () => dom.helpDialog.showModal())
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || !selectedId || dom.helpDialog.open) return
+  if (event.key !== 'Escape' || !selection || dom.helpDialog.open) return
   event.preventDefault()
   cancelSelection()
 })
+document.addEventListener('click', event => {
+  if (!selection) return
+  if (event.composedPath().some(node => node === dom.unitPopover || node === dom.scene || node === dom.slots ||
+      node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
+  cancelSelection(false)
+})
+window.addEventListener('scroll', positionUnitPopover, { passive: true })
+window.addEventListener('resize', positionUnitPopover)
 
 window.addEventListener('hashchange', () => { void joinFromFragment() })
 window.addEventListener('popstate', () => restoreRoomFromHistory())

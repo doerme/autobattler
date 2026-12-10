@@ -58,7 +58,7 @@
                 <span id="timer" class="timer" hidden></span>
               </div>
             </div>
-            <div class="stage">
+            <div class="stage" id="stage">
               <div id="scene" class="scene" role="img" aria-label="双方随从的三维战场。也可通过下方站位按钮摆阵。"></div>
               <div class="recruit-overlay">
                 <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
@@ -94,8 +94,7 @@
 
           <section class="panel reserves" aria-labelledby="bench-title">
             <div class="panel-bar"><h2 id="bench-title">待命区</h2><span class="muted" id="bench-count">0 / 7</span></div>
-            <div class="bench-items" id="bench"></div>
-            <div class="selection" id="selection" hidden></div>
+            <div class="bench-items" id="bench" role="group" aria-label="待命随从"></div>
           </section>
         </div>
 
@@ -116,6 +115,24 @@
         </aside>
       </div>
     </main>
+    <section class="unit-popover" id="unit-popover" role="dialog" aria-labelledby="unit-popover-title" hidden>
+      <div class="unit-popover-content">
+        <div class="unit-popover-heading">
+          <div>
+            <h2 id="unit-popover-title"></h2>
+            <p class="unit-popover-meta" id="unit-popover-meta"></p>
+          </div>
+          <button class="quiet unit-popover-close" id="unit-popover-close" type="button" aria-label="关闭随从详情">×</button>
+        </div>
+        <div id="unit-popover-stats"></div>
+        <div class="unit-popover-details" id="unit-popover-details"></div>
+        <p class="unit-popover-hint" id="unit-popover-hint"></p>
+        <div class="unit-popover-actions">
+          <button class="primary" id="unit-popover-action" type="button" hidden></button>
+          <button class="quiet" id="unit-popover-sell" type="button" hidden></button>
+        </div>
+      </div>
+    </section>
     <template id="lobby-seat-template">
       <li class="lobby-seat">
         <div class="lobby-seat-heading">
@@ -148,7 +165,7 @@
         <h2 id="help-title">玩法说明</h2>
         <ol>
           <li>创建房间后，房主可将席位设为真人并发送邀请链接，也可以让 AI 补齐席位。所有真人入座后即可开始对局。</li>
-          <li>用 3 金币招募一名随从，它会进入待命区。选中随从，再点击一个空站位即可上阵，也可以直接拖拽。</li>
+          <li>点击商店随从查看详情，选择「招募」花费 3 金币买入待命区。点击待命随从后可选择站位上阵、出售，也可直接拖拽上阵。</li>
           <li>需要指定战吼目标时，先选空站位，再点高亮的友方随从。没有符合条件的目标时直接上阵。可按 Esc 取消选择。</li>
           <li>将带磁力的随从放到已上阵的友方机械站位即可合体，满场时也可使用磁力。放在空站位则单独上阵。</li>
           <li>触发发现或进化时，先选一项再继续招募。重新连接后可继续选择，招募倒计时归零时会自动选择第一项。</li>

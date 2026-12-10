@@ -315,7 +315,7 @@ export class EffectLayer {
     }
 
     if (ctx) {
-      burst(ctx, { color: '#ff776c', pattern: 'flare' }, { foot, head: target }, radius * 1.35, progress, 1.3, true)
+      burst(ctx, { color: '#ff776c', pattern: 'flare' }, { foot, head: target }, radius * 1.35, progress, 1, true)
       ctx.save()
       ctx.strokeStyle = '#fff2d7'
       ctx.lineWidth = 2.5

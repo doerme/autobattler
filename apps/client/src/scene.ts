@@ -7,6 +7,7 @@ import {
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import { createArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
+import type { ArenaTheme } from './scene/arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
 import { EffectLayer } from './scene/effect-layer'
 import type { EffectAnchor } from './scene/effect-layer'
@@ -32,7 +33,7 @@ interface Playback {
   ownSide: 'left' | 'right'
   startedAt: number
   offset: number
-  onImpact: (impact: PlayerImpact) => void
+  onImpact: (impact: PlayerImpact, animate: boolean) => void
   onFinish: () => void
 }
 
@@ -165,7 +166,9 @@ export class BattleScene {
   private readonly attackVector = new Vector3()
   private readonly observer: ResizeObserver
   private readonly host: HTMLElement
-  private readonly onSlot: (slot: number) => void
+  private readonly onSlot: (slot?: number) => void
+  private readonly reducedMotion: MediaQueryList
+  private theme?: ArenaTheme
   private width = 0
   private height = 0
   private speed = 1
@@ -174,9 +177,10 @@ export class BattleScene {
   private combat = false
   private playback?: Playback
 
-  constructor(host: HTMLElement, onSlot: (slot: number) => void) {
+  constructor(host: HTMLElement, onSlot: (slot?: number) => void, reducedMotion: MediaQueryList) {
     this.host = host
     this.onSlot = onSlot
+    this.reducedMotion = reducedMotion
     const canvas = document.createElement('canvas')
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.outputColorSpace = SRGBColorSpace
@@ -205,6 +209,12 @@ export class BattleScene {
     this.observer.observe(host)
     this.resize()
     this.frameId = requestAnimationFrame(this.frame)
+  }
+
+  setTheme(theme: ArenaTheme): void {
+    if (this.disposed || theme === this.theme) return
+    this.theme = theme
+    this.arena.setTheme(theme)
   }
 
   setBoard(board: Array<UnitView | null>, selectedSlot?: number, showShop = false): void {
@@ -285,7 +295,7 @@ export class BattleScene {
     if (!playback) return
     this.effects.clear()
     this.advance(playback, playback.duration, true)
-    this.applyPlayerImpact(playback)
+    this.applyPlayerImpact(playback, false)
     this.draw(performance.now(), playback.duration, playback)
     this.finish(playback)
   }
@@ -324,6 +334,19 @@ export class BattleScene {
     return result
   }
 
+  unitRect(id: string): DOMRect | undefined {
+    const actor = this.actors.get(id)
+    if (this.combat || !actor) return undefined
+    this.resize()
+    if (!this.width || !this.height) return undefined
+    const height = (actor.character?.bounds.max.y ?? 0.62) * (actor.unit.golden ? 1.06 : 1)
+    const head = this.project(actor.home, height)
+    const foot = this.project(actor.home, 0, 0.81)
+    const width = 1.84 * this.width / (this.camera.right - this.camera.left)
+    const { left, top } = this.host.getBoundingClientRect()
+    return new DOMRect(left + head.x - width / 2, top + head.y, width, foot.y - head.y)
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -349,27 +372,31 @@ export class BattleScene {
   }
 
   private readonly click = (event: MouseEvent) => {
-    const slot = this.slotAt(event.clientX, event.clientY)
-    if (slot !== undefined) this.onSlot(slot)
+    this.onSlot(this.slotAt(event.clientX, event.clientY))
   }
 
   private resize(): void {
     const width = this.host.clientWidth
     const height = this.host.clientHeight
-    if (width === this.width && height === this.height) return
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.65)
+    const previousRatio = this.renderer.getPixelRatio()
+    if (width === this.width && height === this.height && pixelRatio === previousRatio) return
     this.width = width
     this.height = height
     if (!width || !height) return
     const aspect = width / height
-    const halfHeight = Math.max(4.10, 9.18 / aspect)
+    const halfHeight = Math.max(4.10, 9.48 / aspect)
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect
-    this.camera.top = halfHeight + 0.33
-    this.camera.bottom = -halfHeight + 0.33
+    this.camera.top = halfHeight + 0.48
+    this.camera.bottom = -halfHeight + 0.48
     this.camera.updateProjectionMatrix()
+    if (pixelRatio !== previousRatio) this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(width, height, false)
-    this.effects.resize(width, height, this.renderer.getPixelRatio())
-    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp(width / 41, 8, 11)}px`)
+    this.effects.resize(width, height, pixelRatio)
+    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp(width / 41, 9, 11)}px`)
+    const slotWidth = (SLOT_SPACING - 0.13) * width / (this.camera.right - this.camera.left)
+    this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
   }
 
   private arrange(own: Array<UnitView | null>, enemy: Array<UnitView | null>): void {
@@ -473,7 +500,7 @@ export class BattleScene {
     actor.gilding.visible = actor.unit.golden
     const poisonous = keywords.includes('poisonous')
     const indicators = [poisonous && '毒', keywords.includes('taunt') && '嘲', keywords.includes('reborn') && '复']
-    actor.keywordLabel.textContent = indicators.filter(Boolean).join(' · ')
+    actor.keywordLabel.textContent = indicators.filter(Boolean).join(' ')
     actor.keywordLabel.hidden = !actor.keywordLabel.textContent
     actor.label.classList.toggle('poisonous', poisonous)
     actor.label.toggleAttribute('data-golden', actor.unit.golden)
@@ -569,10 +596,10 @@ export class BattleScene {
     playback.onFinish()
   }
 
-  private applyPlayerImpact(playback: Playback): void {
+  private applyPlayerImpact(playback: Playback, animate: boolean): void {
     if (!playback.impact || playback.impactPlayed) return
     playback.impactPlayed = true
-    playback.onImpact(playback.impact)
+    playback.onImpact(playback.impact, animate)
   }
 
   private drawPlayerImpact(playback: Playback, time: number): void {
@@ -620,12 +647,12 @@ export class BattleScene {
     this.frameId = requestAnimationFrame(this.frame)
     const playback = this.playback
     const time = playback ? Math.min(this.elapsed(playback, now), playback.duration) : Infinity
-    if (playback) {
-      this.advance(playback, time)
-      if (playback.impact && time >= playback.impact.at) this.applyPlayerImpact(playback)
-    }
+    if (playback) this.advance(playback, time)
     this.draw(now, time, playback)
-    if (playback && time === playback.duration) this.finish(playback)
+    if (playback) {
+      if (playback.impact && time >= playback.impact.at) this.applyPlayerImpact(playback, time < playback.duration)
+      if (time === playback.duration) this.finish(playback)
+    }
   }
 
   private draw(now: number, time: number, playback?: Playback): void {
@@ -633,8 +660,12 @@ export class BattleScene {
     const beat = playback ? (time - INTRO_MS) / playback.beatMs : -1
     const index = Math.floor(beat)
     const attack = playback?.attacks[index]
-    for (const actor of this.actors.values()) this.drawActor(actor, now, time, attack, beat - index)
-    for (const actor of this.retiring.values()) this.drawActor(actor, now, time, attack, beat - index)
+    const phase = beat - index
+    const reduced = this.reducedMotion.matches || playback?.reduced === true
+    const strike = attack && !reduced ? 1 - smooth(Math.abs(phase - IMPACT) / 0.22) : 0
+    this.arena.update(now / 1000, this.combat ? 0.43 + strike * 0.53 : 0, reduced)
+    for (const actor of this.actors.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
+    for (const actor of this.retiring.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
     if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
     this.effects.draw(now, time, this.width / (this.camera.right - this.camera.left) * 0.88, this.projectEffect)
     if (playback) this.drawPlayerImpact(playback, time)
@@ -703,7 +734,9 @@ export class BattleScene {
     actor.character?.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
     if (actor.marker) actor.marker.rotation.y = idleSeconds * 1.1
     if (!actor.retired) {
-      const { x, y } = this.project(root.position, 0.06, 0.81)
+      // Keep both rows' stats readable while a model crosses the board to attack.
+      const { x, y } = this.project(actor.home, 0.06, 0.81)
+      actor.label.toggleAttribute('data-attacking', !!target)
       actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-25%)`
     }
   }
