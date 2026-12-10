@@ -3,7 +3,6 @@
     {
       "id": "BOT_218t",
       "name": "警卫机器人",
-      "visual": "robot",
       "text": "嘲讽",
       "keywords": [
         "taunt"
@@ -19,7 +18,6 @@
     {
       "id": "BOT_312t",
       "name": "微型机器人",
-      "visual": "robot",
       "text": "",
       "sourceId": "BOT_312t",
       "dbfId": 48842,
@@ -32,7 +30,6 @@
     {
       "id": "BOT_445t",
       "name": "机械袋鼠宝宝",
-      "visual": "robot",
       "text": "",
       "sourceId": "BOT_445t",
       "dbfId": 48885,
@@ -45,7 +42,6 @@
     {
       "id": "BOT_537t",
       "name": "机械暴龙",
-      "visual": "robot",
       "text": "",
       "sourceId": "BOT_537t",
       "dbfId": 49168,
@@ -58,7 +54,6 @@
     {
       "id": "BRM_006t",
       "name": "小鬼",
-      "visual": "knight",
       "text": "",
       "sourceId": "BRM_006t",
       "dbfId": 2779,
@@ -71,7 +66,6 @@
     {
       "id": "CFM_315t",
       "name": "雌斑虎",
-      "visual": "fox",
       "text": "",
       "sourceId": "CFM_315t",
       "dbfId": 40425,
@@ -84,7 +78,6 @@
     {
       "id": "CFM_316t",
       "name": "老鼠",
-      "visual": "fox",
       "text": "",
       "sourceId": "CFM_316t",
       "dbfId": 41839,
@@ -97,7 +90,6 @@
     {
       "id": "CS2_065",
       "name": "虚空行者",
-      "visual": "knight",
       "text": "嘲讽",
       "keywords": [
         "taunt"
@@ -113,7 +105,6 @@
     {
       "id": "EX1_506a",
       "name": "鱼人斥候",
-      "visual": "knight",
       "text": "",
       "sourceId": "EX1_506a",
       "dbfId": 1078,
@@ -126,7 +117,6 @@
     {
       "id": "EX1_534t",
       "name": "土狼",
-      "visual": "fox",
       "text": "",
       "sourceId": "EX1_534t",
       "dbfId": 1624,
@@ -139,7 +129,6 @@
     {
       "id": "EX1_finkle",
       "name": "芬克·恩霍尔",
-      "visual": "knight",
       "text": "",
       "sourceId": "EX1_finkle",
       "dbfId": 1006,
@@ -152,7 +141,6 @@
     {
       "id": "KAR_005a",
       "name": "大灰狼",
-      "visual": "fox",
       "text": "",
       "sourceId": "KAR_005a",
       "dbfId": 39161,
@@ -165,7 +153,6 @@
     {
       "id": "OG_216a",
       "name": "蜘蛛",
-      "visual": "fox",
       "text": "",
       "sourceId": "OG_216a",
       "dbfId": 38735,
@@ -178,7 +165,6 @@
     {
       "id": "TRL_232t",
       "name": "铁皮小恐龙",
-      "visual": "fox",
       "text": "",
       "sourceId": "TRL_232t",
       "dbfId": 50359,
@@ -191,7 +177,6 @@
     {
       "id": "UNG_999t2t1",
       "name": "植物",
-      "visual": "knight",
       "text": "",
       "sourceId": "UNG_999t2t1",
       "dbfId": 41067,
@@ -204,7 +189,6 @@
     {
       "id": "skele21",
       "name": "损坏的傀儡",
-      "visual": "robot",
       "text": "",
       "sourceId": "skele21",
       "dbfId": 471,
@@ -217,7 +201,6 @@
     {
       "id": "UNG_999t2",
       "name": "活性孢子",
-      "visual": "knight",
       "text": "亡语：召唤两个1/1的植物。",
       "sourceId": "UNG_999t2",
       "dbfId": 41057,

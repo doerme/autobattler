@@ -763,7 +763,8 @@ function renderPlacement(held: UnitView | undefined, board: Snapshot['you']['boa
 }
 
 function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition, attack: number, health: number, price?: number) {
-  card.className = `offer portrait-${unit.visual}`
+  card.className = 'offer'
+  card.dataset.race = unit.race
   card.title = unit.text
   const role = document.createElement('small')
   role.textContent = [roles[unit.race] ?? unit.race, tiers[unit.tier - 1]].filter(Boolean).join(' · ')

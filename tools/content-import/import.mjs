@@ -7,7 +7,6 @@ const readJson = path => JSON.parse(readFileSync(new URL(path, base), 'utf8'))
 const roster = readJson('source/battlegrounds-48705-zhCN.json')
 const supplement = readJson('source/supplement-48705-zhCN.json')
 const races = ['NONE', 'BEAST', 'MECHANICAL', 'DEMON', 'DRAGON', 'MURLOC']
-const visualsByRace = { BEAST: 'fox', MECHANICAL: 'robot' }
 const keywordByTag = new Map([
   ['TAUNT', 'taunt'], ['DIVINE_SHIELD', 'shield'], ['POISONOUS', 'poisonous'],
   ['REBORN', 'reborn'], ['WINDFURY', 'windfury'], ['CHARGE', 'charge'],
@@ -281,7 +280,6 @@ function buildUnit(row, tier, effects = {}, words = keywords(row)) {
   return {
     id: row.id,
     name: row.name,
-    visual: visualsByRace[race] ?? 'knight',
     text: normalizeText(row.text),
     ...(words.length > 0 ? { keywords: words } : {}),
     sourceId: row.id, dbfId: row.dbfId,

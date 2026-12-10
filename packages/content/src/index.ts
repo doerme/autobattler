@@ -19,7 +19,6 @@ export const economy = {
   damageCap: 15,
 } as const
 
-export type VisualId = 'knight' | 'fox' | 'robot'
 export type Race = 'NONE' | 'BEAST' | 'MECHANICAL' | 'DEMON' | 'DRAGON' | 'MURLOC'
 export type EffectValue = number | readonly [number, number]
 
@@ -92,7 +91,6 @@ export interface UnitDefinition {
   tier: number
   attack: number
   health: number
-  visual: VisualId
   race: Race
   text: string
   goldenText?: string

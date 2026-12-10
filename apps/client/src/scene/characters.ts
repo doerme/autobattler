@@ -1,182 +1,229 @@
-import { AnimationMixer, Box3, Group, InstancedMesh, Mesh, SkinnedMesh, Texture, Vector3 } from 'three'
-import type { AnimationAction, AnimationClip, BufferGeometry, Material, Object3D, Skeleton } from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import type { GLTF } from 'three/addons/loaders/GLTFLoader.js'
-import { clone } from 'three/addons/utils/SkeletonUtils.js'
-import type { VisualId } from '@autobattler/content'
+import {
+  Box3, Group, InstancedMesh, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture, Vector3,
+} from 'three'
+import type { BufferGeometry, Material, Object3D } from 'three'
+import { blueprints } from './models/index.ts'
+import { Sculpt } from './sculpt.ts'
+import type { Blueprint, Finish, JointSpec, Motion, Point } from './sculpt.ts'
 
 type Pose = 'idle' | 'run' | 'attack' | 'hit' | 'block' | 'death'
 
-const models: Record<VisualId, {
-  height: number
-  footprint: number
-  clips: Partial<Record<Pose, string>> & { idle: string }
-}> = {
-  knight: {
-    height: 1.79, footprint: 1.65,
-    clips: {
-      idle: 'Idle', run: 'Running_A', attack: '1H_Melee_Attack_Slice_Diagonal',
-      hit: 'Hit_A', block: 'Block_Hit', death: 'Death_A',
-    },
-  },
-  fox: { height: 1.30, footprint: 2.02, clips: { idle: 'Survey', run: 'Run', attack: 'Run' } },
-  robot: { height: 1.81, footprint: 1.47, clips: { idle: 'Idle', run: 'Running', attack: 'Punch', death: 'Death' } },
-}
-
-const extraGear = new Set(['1H_Sword_Offhand', '2H_Sword', 'Badge_Shield', 'Round_Shield', 'Spike_Shield'])
-
 interface CharacterAsset {
   root: Group
-  clips: Partial<Record<Pose, AnimationClip>>
-  scale: number
-  offset: Vector3
-  height: number
+  bounds: Box3
+  motion: Motion
+  users: number
 }
 
-function prepareAsset(gltf: GLTF, visual: VisualId): CharacterAsset {
-  const { scene: root, animations } = gltf
-  const settings = models[visual]
-  if (visual === 'knight') {
-    root.traverse(object => {
-      if (extraGear.has(object.name)) object.visible = false
-    })
-  }
+interface Joint extends JointSpec {
+  group: Group
+  rest: Point
+}
 
-  const clips: CharacterAsset['clips'] = {}
-  for (const pose of Object.keys(settings.clips) as Pose[]) {
-    clips[pose] = animations.find(clip => clip.name === settings.clips[pose])
-  }
+const CACHE_SIZE = 24
+const wave = (phase: number) => Math.sin(Math.PI * 2 * phase)
+const smooth = MathUtils.smoothstep
+const movement: Record<Motion, { breathing: number; step: number; bend: number; swing: number }> = {
+  stride: { breathing: 0.015, step: 0.073, bend: 0.13, swing: 0.40 },
+  prowl: { breathing: 0.021, step: 0.085, bend: 0.17, swing: 0.50 },
+  slither: { breathing: 0.025, step: 0.040, bend: 0.10, swing: 0.20 },
+  hover: { breathing: 0.065, step: 0.064, bend: 0.21, swing: 0.42 },
+  fly: { breathing: 0.059, step: 0.137, bend: 0.24, swing: 0.45 },
+  roll: { breathing: 0.007, step: 0.028, bend: 0.08, swing: 0.31 },
+  stalk: { breathing: 0.021, step: 0.057, bend: 0.16, swing: 0.47 },
+  bound: { breathing: 0.022, step: 0.22, bend: 0.20, swing: 0.58 },
+  plant: { breathing: 0.018, step: 0.043, bend: 0.15, swing: 0.36 },
+}
 
-  // Measure the posed skin and visible equipment once, in the model's original units.
-  const mixer = new AnimationMixer(root)
-  if (clips.idle) mixer.clipAction(clips.idle).play()
-  mixer.update(0)
-  root.updateMatrixWorld(true)
-  const bounds = new Box3()
-  const part = new Box3()
-  root.traverseVisible(object => {
-    if (!(object instanceof Mesh)) return
-    let box: Box3 | null
-    if (object instanceof SkinnedMesh) {
-      object.computeBoundingBox()
-      box = object.boundingBox
-      // A skinned mesh's idle bounds do not cover the full attack and death clips.
-      object.frustumCulled = false
-    } else {
-      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox()
-      box = object.geometry.boundingBox
-    }
-    if (box) bounds.union(part.copy(box).applyMatrix4(object.matrixWorld))
-  })
-  mixer.stopAllAction()
-  mixer.uncacheRoot(root)
-
+function prepareAsset(blueprint: Blueprint, materials: Record<Finish, Material>): CharacterAsset {
+  const sculpt = new Sculpt()
+  blueprint.build(sculpt)
+  const root = sculpt.bake(materials)
+  const bounds = new Box3().setFromObject(root)
   const size = bounds.getSize(new Vector3())
   if (bounds.isEmpty() || !Number.isFinite(size.lengthSq()) || size.y <= 0) {
-    throw new Error(`Cannot measure ${visual}.glb`)
+    throw new Error('Cannot fit the character model to the board')
   }
-  const scale = Math.min(settings.height / size.y, settings.footprint / Math.max(size.x, size.z))
   const offset = bounds.getCenter(new Vector3())
   offset.y = bounds.min.y
-  return { root, clips, scale, offset, height: size.y * scale }
+  offset.negate()
+  const scale = Math.min(blueprint.height / size.y, (blueprint.span ?? 1.84) / Math.max(size.x, size.z))
+  const lift = blueprint.lift ?? 0
+  root.position.copy(offset).multiplyScalar(scale)
+  root.position.y += lift
+  root.scale.setScalar(scale)
+  bounds.translate(offset)
+  bounds.min.multiplyScalar(scale).y += lift
+  bounds.max.multiplyScalar(scale).y += lift
+  return { root, bounds, motion: blueprint.motion, users: 0 }
+}
+
+function freeGeometry(root: Object3D): void {
+  root.traverse(object => {
+    if (object instanceof Mesh) object.geometry.dispose()
+  })
 }
 
 export class CharacterLibrary {
-  private readonly loader = new GLTFLoader()
-  private readonly pending = new Map<VisualId, Promise<CharacterAsset | undefined>>()
-  private readonly loaded = new Map<VisualId, CharacterAsset>()
-  private disposed = false
-
-  get(visual: VisualId): CharacterAsset | undefined {
-    return this.loaded.get(visual)
+  private readonly materials: Record<Finish, Material> = {
+    matte: new MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+    metal: new MeshStandardMaterial({ vertexColors: true, roughness: 0.37, metalness: 0.32 }),
+    trim: new MeshStandardMaterial({ vertexColors: true, roughness: 0.43, metalness: 0.35 }),
+    glow: new MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
   }
+  private readonly gold = new MeshStandardMaterial({
+    color: 0xffc766, roughness: 0.34, metalness: 0.40, emissive: 0x553000, emissiveIntensity: 0.28,
+  })
+  private readonly assets = new Map<string, CharacterAsset>()
 
-  load(visual: VisualId): Promise<CharacterAsset | undefined> {
-    const pending = this.pending.get(visual)
-    if (pending) return pending
+  create(unitId: string): Character | undefined {
+    const blueprint = blueprints.get(unitId)
+    if (!blueprint) return undefined
 
-    const request = this.loader.loadAsync(`${import.meta.env.BASE_URL}models/${visual}.glb`)
-      .then(gltf => {
-        if (this.disposed) {
-          disposeVisualResources(gltf.scene)
-          return
-        }
-        try {
-          const asset = prepareAsset(gltf, visual)
-          this.loaded.set(visual, asset)
-          return asset
-        } catch (error) {
-          disposeVisualResources(gltf.scene)
-          throw error
-        }
-      })
-      .catch(error => {
-        if (!this.disposed) console.warn(`Could not load 3D unit ${visual}.`, error)
-        return undefined
-      })
-    this.pending.set(visual, request)
-    return request
+    const asset = this.assets.get(unitId) ?? prepareAsset(blueprint, this.materials)
+    // Update insertion order so eviction starts with the least recently used model.
+    this.assets.delete(unitId)
+    this.assets.set(unitId, asset)
+    asset.users += 1
+    this.evict()
+    return new Character(asset, this.materials.trim, this.gold, () => {
+      asset.users -= 1
+      this.evict()
+    })
   }
 
   dispose(): void {
-    this.disposed = true
-    disposeVisualResources(...Array.from(this.loaded.values(), asset => asset.root))
-    this.loaded.clear()
-    this.pending.clear()
+    for (const asset of this.assets.values()) freeGeometry(asset.root)
+    this.assets.clear()
+    for (const material of Object.values(this.materials)) material.dispose()
+    this.gold.dispose()
+  }
+
+  private evict(): void {
+    if (this.assets.size <= CACHE_SIZE) return
+    for (const [id, asset] of this.assets) {
+      if (asset.users) continue
+      freeGeometry(asset.root)
+      this.assets.delete(id)
+      if (this.assets.size <= CACHE_SIZE) break
+    }
   }
 }
 
 export class Character {
   readonly model = new Group()
-  readonly height: number
-  private readonly skin: Object3D
-  private readonly mixer: AnimationMixer
-  private readonly clips: CharacterAsset['clips']
-  private action?: AnimationAction
+  readonly bounds: Box3
+  private readonly rig = new Group()
+  private readonly joints: Joint[] = []
+  private readonly ornaments: Mesh[] = []
+  private readonly motion: Motion
+  private readonly trim: Material
+  private readonly gold: Material
+  private release?: () => void
+  private golden = false
 
-  constructor(asset: CharacterAsset) {
-    this.skin = clone(asset.root)
-    const pivot = new Group()
-    pivot.position.copy(asset.offset).negate()
-    pivot.add(this.skin)
-    this.model.add(pivot)
-    this.model.scale.setScalar(asset.scale)
+  constructor(asset: CharacterAsset, trim: Material, gold: Material, release: () => void) {
+    this.bounds = asset.bounds
+    this.motion = asset.motion
+    this.trim = trim
+    this.gold = gold
+    this.release = release
+    const skin = asset.root.clone()
+    skin.traverse(object => {
+      if (object instanceof Mesh && object.material === trim) this.ornaments.push(object)
+      const joint = object.userData.joint as JointSpec | undefined
+      if (joint && object instanceof Group) {
+        const { x, y, z } = object.rotation
+        this.joints.push({ ...joint, group: object, rest: [x, y, z] })
+      }
+    })
 
-    this.height = asset.height
-    this.clips = asset.clips
-    this.mixer = new AnimationMixer(this.skin)
+    this.rig.add(skin)
+    this.model.add(this.rig)
+  }
+
+  setGolden(golden: boolean): void {
+    if (golden === this.golden) return
+    this.golden = golden
+    for (const ornament of this.ornaments) ornament.material = golden ? this.gold : this.trim
   }
 
   sample(pose: Pose, progress: number, idleSeconds: number): void {
-    const requested = this.clips[pose]
-    const clip = requested ?? this.clips.idle
-    if (!clip || clip.duration <= 0) return
-    const action = this.mixer.clipAction(clip)
-    if (action !== this.action) {
-      this.action?.stop()
-      action.reset().play()
-      this.action = action
+    const { breathing, step, bend, swing } = movement[this.motion]
+    const running = pose === 'run'
+    const attacking = pose === 'attack'
+    const life = wave(idleSeconds * 0.74)
+    const cycle = wave(progress)
+    const run = running ? cycle : 0
+    const windup = attacking ? smooth(progress, 0, 0.16) * (1 - smooth(progress, 0.16, 0.42)) : 0
+    const strike = attacking ? smooth(progress, 0.15, 0.44) * (1 - smooth(progress, 0.55, 0.94)) : 0
+    const impact = pose === 'hit' || pose === 'block' ? Math.sin(progress * Math.PI) : 0
+    const collapse = pose === 'death' ? smooth(progress, 0, 1) : 0
+    const bounce = running ? step * (this.motion === 'bound' ? 0.5 - 0.5 * Math.cos(progress * Math.PI * 2) : Math.abs(cycle)) : 0
+    const slide = this.motion === 'slither' ? 0.10 : 0.026
+
+    this.rig.position.set(run * slide, life * breathing + bounce - collapse * 0.10, strike * 0.14 - windup * 0.09)
+    this.rig.rotation.set(
+      bend * (Number(running) * 0.45 + strike) - windup * 0.14 - impact * 0.12 + collapse * 0.31,
+      run * slide,
+      life * 0.018 + run * slide - strike * 0.065 + collapse * 1.14,
+    )
+
+    for (const { group, role, rest, side } of this.joints) {
+      const sign = side || 1
+      const stride = wave(progress + (sign < 0 ? 0.5 : 0) + (group.position.z < -0.17 ? 0.5 : 0))
+      const gait = running ? stride : 0
+      let [x, y, z] = rest
+
+      switch (role) {
+        case 'head':
+          x += life * 0.042 - gait * 0.106 + windup * 0.20 - strike * 0.23 + collapse * 0.23
+          y += wave(idleSeconds * 0.43) * 0.08 + run * slide
+          break
+        case 'jaw':
+          x += 0.012 + (life + 1) * 0.021 + windup * 0.39 + strike * 0.25 + collapse * 0.31
+          break
+        case 'arm':
+          x -= gait * swing + strike * (sign > 0 ? 1.01 : 0.54) - windup * 0.40 + collapse * 0.27
+          z += sign * (life * 0.034 + windup * 0.22 + impact * 0.16)
+          break
+        case 'leg':
+          x += gait * swing - strike * sign * 0.09 + collapse * 0.24
+          z += sign * (collapse * 0.25 + (this.motion === 'stalk' ? gait * 0.16 : 0))
+          break
+        case 'tail':
+          x += life * 0.04 - strike * 0.22
+          y += wave(idleSeconds * 0.93) * 0.13 + run * 0.27 + strike * 0.31
+          break
+        case 'wing': {
+          const flap = this.motion === 'fly' ? wave(idleSeconds * (running ? 3.8 : 2.15)) : life * 0.38
+          z += sign * (flap * 0.35 + windup * 0.24 - strike * 0.27 - collapse * 0.28)
+          y += sign * (run * 0.08 - windup * 0.12)
+          break
+        }
+        case 'wheel':
+          x += running ? progress * Math.PI * 4 : 0
+          break
+        case 'blade':
+          z += idleSeconds * sign * 7 + strike * sign * 3.8
+          break
+        case 'crest':
+          x += life * 0.11 + strike * 0.18
+          z += (life * 0.073 + impact * 0.12) * sign
+          break
+        case 'orbit':
+          y += idleSeconds * sign * 0.72 + strike * 0.61
+          z += life * 0.12
+          break
+      }
+      group.rotation.set(x, y, z)
     }
-    // Sampling by timeline position also works after a seek or a delayed frame.
-    action.time = pose === 'idle' || !requested
-      ? idleSeconds % clip.duration
-      : Math.min(1, Math.max(0, progress)) * clip.duration
-    this.mixer.update(0)
   }
 
   dispose(): void {
-    this.mixer.stopAllAction()
-    this.mixer.uncacheRoot(this.skin)
-    disposeSkeletons(this.skin)
+    this.release?.()
+    this.release = undefined
   }
-}
-
-function disposeSkeletons(root: Object3D): void {
-  const skeletons = new Set<Skeleton>()
-  root.traverse(object => {
-    if (object instanceof SkinnedMesh) skeletons.add(object.skeleton)
-  })
-  for (const skeleton of skeletons) skeleton.dispose()
 }
 
 export function disposeVisualResources(...roots: Object3D[]): void {
@@ -184,7 +231,6 @@ export function disposeVisualResources(...roots: Object3D[]): void {
   const materials = new Set<Material>()
   const textures = new Set<Texture>()
   for (const root of roots) {
-    disposeSkeletons(root)
     root.traverse(object => {
       if (object instanceof InstancedMesh) object.dispose()
       if (!('geometry' in object && 'material' in object)) return

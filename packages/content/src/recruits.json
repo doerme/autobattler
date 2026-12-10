@@ -2,7 +2,6 @@
   {
     "id": "AT_121",
     "name": "人气选手",
-    "visual": "knight",
     "text": "每当你使用一张具有战吼的牌，便获得+1/+1。",
     "sourceId": "AT_121",
     "dbfId": 2518,
@@ -33,7 +32,6 @@
   {
     "id": "BGS_001",
     "name": "纳斯雷兹姆监工",
-    "visual": "knight",
     "text": "战吼：使一个友方恶魔获得+2/+2。",
     "sourceId": "BGS_001",
     "dbfId": 59186,
@@ -65,7 +63,6 @@
   {
     "id": "BGS_002",
     "name": "灵魂杂耍者",
-    "visual": "knight",
     "text": "在一个友方恶魔死亡后，随机对一个敌方随从造成3点伤害。",
     "sourceId": "BGS_002",
     "dbfId": 59660,
@@ -93,7 +90,6 @@
   {
     "id": "BGS_004",
     "name": "愤怒编织者",
-    "visual": "knight",
     "text": "在你使用一个恶魔后，对你的英雄造成1点伤害并获得+2/+2。",
     "sourceId": "BGS_004",
     "dbfId": 59670,
@@ -127,7 +123,6 @@
   {
     "id": "BGS_006",
     "name": "斯尼德的伐木机",
-    "visual": "robot",
     "text": "亡语：随机召唤一个传说随从。",
     "sourceId": "BGS_006",
     "dbfId": 59682,
@@ -152,7 +147,6 @@
   {
     "id": "BGS_008",
     "name": "阴森巨蟒",
-    "visual": "fox",
     "text": "亡语：随机召唤两个亡语随从。",
     "sourceId": "BGS_008",
     "dbfId": 59687,
@@ -176,7 +170,6 @@
   {
     "id": "BGS_009",
     "name": "光牙执行者",
-    "visual": "knight",
     "text": "在你的回合结束时，随机使一个友方机械，鱼人，野兽，恶魔和龙获得+2/+1。",
     "sourceId": "BGS_009",
     "dbfId": 59707,
@@ -212,7 +205,6 @@
   {
     "id": "BGS_010",
     "name": "安尼赫兰战场军官",
-    "visual": "knight",
     "text": "战吼：你的英雄每受到一点伤害，便获得+1生命值。",
     "sourceId": "BGS_010",
     "dbfId": 59714,
@@ -237,7 +229,6 @@
   {
     "id": "BGS_012",
     "name": "坎格尔的学徒",
-    "visual": "knight",
     "text": "亡语：召唤本场战斗中最先死亡的两个友方机械。",
     "sourceId": "BGS_012",
     "dbfId": 59935,
@@ -261,7 +252,6 @@
   {
     "id": "BGS_014",
     "name": "小鬼囚徒",
-    "visual": "knight",
     "text": "嘲讽，亡语：召唤一个1/1的小鬼。",
     "keywords": [
       "taunt"
@@ -288,7 +278,6 @@
   {
     "id": "BGS_017",
     "name": "族群领袖",
-    "visual": "knight",
     "text": "每当你召唤一个野兽，使其获得+3攻击力。",
     "sourceId": "BGS_017",
     "dbfId": 59940,
@@ -315,7 +304,6 @@
   {
     "id": "BGS_018",
     "name": "巨狼戈德林",
-    "visual": "fox",
     "text": "亡语：使你的野兽获得+4/+4。",
     "sourceId": "BGS_018",
     "dbfId": 59955,
@@ -347,7 +335,6 @@
   {
     "id": "BGS_019",
     "name": "红色雏龙",
-    "visual": "knight",
     "text": "战斗开始时：随机对一个敌方随从造成等同于友方龙的数量的伤害。",
     "sourceId": "BGS_019",
     "dbfId": 59968,
@@ -373,7 +360,6 @@
   {
     "id": "BGS_020",
     "name": "蛮鱼斥候",
-    "visual": "knight",
     "text": "战吼：如果你控制其他任何鱼人，则发现一张鱼人牌。",
     "sourceId": "BGS_020",
     "dbfId": 60028,
@@ -397,7 +383,6 @@
   {
     "id": "BGS_021",
     "name": "熊妈妈",
-    "visual": "fox",
     "text": "每当你召唤一个野兽，使其获得+5/+5。",
     "sourceId": "BGS_021",
     "dbfId": 60036,
@@ -428,7 +413,6 @@
   {
     "id": "BGS_022",
     "name": "扎普·斯里维克",
-    "visual": "knight",
     "text": "风怒 该随从总会攻击攻击力最低的敌方随从。",
     "keywords": [
       "windfury"
@@ -452,7 +436,6 @@
   {
     "id": "BGS_023",
     "name": "载人收割机",
-    "visual": "robot",
     "text": "亡语：随机召唤一个法力值消耗为（2）的随从。",
     "sourceId": "BGS_023",
     "dbfId": 60048,
@@ -476,7 +459,6 @@
   {
     "id": "BGS_027",
     "name": "微型战斗机甲",
-    "visual": "robot",
     "text": "在每个回合开始时，获得+1攻击力。",
     "sourceId": "BGS_027",
     "dbfId": 60055,
@@ -500,7 +482,6 @@
   {
     "id": "BGS_028",
     "name": "蹦蹦兔",
-    "visual": "robot",
     "text": "战吼：在本局对战中，你每使用一张蹦蹦兔就会使其获得+2/+2。",
     "sourceId": "BGS_028",
     "dbfId": 60122,
@@ -529,7 +510,6 @@
   {
     "id": "BGS_029",
     "name": "百变泽鲁斯",
-    "visual": "knight",
     "text": "如果这张牌在你的手牌中，每个回合都会随机变成一张随从牌。",
     "sourceId": "BGS_029",
     "dbfId": 57742,
@@ -547,7 +527,6 @@
   {
     "id": "BGS_030",
     "name": "拜戈尔格国王",
-    "visual": "knight",
     "text": "战吼，亡语：使你的其他鱼人获得+2/+2。",
     "sourceId": "BGS_030",
     "dbfId": 60247,
@@ -596,7 +575,6 @@
   {
     "id": "BGS_031",
     "name": "温顺的巨壳龙",
-    "visual": "fox",
     "text": "战吼：进化你所有的鱼人。",
     "sourceId": "BGS_031",
     "dbfId": 56465,
@@ -620,7 +598,6 @@
   {
     "id": "BGS_032",
     "name": "火焰传令官",
-    "visual": "knight",
     "text": "超杀：对最左边的敌方随从造成3点伤害。",
     "sourceId": "BGS_032",
     "dbfId": 60498,
@@ -644,7 +621,6 @@
   {
     "id": "BGS_033",
     "name": "急饿巨龙",
-    "visual": "knight",
     "text": "在你的回合开始时，如果你在上一场战斗中获胜，则获得+2/+2。",
     "sourceId": "BGS_033",
     "dbfId": 60552,
@@ -673,7 +649,6 @@
   {
     "id": "BGS_034",
     "name": "青铜守卫",
-    "visual": "knight",
     "text": "圣盾，复生",
     "keywords": [
       "shield",
@@ -691,7 +666,6 @@
   {
     "id": "BGS_035",
     "name": "蜡烛骑士托瓦格尔",
-    "visual": "knight",
     "text": "每当一条友方的龙消灭一个敌人，便获得+2/+2。",
     "sourceId": "BGS_035",
     "dbfId": 60559,
@@ -723,7 +697,6 @@
   {
     "id": "BGS_036",
     "name": "狂野的拉佐格尔",
-    "visual": "knight",
     "text": "在你的回合结束时，你每有一条龙，便获得+1/+1。",
     "sourceId": "BGS_036",
     "dbfId": 60561,
@@ -753,7 +726,6 @@
   {
     "id": "BGS_037",
     "name": "时间管理者",
-    "visual": "knight",
     "text": "当你出售该随从时，使鲍勃的酒馆中的所有随从获得+1/+1。",
     "sourceId": "BGS_037",
     "dbfId": 60621,
@@ -779,7 +751,6 @@
   {
     "id": "BGS_038",
     "name": "暮光使者",
-    "visual": "knight",
     "text": "嘲讽，战吼：使一条友方的龙获得+2/+2。",
     "keywords": [
       "taunt"
@@ -814,7 +785,6 @@
   {
     "id": "BGS_039",
     "name": "龙人军官",
-    "visual": "knight",
     "text": "嘲讽",
     "keywords": [
       "taunt"
@@ -831,7 +801,6 @@
   {
     "id": "BGS_040",
     "name": "红衣纳迪娜",
-    "visual": "knight",
     "text": "亡语：使你的龙获得圣盾。",
     "sourceId": "BGS_040",
     "dbfId": 60629,
@@ -856,7 +825,6 @@
   {
     "id": "BGS_041",
     "name": "奥术守护者卡雷苟斯",
-    "visual": "knight",
     "text": "在你使用一张战吼随从牌后，使你的龙获得+1/+1。",
     "sourceId": "BGS_041",
     "dbfId": 60630,
@@ -891,7 +859,6 @@
   {
     "id": "BGS_043",
     "name": "姆诺兹多",
-    "visual": "knight",
     "text": "战吼：将你上一个对手的战队中的一个随从置入手牌。",
     "sourceId": "BGS_043",
     "dbfId": 60637,
@@ -912,7 +879,6 @@
   {
     "id": "BGS_044",
     "name": "小鬼妈妈",
-    "visual": "knight",
     "text": "每当该随从受到伤害，随机召唤一个恶魔并使其获得嘲讽。",
     "sourceId": "BGS_044",
     "dbfId": 61028,
@@ -937,7 +903,6 @@
   {
     "id": "BGS_045",
     "name": "雕文护卫者",
-    "visual": "knight",
     "text": "每当该随从攻击，便使其攻击力翻倍。",
     "sourceId": "BGS_045",
     "dbfId": 61029,
@@ -957,7 +922,6 @@
   {
     "id": "BGS_067",
     "name": "龙人执行者",
-    "visual": "knight",
     "text": "在一个友方随从失去圣盾后，获得+2/+2。",
     "sourceId": "BGS_067",
     "dbfId": 61072,
@@ -985,7 +949,6 @@
   {
     "id": "BGS_068",
     "name": "鲭鱼圣者",
-    "visual": "knight",
     "text": "在一个其他友方随从失去圣盾后，获得圣盾。",
     "sourceId": "BGS_068",
     "dbfId": 61079,
@@ -1007,7 +970,6 @@
   {
     "id": "BGS_071",
     "name": "偏折机器人",
-    "visual": "robot",
     "text": "圣盾 在战斗阶段中，每当你召唤一个机械，便获得+1攻击力和圣盾。",
     "keywords": [
       "shield"
@@ -1039,7 +1001,6 @@
   {
     "id": "BGS_075",
     "name": "暴怒的巨蜥",
-    "visual": "fox",
     "text": "在你使用一张亡语随从牌后，获得+1/+1。",
     "sourceId": "BGS_075",
     "dbfId": 62162,
@@ -1070,7 +1031,6 @@
   {
     "id": "BOT_218",
     "name": "安保巡游者",
-    "visual": "robot",
     "text": "每当该随从受到伤害，召唤一个2/3并具有嘲讽的机械。",
     "sourceId": "BOT_218",
     "dbfId": 48100,
@@ -1094,7 +1054,6 @@
   {
     "id": "BOT_312",
     "name": "量产型恐吓机",
-    "visual": "robot",
     "text": "磁力 亡语：召唤三个1/1的微型机器人。",
     "keywords": [
       "magnetic"
@@ -1121,7 +1080,6 @@
   {
     "id": "BOT_445",
     "name": "机械袋鼠",
-    "visual": "robot",
     "text": "亡语：召唤一个1/1的机械袋鼠宝宝。",
     "sourceId": "BOT_445",
     "dbfId": 48886,
@@ -1145,7 +1103,6 @@
   {
     "id": "BOT_537",
     "name": "机械蛋",
-    "visual": "robot",
     "text": "亡语：召唤一个8/8的机械暴龙。",
     "sourceId": "BOT_537",
     "dbfId": 49169,
@@ -1169,7 +1126,6 @@
   {
     "id": "BOT_606",
     "name": "爆爆机器人",
-    "visual": "robot",
     "text": "亡语：随机对一个敌方随从造成4点伤害。",
     "sourceId": "BOT_606",
     "dbfId": 49279,
@@ -1194,7 +1150,6 @@
   {
     "id": "BOT_911",
     "name": "吵吵模组",
-    "visual": "robot",
     "text": "磁力 圣盾 嘲讽",
     "keywords": [
       "shield",
@@ -1213,7 +1168,6 @@
   {
     "id": "BRM_006",
     "name": "小鬼首领",
-    "visual": "knight",
     "text": "每当该随从受到伤害，召唤一个1/1的小鬼。",
     "sourceId": "BRM_006",
     "dbfId": 2288,
@@ -1237,7 +1191,6 @@
   {
     "id": "BT_010",
     "name": "邪鳍导航员",
-    "visual": "knight",
     "text": "战吼：使你的其他鱼人获得+1/+1。",
     "sourceId": "BT_010",
     "dbfId": 56393,
@@ -1269,7 +1222,6 @@
   {
     "id": "CFM_315",
     "name": "雄斑虎",
-    "visual": "fox",
     "text": "战吼：召唤一个1/1的雌斑虎。",
     "sourceId": "CFM_315",
     "dbfId": 40426,
@@ -1293,7 +1245,6 @@
   {
     "id": "CFM_316",
     "name": "瘟疫鼠群",
-    "visual": "fox",
     "text": "亡语：召唤若干个1/1的老鼠，数量等同于该随从的攻击力。",
     "sourceId": "CFM_316",
     "dbfId": 40428,
@@ -1318,7 +1269,6 @@
   {
     "id": "CFM_610",
     "name": "魔瘾结晶者",
-    "visual": "knight",
     "text": "战吼：使你的所有恶魔获得+1/+1。",
     "sourceId": "CFM_610",
     "dbfId": 40391,
@@ -1349,7 +1299,6 @@
   {
     "id": "CFM_816",
     "name": "兔妖教头",
-    "visual": "knight",
     "text": "战吼：使一个友方野兽获得+2/+2。",
     "sourceId": "CFM_816",
     "dbfId": 40641,
@@ -1381,7 +1330,6 @@
   {
     "id": "DAL_077",
     "name": "毒鳍鱼人",
-    "visual": "knight",
     "text": "战吼：使一个友方鱼人获得剧毒。",
     "sourceId": "DAL_077",
     "dbfId": 52277,
@@ -1406,7 +1354,6 @@
   {
     "id": "DAL_575",
     "name": "卡德加",
-    "visual": "knight",
     "text": "你的召唤随从的卡牌召唤数量翻倍。",
     "sourceId": "DAL_575",
     "dbfId": 52502,
@@ -1429,7 +1376,6 @@
   {
     "id": "DS1_070",
     "name": "驯兽师",
-    "visual": "knight",
     "text": "战吼：使一个友方野兽获得+2/+2和嘲讽。",
     "sourceId": "DS1_070",
     "dbfId": 1003,
@@ -1462,7 +1408,6 @@
   {
     "id": "EX1_062",
     "name": "老瞎眼",
-    "visual": "knight",
     "text": "冲锋，在战场上每有一个其他鱼人便获得+1攻击力。",
     "keywords": [
       "charge"
@@ -1491,7 +1436,6 @@
   {
     "id": "EX1_093",
     "name": "阿古斯防御者",
-    "visual": "knight",
     "text": "战吼：使相邻的随从获得+1/+1和嘲讽。",
     "sourceId": "EX1_093",
     "dbfId": 763,
@@ -1520,7 +1464,6 @@
   {
     "id": "EX1_103",
     "name": "寒光先知",
-    "visual": "knight",
     "text": "战吼：使你的其他鱼人获得+2生命值。",
     "sourceId": "EX1_103",
     "dbfId": 453,
@@ -1548,7 +1491,6 @@
   {
     "id": "EX1_185",
     "name": "攻城恶魔",
-    "visual": "knight",
     "text": "嘲讽 你的其他恶魔获得+1攻击力。",
     "keywords": [
       "taunt"
@@ -1574,7 +1516,6 @@
   {
     "id": "EX1_506",
     "name": "鱼人猎潮者",
-    "visual": "knight",
     "text": "战吼：召唤一个1/1的鱼人斥候。",
     "sourceId": "EX1_506",
     "dbfId": 976,
@@ -1598,7 +1539,6 @@
   {
     "id": "EX1_507",
     "name": "鱼人领军",
-    "visual": "knight",
     "text": "你的其他鱼人获得+2攻击力。",
     "sourceId": "EX1_507",
     "dbfId": 1063,
@@ -1621,7 +1561,6 @@
   {
     "id": "EX1_509",
     "name": "鱼人招潮者",
-    "visual": "knight",
     "text": "每当你召唤一个鱼人，便获得+1攻击力。",
     "sourceId": "EX1_509",
     "dbfId": 475,
@@ -1648,7 +1587,6 @@
   {
     "id": "EX1_531",
     "name": "食腐土狼",
-    "visual": "fox",
     "text": "每当一个友方野兽死亡时，便获得+2/+1。",
     "sourceId": "EX1_531",
     "dbfId": 1281,
@@ -1679,7 +1617,6 @@
   {
     "id": "EX1_534",
     "name": "长鬃草原狮",
-    "visual": "fox",
     "text": "亡语：召唤两只2/2的土狼。",
     "sourceId": "EX1_534",
     "dbfId": 1261,
@@ -1703,7 +1640,6 @@
   {
     "id": "EX1_556",
     "name": "麦田傀儡",
-    "visual": "robot",
     "text": "亡语：召唤一个2/1的损坏的傀儡。",
     "sourceId": "EX1_556",
     "dbfId": 778,
@@ -1727,7 +1663,6 @@
   {
     "id": "EX1_577",
     "name": "比斯巨兽",
-    "visual": "fox",
     "text": "亡语：为你的对手召唤1个3/3的芬克·恩霍尔。",
     "sourceId": "EX1_577",
     "dbfId": 962,
@@ -1752,7 +1687,6 @@
   {
     "id": "FP1_010",
     "name": "迈克斯纳",
-    "visual": "fox",
     "text": "剧毒",
     "keywords": [
       "poisonous"
@@ -1770,7 +1704,6 @@
   {
     "id": "FP1_024",
     "name": "蹒跚的食尸鬼",
-    "visual": "knight",
     "text": "嘲讽，亡语：对所有随从造成1点伤害。",
     "keywords": [
       "taunt"
@@ -1798,7 +1731,6 @@
   {
     "id": "FP1_031",
     "name": "瑞文戴尔男爵",
-    "visual": "knight",
     "text": "你的随从的亡语将触发两次。",
     "sourceId": "FP1_031",
     "dbfId": 1915,
@@ -1821,7 +1753,6 @@
   {
     "id": "GVG_021",
     "name": "玛尔加尼斯",
-    "visual": "knight",
     "text": "你的其他恶魔获得+2/+2。你的英雄获得免疫。",
     "sourceId": "GVG_021",
     "dbfId": 1986,
@@ -1850,7 +1781,6 @@
   {
     "id": "GVG_027",
     "name": "钢铁武道家",
-    "visual": "robot",
     "text": "在你的回合结束时，使另一个友方机械获得+2/+2。",
     "sourceId": "GVG_027",
     "dbfId": 1992,
@@ -1882,7 +1812,6 @@
   {
     "id": "GVG_048",
     "name": "金刚刃牙兽",
-    "visual": "robot",
     "text": "战吼：使你的其他机械获得+2攻击力。",
     "sourceId": "GVG_048",
     "dbfId": 2016,
@@ -1910,7 +1839,6 @@
   {
     "id": "GVG_055",
     "name": "废旧螺栓机甲",
-    "visual": "robot",
     "text": "战吼：使一个友方机械获得+2/+2。",
     "sourceId": "GVG_055",
     "dbfId": 2023,
@@ -1942,7 +1870,6 @@
   {
     "id": "GVG_100",
     "name": "漂浮观察者",
-    "visual": "knight",
     "text": "每当你的英雄在你的回合受到伤害，便获得+2/+2。",
     "sourceId": "GVG_100",
     "dbfId": 2068,
@@ -1970,7 +1897,6 @@
   {
     "id": "GVG_106",
     "name": "回收机器人",
-    "visual": "robot",
     "text": "每当一个友方机械死亡，便获得+2/+2。",
     "sourceId": "GVG_106",
     "dbfId": 2074,
@@ -2001,7 +1927,6 @@
   {
     "id": "GVG_113",
     "name": "死神4000型",
-    "visual": "robot",
     "text": "同时对其攻击目标相邻的随从造成伤害。",
     "sourceId": "GVG_113",
     "dbfId": 2081,
@@ -2019,7 +1944,6 @@
   {
     "id": "ICC_029",
     "name": "深蓝刃鳞龙人",
-    "visual": "knight",
     "text": "在你的回合结束时，随机使另一个友方随从获得+3攻击力。",
     "sourceId": "ICC_029",
     "dbfId": 42442,
@@ -2043,7 +1967,6 @@
   {
     "id": "ICC_038",
     "name": "正义保护者",
-    "visual": "knight",
     "text": "嘲讽 圣盾",
     "keywords": [
       "shield",
@@ -2061,7 +1984,6 @@
   {
     "id": "ICC_807",
     "name": "硬壳清道夫",
-    "visual": "knight",
     "text": "战吼：使你具有嘲讽的随从获得+2/+2。",
     "sourceId": "ICC_807",
     "dbfId": 43022,
@@ -2089,7 +2011,6 @@
   {
     "id": "ICC_858",
     "name": "浴火者伯瓦尔",
-    "visual": "knight",
     "text": "圣盾 在一个友方随从失去圣盾后，获得+2攻击力。",
     "keywords": [
       "shield"
@@ -2117,7 +2038,6 @@
   {
     "id": "KAR_005",
     "name": "慈祥的外婆",
-    "visual": "fox",
     "text": "亡语：召唤一只3/2的大灰狼。",
     "sourceId": "KAR_005",
     "dbfId": 39481,
@@ -2141,7 +2061,6 @@
   {
     "id": "KAR_095",
     "name": "机械动物管理员",
-    "visual": "robot",
     "text": "战吼：随机使一个友方野兽，龙和鱼人获得+1/+1。",
     "sourceId": "KAR_095",
     "dbfId": 39839,
@@ -2175,7 +2094,6 @@
   {
     "id": "KAR_702",
     "name": "展览馆法师",
-    "visual": "knight",
     "text": "战吼：随机使一个友方野兽，龙和鱼人获得+2/+2。",
     "sourceId": "KAR_702",
     "dbfId": 39269,
@@ -2209,7 +2127,6 @@
   {
     "id": "LOE_077",
     "name": "布莱恩·铜须",
-    "visual": "knight",
     "text": "你的战吼会触发两次。",
     "sourceId": "LOE_077",
     "dbfId": 2949,
@@ -2232,7 +2149,6 @@
   {
     "id": "LOOT_013",
     "name": "粗俗的矮劣魔",
-    "visual": "knight",
     "text": "嘲讽，战吼：对你的英雄造成2点伤害。",
     "keywords": [
       "taunt"
@@ -2255,7 +2171,6 @@
   {
     "id": "LOOT_078",
     "name": "洞穴多头蛇",
-    "visual": "fox",
     "text": "同时对其攻击目标相邻的随从造成伤害。",
     "sourceId": "LOOT_078",
     "dbfId": 43358,
@@ -2272,7 +2187,6 @@
   {
     "id": "LOOT_368",
     "name": "虚空领主",
-    "visual": "knight",
     "text": "嘲讽，亡语：召唤三个1/3并具有嘲讽的恶魔。",
     "keywords": [
       "taunt"
@@ -2299,7 +2213,6 @@
   {
     "id": "OG_216",
     "name": "寄生恶狼",
-    "visual": "fox",
     "text": "亡语：召唤两只1/1的蜘蛛。",
     "sourceId": "OG_216",
     "dbfId": 38734,
@@ -2323,7 +2236,6 @@
   {
     "id": "OG_221",
     "name": "无私的英雄",
-    "visual": "knight",
     "text": "亡语：随机使一个友方随从获得圣盾。",
     "sourceId": "OG_221",
     "dbfId": 38740,
@@ -2348,7 +2260,6 @@
   {
     "id": "OG_256",
     "name": "恩佐斯的子嗣",
-    "visual": "knight",
     "text": "亡语：使你的所有随从获得+1/+1。",
     "sourceId": "OG_256",
     "dbfId": 38797,
@@ -2376,7 +2287,6 @@
   {
     "id": "TRL_232",
     "name": "铁皮恐角龙",
-    "visual": "fox",
     "text": "超杀：召唤一个5/5的铁皮小恐龙。",
     "sourceId": "TRL_232",
     "dbfId": 49973,
@@ -2400,7 +2310,6 @@
   {
     "id": "UNG_073",
     "name": "石塘猎人",
-    "visual": "knight",
     "text": "战吼：使一个友方鱼人获得+1/+1。",
     "sourceId": "UNG_073",
     "dbfId": 41245,
@@ -2432,7 +2341,6 @@
   {
     "id": "YOD_026",
     "name": "邪魔仆从",
-    "visual": "knight",
     "text": "亡语：随机使一个友方随从获得该随从的攻击力。",
     "sourceId": "YOD_026",
     "dbfId": 56112,

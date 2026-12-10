@@ -1,5 +1,4 @@
 import { economy, units } from '@autobattler/content'
-import type { VisualId } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, UnitView } from '@autobattler/protocol'
 import {
@@ -39,15 +38,15 @@ interface Effect {
 
 interface Actor {
   unit: UnitView
-  visual: VisualId
   slot: number
   friendly: boolean
   home: Vector3
   root: Group
   pivot: Group
-  marker: Mesh
+  marker?: Mesh
   character?: Character
   shield: ReturnType<typeof makeRing>
+  gilding: ReturnType<typeof makeRing>
   pulse: ReturnType<typeof makeRing>
   label: HTMLElement
   attackLabel: HTMLElement
@@ -106,6 +105,7 @@ export class BattleScene {
   private readonly arena: Group
   private readonly labels: HTMLDivElement
   private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
+  private readonly goldRing = makeRing(0.735, 0.758, 0xf7c56c, 0.94)
   private readonly playTargets = Array.from({ length: BOARD_SIZE }, (_, slot) => {
     const ring = makeRing(0.79, 0.87, 0xa4e0bd, 0.93)
     ring.position.copy(slotCenter(slot, true))
@@ -114,7 +114,6 @@ export class BattleScene {
     return ring
   })
   private readonly assets = new CharacterLibrary()
-  private readonly requested = new Set<VisualId>()
   private readonly actors = new Map<string, Actor>()
   private readonly retiring = new Map<string, Actor>()
   private readonly shadowGeometry = new PlaneGeometry(1.78, 1.47)
@@ -248,9 +247,8 @@ export class BattleScene {
     }
     for (const actor of this.actors.values()) {
       if (!actor.friendly || !actor.character) continue
-      const home = actor.home
-      this.hitBox.min.set(home.x - 0.55, home.y, home.z - 0.49)
-      this.hitBox.max.set(home.x + 0.55, home.y + actor.character.height, home.z + 0.49)
+      actor.pivot.updateWorldMatrix(true, false)
+      this.hitBox.copy(actor.character.bounds).expandByScalar(0.07).applyMatrix4(actor.pivot.matrixWorld)
       const hit = ray.intersectBox(this.hitBox, this.hitPoint)
       if (!hit) continue
       const distance = ray.origin.distanceToSquared(hit)
@@ -273,7 +271,7 @@ export class BattleScene {
     this.actors.clear()
     this.retiring.clear()
     this.assets.dispose()
-    disposeVisualResources(this.arena, this.selection, ...this.playTargets)
+    disposeVisualResources(this.arena, this.selection, this.goldRing, ...this.playTargets)
     this.shadowGeometry.dispose()
     this.shadowMaterial.map?.dispose()
     this.shadowMaterial.dispose()
@@ -332,11 +330,10 @@ export class BattleScene {
   }
 
   private upsert(unit: UnitView, slot: number, friendly: boolean): Actor {
-    const visual = units[unit.unitId]?.visual ?? 'knight'
     let actor = this.actors.get(unit.id)
-    if (!actor || actor.visual !== visual) {
+    if (!actor || actor.unit.unitId !== unit.unitId) {
       if (actor) this.remove(actor)
-      actor = this.createActor(unit, visual, slot, friendly)
+      actor = this.createActor(unit, slot, friendly)
       this.actors.set(unit.id, actor)
     }
     actor.unit = unit
@@ -354,21 +351,34 @@ export class BattleScene {
     actor.label.dataset.slot = String(slot)
   }
 
-  private createActor(unit: UnitView, visual: VisualId, slot: number, friendly: boolean): Actor {
+  private createActor(unit: UnitView, slot: number, friendly: boolean): Actor {
     const root = new Group()
     const pivot = new Group()
-    const marker = new Mesh(this.markerGeometry, this.markerMaterial)
-    marker.position.y = 0.25
+    let character: Character | undefined
+    try {
+      character = this.assets.create(unit.unitId)
+    } catch (error) {
+      console.warn(`Could not build 3D unit ${unit.unitId}.`, error)
+    }
+    let marker: Mesh | undefined
+    if (character) {
+      pivot.add(character.model)
+    } else {
+      marker = new Mesh(this.markerGeometry, this.markerMaterial)
+      marker.position.y = 0.25
+      pivot.add(marker)
+    }
     const shadow = new Mesh(this.shadowGeometry, this.shadowMaterial)
     shadow.rotation.x = -Math.PI / 2
     shadow.position.y = 0.007
     const shield = makeRing(0.61, 0.70, 0xadede1, 0.78)
     shield.position.y = 0.016
+    const gilding = this.goldRing.clone()
+    gilding.position.y = 0.018
     const pulse = makeRing(0.52, 0.66, color.hit, 0)
     pulse.position.y = 0.024
     pulse.visible = false
-    pivot.add(marker)
-    root.add(shadow, shield, pulse, pivot)
+    root.add(shadow, shield, gilding, pulse, pivot)
     this.scene.add(root)
 
     const label = document.createElement('span')
@@ -383,28 +393,10 @@ export class BattleScene {
     label.append(attackLabel, healthLabel, keywordLabel)
     this.labels.append(label)
 
-    const actor: Actor = {
-      unit, visual, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, shield, pulse,
+    return {
+      unit, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, character, shield, gilding, pulse,
       label, attackLabel, healthLabel, keywordLabel,
     }
-    this.attachCharacter(actor)
-    if (!actor.character && !this.requested.has(visual)) {
-      this.requested.add(visual)
-      void this.assets.load(visual).then(asset => {
-        if (!asset || this.disposed) return
-        for (const active of this.actors.values()) if (active.visual === visual) this.attachCharacter(active)
-        for (const retiring of this.retiring.values()) if (retiring.visual === visual) this.attachCharacter(retiring)
-      })
-    }
-    return actor
-  }
-
-  private attachCharacter(actor: Actor): void {
-    const asset = this.assets.get(actor.visual)
-    if (!asset || actor.character) return
-    actor.character = new Character(asset)
-    actor.pivot.add(actor.character.model)
-    actor.marker.removeFromParent()
   }
 
   private stats(actor: Actor): void {
@@ -412,12 +404,14 @@ export class BattleScene {
     actor.attackLabel.textContent = `${actor.unit.attack}\u202f⚔\uFE0E`
     actor.healthLabel.textContent = `${actor.unit.health}\u202f♥\uFE0E`
     actor.shield.visible = keywords.includes('shield')
+    actor.gilding.visible = actor.unit.golden
     const poisonous = keywords.includes('poisonous')
     const indicators = [poisonous && '毒', keywords.includes('taunt') && '嘲', keywords.includes('reborn') && '复']
     actor.keywordLabel.textContent = indicators.filter(Boolean).join(' · ')
     actor.keywordLabel.hidden = !actor.keywordLabel.textContent
     actor.label.classList.toggle('poisonous', poisonous)
     actor.label.toggleAttribute('data-golden', actor.unit.golden)
+    actor.character?.setGolden(actor.unit.golden)
   }
 
   private remove(actor: Actor): void {
@@ -477,7 +471,10 @@ export class BattleScene {
         actor.retired = { kind: 'death', at: time, duration: beatMs * 0.55 }
         actor.label.hidden = true
         actor.shield.visible = false
+        actor.gilding.visible = false
         this.actors.delete(actor.unit.id)
+        const previous = this.retiring.get(actor.unit.id)
+        if (previous) this.remove(previous)
         this.retiring.set(actor.unit.id, actor)
         break
     }
@@ -530,6 +527,7 @@ export class BattleScene {
     let progress = 0
     let yaw = actor.friendly ? 0.45 : -0.31
     let tilt = 0
+    let retreating = false
     let scale = actor.unit.golden ? 1.06 : 1
     this.positionAt(actor, time, root.position)
     const target = attack && attack.attackerId === actor.unit.id
@@ -551,6 +549,7 @@ export class BattleScene {
         progress = (phase - 0.24) / 0.43
       } else {
         pose = 'run'
+        retreating = phase > 0.67
         progress = (phase * 2.25) % 1
       }
     }
@@ -563,7 +562,6 @@ export class BattleScene {
       if (effect.kind === 'death') {
         pose = 'death'
         progress = clamp01(age / 0.79)
-        if (actor.visual === 'fox') tilt = smooth(age / 0.52) * 1.38
         root.position.y -= smooth((age - 0.44) / 0.56) * 0.71
         scale *= 1 - smooth((age - 0.40) / 0.60) * 0.99
       } else if (effect.kind === 'summon') {
@@ -582,8 +580,8 @@ export class BattleScene {
 
     pivot.rotation.set(tilt, yaw, 0, 'YXZ')
     pivot.scale.setScalar(scale)
-    actor.character?.sample(pose, progress, idleSeconds)
-    actor.marker.rotation.y = idleSeconds * 1.1
+    actor.character?.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
+    if (actor.marker) actor.marker.rotation.y = idleSeconds * 1.1
     if (!actor.retired) {
       const pos = this.projected.copy(root.position)
       pos.z += 0.81

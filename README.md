@@ -49,4 +49,6 @@ corepack pnpm start
 
 修改源表、卡牌效果或补充数据后，运行 `corepack pnpm content:import` 生成运行数据，再运行 `corepack pnpm test` 校验。 [逐卡效果](packages/content/source/effects-48705.mjs) · [金色和衍生物数据](packages/content/source/supplement-48705-zhCN.json)
 
-鲭鱼圣者的金色基础属性按原卡翻倍，触发规则沿用普通版本。其余金色效果使用 48705 或文本相同的后续版本记录。三连和金色姆诺兹多的战吼都将金色随从直接置入待命区。随从共用三款样例模型。 [商店数据](packages/content/src/recruits.json) · [模型授权](apps/client/public/models/CREDITS.md)
+鲭鱼圣者的金色基础属性按原卡翻倍，触发规则沿用普通版本。其余金色效果使用 48705 或文本相同的后续版本记录。三连和金色姆诺兹多的战吼都将金色随从直接置入待命区。 [商店数据](packages/content/src/recruits.json)
+
+92 名商店随从与 16 种可上场衍生物各有独立的 3D 造型，按随从 ID 绑定模型。活性孢子效果也有独立模型定义。角色以分件网格表现鳞片、甲片、毛束和机械结构，四足、飞行、滑行等体型使用对应动作，金色随从的饰件会变为金色。 [模型定义](apps/client/src/scene/models) · [模型来源](apps/client/public/models/CREDITS.md)

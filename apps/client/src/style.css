@@ -141,9 +141,9 @@ h1, h2, p, ul { margin: 0; }
 .offer .price { font-size: 11px; color: var(--gold); }
 .offer:hover:enabled { border-color: var(--accent-border); background: var(--surface-active); }
 .offer:disabled { opacity: .78; }
-.offer.portrait-fox { background: linear-gradient(133deg, #352a50, var(--surface) 86%); }
-.offer.portrait-robot { background: linear-gradient(133deg, #223d56, var(--surface) 86%); }
-.offer.portrait-knight { background: linear-gradient(133deg, #2b3158, var(--surface) 86%); }
+.offer[data-race] { background: linear-gradient(133deg, #2b3158, var(--surface) 86%); }
+.offer[data-race='BEAST'] { background: linear-gradient(133deg, #352a50, var(--surface) 86%); }
+.offer[data-race='MECHANICAL'] { background: linear-gradient(133deg, #223d56, var(--surface) 86%); }
 .offer.empty-offer { border-style: dashed; color: var(--muted); font-size: 12px; text-align: center; display: grid; place-content: center; }
 
 .recruit-choice { border-color: #856841; }
