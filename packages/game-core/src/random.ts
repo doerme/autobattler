@@ -7,6 +7,6 @@ export function shopSeed(seed: number): number {
   return (seed ^ 0x27d4eb2d) >>> 0
 }
 
-export function battleSeed(seed: number, round: number, left: number, right: number): number {
-  return (seed ^ Math.imul(round, 0x9e3779b1) ^ Math.imul(left * 4 + right + 1, 0x27d4eb2d)) >>> 0
+export function battleSeed(seed: number, round: number, left: number, right: number, playerCount: number): number {
+  return (seed ^ Math.imul(round, 0x9e3779b1) ^ Math.imul(left * playerCount + right + 1, 0x27d4eb2d)) >>> 0
 }

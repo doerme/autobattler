@@ -1,14 +1,24 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 export const BOARD_SIZE = 7
+export const MAX_PLAYERS = 8
+export const HOST_SEAT = 0
+export const LEGACY_PLAYER_COUNT = 4
 
 const id = z.string().min(1).max(100)
 const index = z.number().int().min(0).max(BOARD_SIZE - 1)
 const phaseId = z.number().int().positive()
 const seed = z.number().int().min(0).max(0xffffffff)
+const seat = z.number().int().min(0).max(MAX_PLAYERS - 1)
+const guestSeat = seat.min(HOST_SEAT + 1)
+const playerKind = z.enum(['ai', 'human'])
+const roomId = z.uuid()
+const token = z.string().regex(/^[a-f0-9]{64}$/)
 export const createRoomSchema = z.strictObject({ seed: seed.optional() })
-export const sessionSchema = z.strictObject({ roomId: z.uuid(), token: z.string().length(64) })
+export const sessionSchema = z.strictObject({ roomId, token })
+export const inviteSchema = z.strictObject({ seat: guestSeat, token })
+export const inviteLinkSchema = inviteSchema.extend({ roomId })
 
 export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('BuyUnit'), slot: index, offerId: id }),
@@ -21,12 +31,19 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('Ready') }),
 ])
 
+const lobbyCommandSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('SetSeat'), seat: guestSeat, kind: playerKind }),
+  z.strictObject({ type: z.literal('CreateInvite'), seat: guestSeat }),
+  z.strictObject({ type: z.literal('StartMatch') }),
+])
+
 const commandMessage = z.strictObject({
-  type: z.literal('Command'), commandId: id, phaseId, command: commandSchema,
+  type: z.literal('Command'), commandId: id, phaseId: z.number().int().nonnegative(),
+  command: z.union([commandSchema, lobbyCommandSchema]),
 })
 
 export const clientMessageSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('Join'), token: z.string().length(64), protocolVersion: z.number().int() }),
+  z.strictObject({ type: z.literal('Join'), token, protocolVersion: z.number().int() }),
   commandMessage,
 ])
 
@@ -36,7 +53,6 @@ const unitSchema = z.strictObject({
   golden: z.boolean(), keywords: z.array(keywordSchema),
 })
 const board = z.array(unitSchema.nullable()).length(BOARD_SIZE)
-const seat = z.number().int().min(0).max(3)
 
 export const combatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('Attack'), attackerId: id, targetId: id }),
@@ -55,6 +71,13 @@ const battleSchema = z.strictObject({
   events: z.array(combatEventSchema),
 })
 
+const lobbySnapshotSchema = z.strictObject({
+  type: z.literal('Lobby'), phaseId: z.literal(0),
+  protocolVersion: z.literal(PROTOCOL_VERSION), contentVersion: z.string(),
+  you: z.strictObject({ seat }),
+  players: z.array(z.strictObject({ seat, kind: playerKind, joined: z.boolean() })).length(MAX_PLAYERS),
+})
+
 export const snapshotSchema = z.strictObject({
   type: z.literal('Snapshot'),
   phase: z.enum(['recruit', 'combat', 'finished']), phaseId, round: z.number().int().positive(),
@@ -66,9 +89,9 @@ export const snapshotSchema = z.strictObject({
     board, bench: z.array(unitSchema).max(BOARD_SIZE),
   }),
   players: z.array(z.strictObject({
-    seat, name: z.string(), health: z.number().int().nonnegative(),
-    tier: z.number().int().positive(), rank: z.number().int().positive().nullable(),
-  })).length(4),
+    seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
+    tier: z.number().int().positive(), rank: z.number().int().min(1).max(MAX_PLAYERS).nullable(),
+  })).refine(players => players.length === MAX_PLAYERS || players.length === LEGACY_PLAYER_COUNT),
   battle: battleSchema.nullable(),
 })
 
@@ -77,12 +100,17 @@ export const receiptSchema = z.discriminatedUnion('accepted', [
   z.strictObject({ type: z.literal('Receipt'), commandId: id, accepted: z.literal(false), reason: z.string() }),
 ])
 
+const inviteMessageSchema = inviteSchema.extend({ type: z.literal('Invite') })
 export const serverMessageSchema = z.union([
-  snapshotSchema, receiptSchema, z.strictObject({ type: z.literal('Error'), message: z.string() }),
+  lobbySnapshotSchema, snapshotSchema, inviteMessageSchema, receiptSchema,
+  z.strictObject({ type: z.literal('Error'), message: z.string() }),
 ])
 
 export type Session = z.infer<typeof sessionSchema>
+export type PlayerKind = z.infer<typeof playerKind>
+export type Invite = z.infer<typeof inviteSchema>
 export type Command = z.infer<typeof commandSchema>
+export type LobbyCommand = z.infer<typeof lobbyCommandSchema>
 export type CommandMessage = z.infer<typeof commandMessage>
 export type Receipt = z.infer<typeof receiptSchema>
 export type Keyword = z.infer<typeof keywordSchema>
@@ -90,4 +118,6 @@ export type UnitView = z.infer<typeof unitSchema>
 export type ShopOffer = NonNullable<z.infer<typeof snapshotSchema>['you']['shop'][number]>
 export type CombatEvent = z.infer<typeof combatEventSchema>
 export type BattleView = z.infer<typeof battleSchema>
+export type LobbySnapshot = z.infer<typeof lobbySnapshotSchema>
 export type Snapshot = z.infer<typeof snapshotSchema>
+export type ServerMessage = z.infer<typeof serverMessageSchema>

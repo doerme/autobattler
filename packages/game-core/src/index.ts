@@ -1,11 +1,11 @@
 import { CONTENT_VERSION, economy, recruitUnits, units } from '@autobattler/content'
-import { BOARD_SIZE, PROTOCOL_VERSION } from '@autobattler/protocol'
-import type { BattleView, Command, ShopOffer, Snapshot, UnitView } from '@autobattler/protocol'
+import { BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION } from '@autobattler/protocol'
+import type { BattleView, Command, PlayerKind, ShopOffer, Snapshot, UnitView } from '@autobattler/protocol'
 import { simulateBattle } from './combat.ts'
 import { battleSeed, nextInt, shopSeed } from './random.ts'
 
 export { simulateBattle } from './combat.ts'
-export const RULES_VERSION = '0.1.0'
+export const RULES_VERSION = '0.2.0'
 
 interface OwnedUnit extends UnitView {
   copies: number
@@ -14,6 +14,8 @@ interface OwnedUnit extends UnitView {
 interface Player {
   seat: number
   name: string
+  kind: PlayerKind
+  ready: boolean
   health: number
   gold: number
   tier: number
@@ -46,7 +48,7 @@ export interface MatchState {
   ghost: Ghost | null
 }
 
-const playerNames = ['你', '铸匠布林', '巡林者维拉', '守夜人奥伦']
+const botNames = ['铸匠布林', '巡林者维拉', '守夜人奥伦', '铁卫卡恩', '驯兽师米娅', '炼金师诺拉', '航海家雷恩']
 
 function view({ id, unitId, attack, health, golden, keywords }: OwnedUnit): UnitView {
   return { id, unitId, attack, health, golden, keywords: [...keywords] }
@@ -95,6 +97,7 @@ function startRecruit(state: MatchState, now: number) {
 
   // Release old offers for every un-frozen shop before drawing any new ones.
   for (const player of state.players) {
+    player.ready = false
     if (player.rank !== null) continue
     if (!player.frozen) returnShop(state, player)
     player.frozen = false
@@ -108,15 +111,19 @@ function startRecruit(state: MatchState, now: number) {
   for (const player of state.players) if (player.rank === null) fillShop(state, player)
 }
 
-export function createMatch(seed: number, now: number): MatchState {
+export function createMatch(seed: number, now: number, humanSeats: readonly number[] = [HOST_SEAT]): MatchState {
   const state: MatchState = {
     seed, random: shopSeed(seed), nextId: 0, round: 1, phase: 'recruit', phaseId: 0, deadline: null,
     battleStartedAt: null, battles: [], ghost: null,
     pool: Object.fromEntries(recruitUnits.map(unit => [unit.id, economy.copies[unit.tier - 1]])),
-    players: playerNames.map((name, seat) => ({
-      name, seat, health: economy.startingHealth, gold: 0, tier: 1, upgradeCost: economy.upgrade[0],
-      rank: null, frozen: false, shop: [], bench: [], board: Array<null>(BOARD_SIZE).fill(null),
-    })),
+    players: Array.from({ length: MAX_PLAYERS }, (_, seat): Player => {
+      const kind = humanSeats.includes(seat) ? 'human' : 'ai'
+      const name = seat === HOST_SEAT ? '房主' : kind === 'human' ? `玩家 ${seat + 1}` : botNames[seat - 1]
+      return {
+        name, seat, kind, ready: false, health: economy.startingHealth, gold: 0, tier: 1, upgradeCost: economy.upgrade[0],
+        rank: null, frozen: false, shop: [], bench: [], board: Array<null>(BOARD_SIZE).fill(null),
+      }
+    }),
   }
   startRecruit(state, now)
   return state
@@ -282,26 +289,30 @@ function recruitBot(state: MatchState, player: Player) {
 
 function startCombat(state: MatchState, now: number) {
   const active = state.players.filter(player => player.rank === null)
-  for (const bot of active.filter(player => player.seat !== 0)) recruitBot(state, bot)
+  for (const player of active) if (player.kind === 'ai') recruitBot(state, player)
 
   function battle(left: Player, right: Pick<Player, 'seat' | 'tier'>, rightBoard: (UnitView | null)[], ghost = false) {
     return simulateBattle(boardView(left.board), rightBoard, left.seat, right.seat, ghost ? right.seat : null,
-      left.tier, right.tier, battleSeed(state.seed, state.round, left.seat, right.seat))
+      left.tier, right.tier, battleSeed(state.seed, state.round, left.seat, right.seat, state.players.length))
   }
 
   const battles: BattleView[] = []
-  if (active.length === 4) {
-    const rotation = 1 + (state.round - 1) % 3
-    const left = active[0]
-    const right = active[rotation]
-    const rest = active.filter(player => player !== left && player !== right)
-    battles.push(battle(left, right, boardView(right.board)), battle(rest[0], rest[1], boardView(rest[1].board)))
-  } else {
-    if (active.length === 3 && state.ghost) {
-      const [player] = active.splice((state.round - 1) % active.length, 1)
-      battles.push(battle(player, state.ghost, state.ghost.board, true))
+  if (active.length >= 2) {
+    const ghost = active.length % 2 === 1 ? state.ghost : null
+    // Keep the first player or ghost fixed and rotate the remaining seats around it.
+    const rotating = ghost ? active : active.slice(1)
+    const offset = (state.round - 1) % rotating.length
+    const opponent = rotating[offset]
+    const anchor = active[0]
+    battles.push(ghost ? battle(opponent, ghost, ghost.board, true)
+      : battle(anchor, opponent, boardView(opponent.board)))
+    for (let distance = 1; distance * 2 < rotating.length; distance += 1) {
+      const next = rotating[(offset + distance) % rotating.length]
+      const previous = rotating[(offset + rotating.length - distance) % rotating.length]
+      // Keep the legacy left/right order for the second four-seat pairing.
+      const [left, right] = next.seat < previous.seat ? [next, previous] : [previous, next]
+      battles.push(battle(left, right, boardView(right.board)))
     }
-    if (active.length >= 2) battles.push(battle(active[0], active[1], boardView(active[1].board)))
   }
   const attacks = Math.max(0, ...battles.map(value => value.events.filter(event => event.type === 'Attack').length))
   state.phase = 'combat'
@@ -360,32 +371,46 @@ export function advanceMatch(state: MatchState, now: number): boolean {
 
 export function applyCommand(state: MatchState, seat: number, command: Command, now: number): string | null {
   if (state.phase !== 'recruit' || state.deadline === null || now >= state.deadline) return '招募阶段已结束。'
+  const player = state.players[seat]
+  if (!player) return '该席位已结束对局。'
+  if (player.kind !== 'human') return '只有真人玩家可以操作。'
+  if (player.rank !== null) {
+    if (command.type === 'Ready' && seat === HOST_SEAT &&
+        !state.players.some(other => other.kind === 'human' && other.rank === null)) {
+      startCombat(state, now)
+      return null
+    }
+    return '该席位已结束对局。'
+  }
   if (command.type === 'Ready') {
-    if (seat !== 0) return '只有训练局玩家可以开始战斗。'
-    startCombat(state, now)
+    player.ready = true
+    if (state.players.every(other => other.kind === 'ai' || other.rank !== null || other.ready)) startCombat(state, now)
     return null
   }
-  const player = state.players[seat]
-  if (!player || player.rank !== null) return '该席位已结束对局。'
+  if (player.ready) return '你已准备，无法继续招募。'
   if ('slot' in command && (!Number.isInteger(command.slot) || command.slot < 0 || command.slot >= BOARD_SIZE)) {
     return '无效的站位。'
   }
   return recruit(state, player, command)
 }
 
+export function battleFor(battles: readonly BattleView[], seat: number): BattleView | null {
+  return battles.find(battle => battle.ghostSeat !== seat && (battle.leftSeat === seat || battle.rightSeat === seat))
+    ?? battles[0] ?? null
+}
+
 export function snapshotFor(state: MatchState, seat: number, now: number): Snapshot {
   const player = state.players[seat]
-  const battle = state.battles.find(value => value.ghostSeat !== seat && (value.leftSeat === seat || value.rightSeat === seat))
-    ?? state.battles[0] ?? null
   return {
     type: 'Snapshot', phase: state.phase, phaseId: state.phaseId, round: state.round, deadline: state.deadline,
     battleStartedAt: state.battleStartedAt, serverTime: now,
     contentVersion: CONTENT_VERSION, rulesVersion: RULES_VERSION, protocolVersion: PROTOCOL_VERSION,
-    players: state.players.map(({ seat, name, health, tier, rank }) => ({ seat, name, health, tier, rank })),
+    players: state.players.map(({ seat, name, kind, ready, health, tier, rank }) =>
+      ({ seat, name, kind, ready, health, tier, rank })),
     you: {
       seat: player.seat, gold: player.gold, upgradeCost: player.upgradeCost, frozen: player.frozen,
       shop: player.shop.map(offer => offer && { ...offer }), board: boardView(player.board), bench: player.bench.map(view),
     },
-    battle,
+    battle: battleFor(state.battles, seat),
   }
 }

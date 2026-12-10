@@ -1,20 +1,23 @@
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { FastifyBaseLogger } from 'fastify'
 import type { WebSocket } from '@fastify/websocket'
-import { advanceMatch, applyCommand, snapshotFor } from '@autobattler/game-core'
-import { PROTOCOL_VERSION } from '@autobattler/protocol'
-import type { clientMessageSchema, CommandMessage, Receipt, Snapshot } from '@autobattler/protocol'
+import { advanceMatch, applyCommand, battleFor, createMatch, snapshotFor } from '@autobattler/game-core'
+import { HOST_SEAT, PROTOCOL_VERSION } from '@autobattler/protocol'
+import type { clientMessageSchema, CommandMessage, Invite, LobbyCommand, LobbySnapshot, Receipt, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
 import type { RoomStore, StoredRoom } from './room-store.ts'
 
-const SEAT = 0
 const TIMER_RETRY_MS = 1_000
 const MAX_TIMER_MS = 2_147_483_647
 export const REQUEST_ERROR = '服务器暂时无法处理请求，请重试。'
 
-type ServerMessage = Snapshot | Receipt | { type: 'Error'; message: string }
-
 export function hashRoomToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
+}
+
+function matchesHash(expected: string | undefined, actual: Buffer): boolean {
+  if (!expected) return false
+  const hash = Buffer.from(expected, 'hex')
+  return hash.length === actual.length && timingSafeEqual(hash, actual)
 }
 
 export function sendMessage(socket: WebSocket, message: ServerMessage) {
@@ -23,14 +26,14 @@ export function sendMessage(socket: WebSocket, message: ServerMessage) {
 
 export function rejectSocket(socket: WebSocket, code: number, message: string) {
   sendMessage(socket, { type: 'Error', message })
-  socket.close(code)
+  socket.close(code, message)
 }
 
 export class Room {
   private stored: StoredRoom
   private readonly store: RoomStore | undefined
   private readonly log: FastifyBaseLogger
-  private readonly clients = new Set<WebSocket>()
+  private readonly clients = new Map<WebSocket, number>()
   private pending: Promise<void> = Promise.resolve()
   private timer: NodeJS.Timeout | undefined
   private closing = false
@@ -42,16 +45,36 @@ export class Room {
     this.armTimer()
   }
 
-  authorizes(token: string): boolean {
-    const expected = Buffer.from(this.stored.tokenHash, 'hex')
+  private seatForToken(token: string): number {
     const actual = Buffer.from(hashRoomToken(token), 'hex')
-    return expected.length === actual.length && timingSafeEqual(expected, actual)
+    return this.stored.seats.findIndex(seat => seat.kind === 'human' && matchesHash(seat.tokenHash, actual))
   }
 
-  replay() {
+  replay(token: string) {
     return this.enqueue(() => {
-      const { seed, protocolVersion, rulesVersion, contentVersion, replay: battles } = this.stored
+      const seat = this.seatForToken(token)
+      if (seat < 0) return
+      const { seed, protocolVersion, rulesVersion, contentVersion, replay } = this.stored
+      const battles = replay.flatMap(({ round, battles }) => {
+        const battle = battleFor(battles, seat)
+        return battle ? [{ round, battle }] : []
+      })
       return { seed, protocolVersion, rulesVersion, contentVersion, battles }
+    })
+  }
+
+  claimInvite({ seat, token: inviteToken }: Invite): Promise<Session | undefined> {
+    return this.enqueue(async () => {
+      const { roomId, seats, state } = this.stored
+      const slot = seats[seat]
+      if (this.closing || state || slot?.kind !== 'human' || slot.tokenHash ||
+          !matchesHash(slot.inviteHash, Buffer.from(hashRoomToken(inviteToken), 'hex'))) return
+
+      const token = randomBytes(32).toString('hex')
+      const claimed = { kind: 'human', tokenHash: hashRoomToken(token) } as const
+      await this.commit({ ...this.stored, seats: seats.with(seat, claimed) })
+      this.broadcastSnapshot()
+      return { roomId, token }
     })
   }
 
@@ -63,22 +86,25 @@ export class Room {
           rejectSocket(socket, 4003, '协议版本不匹配，请刷新页面。')
           return
         }
-        if (!this.authorizes(message.token)) {
+        const seat = this.seatForToken(message.token)
+        const current = this.clients.get(socket)
+        if (seat < 0 || (current !== undefined && current !== seat)) {
           rejectSocket(socket, 4401, '房间凭证无效。')
           return
         }
         await this.advanceIfDue()
         if (socket.readyState !== socket.OPEN) return
-        this.clients.add(socket)
-        sendMessage(socket, snapshotFor(this.stored.state, SEAT, Date.now()))
+        this.clients.set(socket, seat)
+        sendMessage(socket, this.snapshot(seat, Date.now()))
         return
       }
 
-      if (!this.clients.has(socket)) {
+      const seat = this.clients.get(socket)
+      if (seat === undefined) {
         rejectSocket(socket, 4401, '请先加入房间。')
         return
       }
-      await this.command(socket, message)
+      await this.command(socket, seat, message)
     }).catch(err => {
       this.log.error({ err, messageType: message.type }, 'WebSocket room message failed')
       if (message.type === 'Join') rejectSocket(socket, 1011, REQUEST_ERROR)
@@ -104,8 +130,8 @@ export class Room {
 
   private armTimer(retryDelay = 0) {
     clearTimeout(this.timer)
-    const { deadline } = this.stored.state
-    if (this.closing || deadline === null) return
+    const deadline = this.stored.state?.deadline
+    if (this.closing || deadline == null) return
 
     const delay = Math.min(MAX_TIMER_MS, Math.max(deadline - Date.now(), retryDelay))
     this.timer = setTimeout(() => {
@@ -124,65 +150,121 @@ export class Room {
 
   private async advanceIfDue(): Promise<boolean> {
     const now = Date.now()
-    const { deadline } = this.stored.state
-    if (deadline === null || now < deadline) return false
+    const current = this.stored.state
+    if (!current || current.deadline === null || now < current.deadline) return false
 
-    const state = structuredClone(this.stored.state)
+    const state = structuredClone(current)
     if (!advanceMatch(state, now)) return false
-    await this.commit(state)
+    await this.commit({ ...this.stored, state })
     this.broadcastSnapshot()
     return true
   }
 
-  private async command(socket: WebSocket, { commandId, phaseId, command }: CommandMessage) {
-    const prior = this.stored.receipts.find(receipt => receipt.commandId === commandId)
+  private async command(socket: WebSocket, seat: number, { commandId, phaseId, command }: CommandMessage) {
+    const prior = this.stored.receipts.find(entry => entry.seat === seat && entry.receipt.commandId === commandId)
     if (prior) {
-      sendMessage(socket, prior)
+      sendMessage(socket, prior.receipt)
       return
     }
 
     await this.advanceIfDue()
-    let state = this.stored.state
+    const current = this.stored.state
+    let next = this.stored
+    let invite: Invite | undefined
     let reason: string | null = '对局阶段已更新，请重试。'
-    if (phaseId === state.phaseId) {
-      const candidate = structuredClone(state)
-      reason = applyCommand(candidate, SEAT, command, Date.now())
-      if (reason === null) state = candidate
+    if (phaseId === (current?.phaseId ?? 0)) {
+      if (command.type === 'SetSeat' || command.type === 'CreateInvite' || command.type === 'StartMatch') {
+        const update = this.updateLobby(seat, command)
+        if (typeof update === 'string') reason = update
+        else {
+          next = update.next
+          invite = update.invite
+          reason = null
+        }
+      } else if (current) {
+        const state = structuredClone(current)
+        reason = applyCommand(state, seat, command, Date.now())
+        if (reason === null) next = { ...next, state }
+      } else {
+        reason = '请等待房主开始对局。'
+      }
     }
     const receipt: Receipt = reason === null
       ? { type: 'Receipt', commandId, accepted: true }
       : { type: 'Receipt', commandId, accepted: false, reason }
 
-    await this.commit(state, receipt)
-    this.log.debug({ commandType: command.type, accepted: receipt.accepted, phaseId }, 'Room command committed')
+    await this.commit({ ...next, receipts: [...next.receipts, { seat, receipt }] })
+    this.log.debug({ seat, commandType: command.type, accepted: receipt.accepted, phaseId }, 'Room command committed')
+    if (invite) sendMessage(socket, { type: 'Invite', ...invite })
     sendMessage(socket, receipt)
     this.broadcastSnapshot()
   }
 
-  private async commit(state: StoredRoom['state'], receipt?: Receipt) {
-    const previous = this.stored
-    let replay = previous.replay
-    if (state.phase === 'combat' && previous.state.phase !== 'combat') {
-      const { battle } = snapshotFor(state, SEAT, Date.now())
-      if (battle) replay = [...replay, { round: state.round, battle }]
+  private updateLobby(actor: number, command: LobbyCommand): string | { next: StoredRoom; invite?: Invite } {
+    const { seats, state, seed } = this.stored
+    if (state) return '对局已开始，席位已锁定。'
+    if (actor !== HOST_SEAT) return '只有房主可以管理席位和开始对局。'
+
+    if (command.type === 'StartMatch') {
+      if (seats.some(slot => slot.kind === 'human' && !slot.tokenHash)) return '请等待真人加入，或将空席位改为 AI。'
+      const humanSeats = seats.flatMap((slot, seat) => (slot.kind === 'human' ? [seat] : []))
+      return { next: { ...this.stored, state: createMatch(seed, Date.now(), humanSeats) } }
     }
-    const next = {
-      ...previous, state, replay,
-      receipts: receipt ? [...previous.receipts, receipt] : previous.receipts,
+
+    const { seat } = command
+    const slot = seats[seat]
+    if (command.type === 'SetSeat') {
+      if (slot.kind === command.kind) return { next: this.stored }
+      return {
+        next: {
+          ...this.stored, seats: seats.with(seat, { kind: command.kind }),
+          receipts: this.stored.receipts.filter(entry => entry.seat !== seat),
+        },
+      }
+    }
+
+    if (slot.kind !== 'human' || slot.tokenHash) return '只能邀请真人加入空的真人席位。'
+    const token = randomBytes(32).toString('hex')
+    return {
+      next: { ...this.stored, seats: seats.with(seat, { kind: 'human', inviteHash: hashRoomToken(token) }) },
+      invite: { seat, token },
+    }
+  }
+
+  private async commit(next: StoredRoom) {
+    const previous = this.stored
+    const { state } = next
+    if (state?.phase === 'combat' && previous.state?.phase !== 'combat') {
+      next = { ...next, replay: [...previous.replay, { round: state.round, battles: state.battles }] }
     }
 
     // The engine mutates its input. Publish only the copy saved with its receipt and replay.
     await this.store?.save(next)
     this.stored = next
-    if (state.phaseId !== previous.state.phaseId) {
+    if (state && state.phaseId !== previous.state?.phaseId) {
       this.log.info({ round: state.round, phase: state.phase, phaseId: state.phaseId }, 'Room phase advanced')
     }
     this.armTimer()
   }
 
+  private snapshot(seat: number, now: number): LobbySnapshot | Snapshot {
+    const { state, seats, contentVersion, rulesVersion } = this.stored
+    if (state) return { ...snapshotFor(state, seat, now), rulesVersion }
+    return {
+      type: 'Lobby', phaseId: 0, protocolVersion: PROTOCOL_VERSION, contentVersion, you: { seat },
+      players: seats.map((slot, seat) => ({ seat, kind: slot.kind, joined: slot.kind === 'human' && !!slot.tokenHash })),
+    }
+  }
+
   private broadcastSnapshot() {
-    if (this.clients.size === 0) return
-    const snapshot = snapshotFor(this.stored.state, SEAT, Date.now())
-    for (const socket of this.clients) sendMessage(socket, snapshot)
+    const now = Date.now()
+    for (const [socket, seat] of this.clients) {
+      if (this.stored.seats[seat].kind === 'ai') {
+        this.clients.delete(socket)
+        rejectSocket(socket, 4401, '房主已将你的席位改为 AI。')
+      } else {
+        sendMessage(socket, this.snapshot(seat, now))
+      }
+    }
   }
 }

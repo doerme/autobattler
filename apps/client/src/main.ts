@@ -1,7 +1,9 @@
 import './style.css'
 import { CONTENT_VERSION, economy, units } from '@autobattler/content'
-import { BOARD_SIZE, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
-import type { BattleView, Command, Session, Snapshot, UnitView } from '@autobattler/protocol'
+import {
+  BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
+} from '@autobattler/protocol'
+import type { BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, Snapshot, UnitView } from '@autobattler/protocol'
 import { BattleScene } from './scene'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -9,10 +11,17 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const dom = {
+  layout: element('layout'), pageTitle: element('page-title'), pageDescription: element('page-description'),
+  workspace: element('workspace'), sidebar: element('sidebar'),
+  createRoom: element<HTMLButtonElement>('create-room'), createLabel: element('create-label'),
+  roomError: element('room-error'), roomErrorMessage: element('room-error-message'),
+  lobby: element('lobby'), lobbyTitle: element('lobby-title'), lobbySeats: element('lobby-seats'),
+  lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
   phase: element('phase'), timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'), slots: element('slots'),
   connection: element('connection'), start: element<HTMLButtonElement>('start'), ready: element<HTMLButtonElement>('ready'),
+  turnAction: element('turn-action'), readyLabel: element('ready-label'),
   hint: element('turn-hint'), players: element('players'), alive: element('alive'), selection: element('selection'),
   bench: element('bench'), benchCount: element('bench-count'), tier: element('tier'), gold: element('gold'),
   reroll: element<HTMLButtonElement>('reroll'), upgrade: element<HTMLButtonElement>('upgrade'),
@@ -20,9 +29,6 @@ const dom = {
   report: element('report'), notice: element('notice'),
 }
 
-const playerPreview = ['你', '铸匠布林', '巡林者维拉', '守夜人奥伦'].map((name, seat) => ({
-  name, seat, health: economy.startingHealth, tier: 1, rank: null,
-}))
 const roles: Record<string, string> = { NONE: '中立', BEAST: '野兽', MECHANICAL: '机械', DEMON: '恶魔', DRAGON: '龙', MURLOC: '鱼人' }
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
 const previewUnits = ['ICC_038', 'CFM_315', 'BGS_027']
@@ -36,13 +42,17 @@ previewUnits.forEach((id, i) => {
 })
 
 const storageKey = 'autobattler-training-v1'
+const initialReport = '首场战斗结束后显示对局结果。'
+const invitePrefix = '#invite='
+const openedWithInvite = location.hash.startsWith(invitePrefix)
+type RoomState = LobbySnapshot | Snapshot
 let socket: WebSocket | undefined
-let session = readSession()
-let snapshot: Snapshot | undefined
+let session = openedWithInvite ? undefined : readSession()
+let roomState: RoomState | undefined
 let joined = false
 let selectedId: string | undefined
 let selectedDrag: string | undefined
-let pending: string | undefined
+let pending: { id: string; phaseId: number; accepted: boolean } | undefined
 let battlePhase: number | undefined
 let speed = 1
 let replayAvailable = false
@@ -52,34 +62,49 @@ let retryDelay = 500
 let clockOffset = 0
 let noticeTimer: number | undefined
 let pendingTimer: number | undefined
-let creating = false
+let roomRequest: 'create' | 'join' | undefined
 let scene: BattleScene | undefined
+const invites = new Map<number, string>()
 
-try {
-  scene = new BattleScene(dom.scene, onSlot)
-  scene.setBoard(previewBoard)
-} catch (error) {
-  console.warn('3D scene unavailable.', error)
-  dom.fallback.hidden = false
-}
-
-function readSession(): Session | undefined {
+function readStoredSession(key: string): Session | undefined {
   try {
-    const parsed = sessionSchema.safeParse(JSON.parse(sessionStorage.getItem(storageKey) ?? 'null'))
+    const parsed = sessionSchema.safeParse(JSON.parse(sessionStorage.getItem(key) ?? 'null'))
     return parsed.success ? parsed.data : undefined
   } catch {
     return undefined
   }
 }
 
-function saveSession(value?: Session) {
-  session = value
+function readSession(): Session | undefined {
+  const active = readStoredSession(storageKey)
+  const roomId = new URL(location.href).searchParams.get('room')
+  if (roomId === null || roomId === active?.roomId) return active
+  const stored = readStoredSession(`${storageKey}:${roomId}`)
+  return stored?.roomId === roomId ? stored : undefined
+}
+
+function saveSession(value?: Session, activate = true) {
   try {
-    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
-    else sessionStorage.removeItem(storageKey)
+    if (value) {
+      const serialized = JSON.stringify(value)
+      sessionStorage.setItem(`${storageKey}:${value.roomId}`, serialized)
+      if (activate) sessionStorage.setItem(storageKey, serialized)
+    } else {
+      sessionStorage.removeItem(storageKey)
+      if (session) sessionStorage.removeItem(`${storageKey}:${session.roomId}`)
+    }
   } catch {
     // The match still works when this browser disables storage.
   }
+  if (activate) session = value
+}
+
+function showRoomInUrl(roomId: string, replace: boolean) {
+  const url = new URL(location.href)
+  if (url.searchParams.get('room') === roomId) return
+  url.searchParams.set('room', roomId)
+  if (replace) history.replaceState(history.state, '', url)
+  else history.pushState(history.state, '', url)
 }
 
 function notify(message: string) {
@@ -87,6 +112,11 @@ function notify(message: string) {
   dom.notice.hidden = false
   window.clearTimeout(noticeTimer)
   noticeTimer = window.setTimeout(() => { dom.notice.hidden = true }, 3800)
+}
+
+function showRoomError(message = '') {
+  dom.roomErrorMessage.textContent = message
+  dom.roomError.hidden = !message
 }
 
 function connection(message = '', isOnline = false) {
@@ -100,46 +130,153 @@ function clearPending() {
   window.clearTimeout(pendingTimer)
 }
 
-function send(command: Command) {
-  if (!snapshot || !joined || socket?.readyState !== WebSocket.OPEN || pending || snapshot.phase !== 'recruit') return
-  pending = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
-  socket.send(JSON.stringify({ type: 'Command', commandId: pending, phaseId: snapshot.phaseId, command }))
+function gameState() {
+  return roomState?.type === 'Snapshot' ? roomState : undefined
+}
+
+function ownPlayer(state: Snapshot) {
+  return state.players.find(player => player.seat === state.you.seat)
+}
+
+function canInteract() {
+  return joined && !roomRequest && !pending && socket?.readyState === WebSocket.OPEN
+}
+
+function send(command: Command | LobbyCommand) {
+  const state = roomState
+  const ws = socket
+  if (!state || !ws || !canInteract()) return
+  if (state.type === 'Snapshot' && state.phase !== 'recruit') return
+  const phaseId = state.phaseId
+  const commandId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+  const message: CommandMessage = { type: 'Command', commandId, phaseId, command }
+  ws.send(JSON.stringify(message))
+  pending = { id: commandId, phaseId, accepted: false }
   pendingTimer = window.setTimeout(() => {
     clearPending()
-    socket?.close()
+    ws.close()
   }, 5000)
   render()
 }
 
-async function startMatch() {
-  if (creating) return
-  creating = true
+async function requestSession(path: string, body: unknown, fallback: string) {
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(fallback)
+  })
+  const payload: unknown = await response.json().catch(() => undefined)
+  if (!response.ok) {
+    const message = payload && typeof payload === 'object' && 'message' in payload ? payload.message : undefined
+    throw new Error(typeof message === 'string' && message ? message : fallback)
+  }
+  const result = sessionSchema.safeParse(payload)
+  if (!result.success) throw new Error(fallback)
+  return result.data
+}
+
+function resetRoom() {
+  clearPending()
+  roomState = undefined
+  selectedId = selectedDrag = undefined
+  battlePhase = undefined
+  replayAvailable = false
+  lastReportRound = 0
+  pendingReport = undefined
+  invites.clear()
+  dom.report.textContent = initialReport
+  scene?.setBoard(previewBoard)
+}
+
+function activateSession(value: Session) {
+  saveSession(value)
+  resetRoom()
+  retryDelay = 500
+  connect(value)
+}
+
+async function createRoom() {
+  if (roomRequest) return
+  roomRequest = 'create'
+  showRoomError()
   render()
+  const fallback = '创建房间失败，请稍后重试。'
   try {
-    const response = await fetch('/api/rooms', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const value = sessionSchema.parse(await response.json())
-    clearPending()
-    saveSession(value)
-    snapshot = undefined
-    selectedId = undefined
-    battlePhase = undefined
-    replayAvailable = false
-    lastReportRound = 0
-    pendingReport = undefined
-    dom.report.textContent = '首场战斗结束后显示对局结果。'
-    scene?.setBoard(Array<null>(BOARD_SIZE).fill(null))
-    retryDelay = 500
-    connect(value)
+    const value = await requestSession('/api/rooms', {}, fallback)
+    showRoomInUrl(value.roomId, !session)
+    activateSession(value)
   } catch (error) {
-    console.warn('Could not create a match.', error)
-    notify('创建训练对局失败，请检查服务连接后重试。')
+    showRoomError(error instanceof Error ? error.message : fallback)
   } finally {
-    creating = false
+    roomRequest = undefined
+    render()
+    void joinFromFragment()
+  }
+}
+
+async function joinFromFragment() {
+  if (roomRequest) return
+  const url = new URL(location.href)
+  const fragment = url.hash
+  if (!fragment.startsWith(invitePrefix)) return
+
+  roomRequest = 'join'
+  showRoomError()
+  render()
+  const fallback = '暂时无法加入房间，请重新打开邀请链接。'
+  try {
+    let candidate: unknown
+    try {
+      candidate = JSON.parse(decodeURIComponent(fragment.slice(invitePrefix.length)))
+    } catch {
+      // An unreadable fragment fails the same validation as an invalid payload.
+    }
+    const result = inviteLinkSchema.safeParse(candidate)
+    if (!result.success) {
+      showRoomError('邀请链接格式无效，请向房主索取新的链接。')
+      return
+    }
+    const { roomId, seat, token } = result.data
+    const invite = inviteSchema.parse({ seat, token })
+    const value = await requestSession(`/api/rooms/${roomId}/join`, invite, fallback)
+    if (value.roomId !== roomId) throw new Error(fallback)
+    if (location.hash === fragment) {
+      activateSession(value)
+    } else {
+      saveSession(value, false)
+    }
+  } catch (error) {
+    if (location.hash === fragment) showRoomError(error instanceof Error ? error.message : fallback)
+  } finally {
+    roomRequest = undefined
+    if (location.hash === fragment) {
+      const current = new URL(location.href)
+      current.hash = ''
+      if (session) current.searchParams.set('room', session.roomId)
+      history.replaceState(history.state, '', current)
+      if (!session) restoreRoomFromHistory(false)
+    } else {
+      void joinFromFragment()
+    }
     render()
   }
+}
+
+function restoreRoomFromHistory(clearError = true) {
+  const next = readSession()
+  if (next?.roomId === session?.roomId && next?.token === session?.token) return
+  if (clearError) showRoomError()
+  if (next) activateSession(next)
+  else {
+    const ws = socket
+    socket = undefined
+    session = undefined
+    joined = false
+    ws?.close()
+    resetRoom()
+    connection()
+  }
+  render()
 }
 
 function connect(value: Session) {
@@ -150,6 +287,7 @@ function connect(value: Session) {
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
   const ws = new WebSocket(endpoint)
   socket = ws
+  let serverError = ''
 
   ws.addEventListener('open', () => {
     if (socket !== ws) return
@@ -163,43 +301,65 @@ function connect(value: Session) {
     if (!result.success) return
     const message = result.data
     if (message.type === 'Error') {
+      serverError = message.message
       notify(message.message)
+      if (pending) {
+        clearPending()
+        render()
+      }
       return
     }
     if (message.type === 'Receipt') {
-      if (message.commandId === pending) clearPending()
+      if (message.commandId === pending?.id) {
+        if (message.accepted) pending.accepted = true
+        else clearPending()
+      }
       if (!message.accepted) notify(message.reason)
-      render()
+      if (!pending) render()
+      return
+    }
+    if (message.type === 'Invite') {
+      if (roomState?.type !== 'Lobby' || roomState.you.seat !== HOST_SEAT) return
+      if (!roomState.players.some(player => player.seat === message.seat && player.kind === 'human' && !player.joined)) return
+      const url = new URL(location.href)
+      url.searchParams.delete('room')
+      url.hash = `invite=${encodeURIComponent(JSON.stringify({ roomId: value.roomId, seat: message.seat, token: message.token }))}`
+      invites.set(message.seat, url.href)
+      renderLobby(roomState)
       return
     }
     if (message.contentVersion !== CONTENT_VERSION) {
       connection('请刷新以更新内容版本')
       return
     }
-    clockOffset = message.serverTime - Date.now()
+    serverError = ''
     retryDelay = 500
     joined = true
     connection('已连接', true)
-    snapshot = message
-    syncArena(message)
+    roomState = message
+    if (pending && (pending.accepted || pending.phaseId !== message.phaseId)) clearPending()
+    if (message.type === 'Snapshot') {
+      invites.clear()
+      clockOffset = message.serverTime - Date.now()
+      dom.workspace.hidden = false
+      startArena()
+      syncArena(message)
+    }
     render()
   })
 
   ws.addEventListener('close', event => {
     if (socket !== ws) return
+    const reason = event.reason || serverError
     clearPending()
     joined = false
-    if ([1008, 4001, 4003, 4004, 4401, 4404].includes(event.code)) {
+    if ([1008, 4001, 4004, 4401, 4404].includes(event.code)) {
       saveSession()
-      snapshot = undefined
-      selectedId = undefined
-      pendingReport = undefined
-      replayAvailable = false
-      lastReportRound = 0
-      dom.report.textContent = '首场战斗结束后显示对局结果。'
-      scene?.setBoard(previewBoard)
+      resetRoom()
       connection()
-      notify('当前对局已关闭，可以重新开始训练。')
+      showRoomError(reason || (event.code === 4401 ? '当前席位已失效，请向房主索取新的邀请。' : '当前房间已关闭。'))
+    } else if (event.code === 4003) {
+      connection('请刷新以更新游戏版本')
     } else {
       connection('正在重新连接')
       window.setTimeout(() => {
@@ -209,6 +369,17 @@ function connect(value: Session) {
     }
     render()
   })
+}
+
+function startArena() {
+  if (scene || !dom.fallback.hidden) return
+  try {
+    scene = new BattleScene(dom.scene, onSlot)
+    scene.setBoard(previewBoard)
+  } catch (error) {
+    console.warn('3D scene unavailable.', error)
+    dom.fallback.hidden = false
+  }
 }
 
 function resultText(state: Snapshot, battle: BattleView): string {
@@ -233,7 +404,7 @@ function syncArena(state: Snapshot) {
     const battle = state.battle
     pendingReport = { round: state.round, text: resultText(state, battle) }
     const finish = () => {
-      if (snapshot?.phaseId !== state.phaseId) return
+      if (gameState()?.phaseId !== state.phaseId) return
       showBattleReport()
       render()
     }
@@ -251,8 +422,8 @@ function syncArena(state: Snapshot) {
   showBattleReport()
   scene?.setBoard(state.you.board, selectedSlot())
   if (state.phase === 'finished') {
-    const rank = state.players[state.you.seat].rank
-    dom.report.textContent = rank === 1 ? '你夺得了第一名。' : `本局结束，你获得第 ${rank} 名。`
+    const rank = ownPlayer(state)?.rank
+    dom.report.textContent = rank === 1 ? '你夺得了第一名。' : rank ? `本局结束，你获得第 ${rank} 名。` : '本局结束。'
   }
 }
 
@@ -265,18 +436,20 @@ function showBattleReport() {
 }
 
 function canRecruit(): boolean {
-  return joined && !!snapshot && snapshot.phase === 'recruit' && snapshot.players[snapshot.you.seat].rank === null &&
-    socket?.readyState === WebSocket.OPEN
+  const state = gameState()
+  const player = state && ownPlayer(state)
+  return canInteract() && state?.phase === 'recruit' && player?.kind === 'human' && player.rank === null && !player.ready
 }
 
 function selectedSlot(): number | undefined {
-  const slot = selectedId ? snapshot?.you.board.findIndex(unit => unit?.id === selectedId) : undefined
+  const slot = selectedId ? gameState()?.you.board.findIndex(unit => unit?.id === selectedId) : undefined
   return slot !== undefined && slot >= 0 ? slot : undefined
 }
 
 function onSlot(slot: number) {
-  if (!canRecruit() || !snapshot || pending) return
-  const slotUnit = snapshot.you.board[slot]
+  const state = gameState()
+  if (!state || !canRecruit()) return
+  const slotUnit = state.you.board[slot]
   const from = selectedSlot()
   if (selectedId && from !== slot) {
     if (from === undefined && slotUnit) {
@@ -304,7 +477,7 @@ function setDrag(target: HTMLElement, unitId: string | undefined, enabled: boole
 }
 
 function dropOn(slot: number) {
-  if (!selectedDrag || !canRecruit() || pending) return
+  if (!selectedDrag || !canRecruit()) return
   selectedId = selectedDrag
   selectedDrag = undefined
   onSlot(slot)
@@ -325,21 +498,122 @@ function stats(attack: number, health: number) {
   return line
 }
 
-function renderPlayers(players: Snapshot['players']) {
+function makeLobbySeat(seat: number) {
+  const template = element<HTMLTemplateElement>('lobby-seat-template')
+  const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement
+  const name = seat === HOST_SEAT ? '房主' : `${seat + 1} 号席位`
+  row.querySelector('.lobby-seat-name')!.textContent = name
+  const kindGroup = row.querySelector('.seat-kind')!
+  kindGroup.setAttribute('aria-label', `${name}类型`)
+  const kinds = kindGroup.querySelectorAll<HTMLButtonElement>('button')
+  kinds.forEach(button => {
+    const kind = button.dataset.kind === 'human' ? 'human' : 'ai'
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-pressed') !== 'true') send({ type: 'SetSeat', seat, kind })
+    })
+  })
+  const invite = row.querySelector<HTMLButtonElement>('.invite-button')!
+  invite.addEventListener('click', () => send({ type: 'CreateInvite', seat }))
+  const share = row.querySelector<HTMLElement>('.invite-share')!
+  const input = share.querySelector('input')!
+  input.id = `invite-link-${seat}`
+  share.querySelector('label')!.htmlFor = input.id
+  input.addEventListener('click', () => input.select())
+  const feedback = share.querySelector('.invite-feedback')!
+  share.querySelector('button')!.addEventListener('click', async () => {
+    const link = input.value
+    try {
+      await navigator.clipboard.writeText(link)
+      if (!share.hidden && input.value === link) feedback.textContent = '链接已复制。'
+    } catch {
+      if (share.hidden || input.value !== link) return
+      input.focus()
+      input.select()
+      feedback.textContent = '链接已选中，请用系统菜单或键盘快捷键复制。'
+    }
+  })
+  return {
+    row, invite, share, input, feedback, kinds,
+    status: row.querySelector<HTMLElement>('.lobby-seat-status')!,
+    own: row.querySelector<HTMLElement>('.own-seat')!,
+    controls: row.querySelector<HTMLElement>('.lobby-seat-controls')!,
+  }
+}
+
+const lobbySeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => makeLobbySeat(seat))
+dom.lobbySeats.append(...lobbySeats.map(seat => seat.row))
+
+function renderLobby(state: LobbySnapshot) {
+  const host = state.you.seat === HOST_SEAT
+  const canManage = host && canInteract()
+  const waiting = state.players.filter(player => player.kind === 'human' && !player.joined).length
+  dom.lobbyTitle.textContent = '房间席位'
+  dom.lobbyCount.textContent = `${state.players.length} 席`
+  dom.lobbyHint.textContent = !host ? '等待房主开始对局。'
+    : waiting ? '还有真人席位空着。请邀请玩家入座，或将空席位改为 AI。'
+    : '其余席位可由 AI 补齐。邀请玩家时，先将对应席位设为真人。'
+  dom.start.hidden = !host
+  dom.start.disabled = !canManage || waiting > 0
+  dom.lobbySeats.hidden = false
+
+  for (const player of state.players) {
+    const seat = lobbySeats[player.seat]
+    const own = player.seat === state.you.seat
+    const editable = host && player.seat !== HOST_SEAT
+    const canInvite = editable && player.kind === 'human' && !player.joined
+    if (!canInvite) invites.delete(player.seat)
+    const link = invites.get(player.seat) ?? ''
+    seat.row.classList.toggle('you', own)
+    seat.own.hidden = !own
+    seat.status.textContent = player.kind === 'ai' ? 'AI' : player.joined ? '真人 · 已入座' : '真人 · 等待入座'
+    seat.status.classList.toggle('waiting', player.kind === 'human' && !player.joined)
+    seat.controls.hidden = !editable
+    seat.kinds.forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.kind === player.kind))
+      button.disabled = !canManage
+      button.title = button.dataset.kind === 'ai' && player.kind === 'human'
+        ? (player.joined ? '改为 AI 会移除这位玩家' : '改为 AI 会取消这个席位的邀请')
+        : ''
+    })
+    seat.invite.hidden = !canInvite
+    seat.invite.disabled = !canManage
+    seat.invite.textContent = link ? '更新邀请' : '生成邀请'
+    seat.invite.title = link ? '更新后，原链接会失效' : ''
+    seat.share.hidden = !link
+    if (seat.input.value !== link) {
+      seat.input.value = link
+      seat.feedback.textContent = ''
+    }
+  }
+}
+
+function renderPlayers(state: Snapshot) {
+  const { players, you, phase } = state
   dom.players.replaceChildren(...players.map(player => {
     const row = document.createElement('li')
     row.className = 'player'
-    row.classList.toggle('you', player.seat === 0)
+    row.classList.toggle('you', player.seat === you.seat)
     if (player.health === 0) row.classList.add('eliminated')
     const insignia = document.createElement('span')
     insignia.className = `insignia seat-${player.seat}`
-    insignia.textContent = ['♜', '◆', '✦', '◇'][player.seat]
-    insignia.setAttribute('aria-hidden', 'true')
+    insignia.textContent = String(player.seat + 1)
+    insignia.setAttribute('aria-label', `${player.seat + 1} 号席`)
     const info = document.createElement('div')
     const name = document.createElement('strong')
-    name.textContent = player.name
+    name.textContent = player.seat === HOST_SEAT ? '房主' : player.name
+    if (player.seat === you.seat) {
+      const label = document.createElement('span')
+      label.className = 'player-you'
+      label.textContent = ' · 你'
+      name.append(label)
+    }
     const tier = document.createElement('small')
-    tier.textContent = player.rank ? `第 ${player.rank} 名` : tiers[player.tier - 1]
+    if (player.rank) tier.textContent = `第 ${player.rank} 名`
+    else {
+      const status = player.kind === 'ai' ? 'AI' : phase === 'recruit' ? (player.ready ? '已准备' : '招募中') : '真人'
+      tier.textContent = `${tiers[player.tier - 1]} · ${status}`
+      tier.classList.toggle('player-ready', phase === 'recruit' && player.kind === 'human' && player.ready)
+    }
     info.append(name, tier)
     const health = document.createElement('span')
     health.className = 'player-health'
@@ -451,25 +725,44 @@ function renderSelection(unit: UnitView | undefined, enabled: boolean) {
 }
 
 function updateTimer() {
-  const deadline = snapshot?.deadline ?? null
+  const state = gameState()
+  const deadline = state?.deadline ?? null
   dom.timer.hidden = deadline === null
   if (deadline === null) return
   const seconds = Math.max(0, Math.ceil((deadline - Date.now() - clockOffset) / 1000))
-  const time = `0:${String(seconds).padStart(2, '0')}`
+  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   if (dom.timer.textContent !== time) dom.timer.textContent = time
-  dom.timer.classList.toggle('urgent', seconds <= 10 && snapshot?.phase === 'recruit')
+  dom.timer.classList.toggle('urgent', seconds <= 10 && state?.phase === 'recruit')
 }
 
-function render() {
-  const state = snapshot
-  const player = state?.players[state.you.seat]
+function renderTurn(state: Snapshot) {
+  const player = ownPlayer(state)
+  const liveHumans = state.players.filter(other => other.kind === 'human' && other.rank === null)
+  const stillIn = player?.kind === 'human' && player.rank === null
+  const canAdvance = player?.kind === 'human' && player.rank !== null && state.you.seat === HOST_SEAT && !liveHumans.length
+  const waiting = liveHumans.filter(other => !other.ready).length
+  dom.ready.hidden = state.phase !== 'recruit' || (!stillIn && !canAdvance)
+  dom.ready.disabled = !canInteract() || (player?.ready === true && !canAdvance)
+  dom.readyLabel.textContent = canAdvance ? '开始下一场' : player?.ready ? '已结束招募' : '结束招募'
+
+  let hint: string
+  if (state.phase === 'finished') hint = player?.rank ? `本局名次 · 第 ${player.rank} 名` : '本局结束'
+  else if (state.phase === 'combat') hint = player?.rank ? '你已淘汰，仍可观看余下战斗。' : '战斗结束后自动进入下一回合。'
+  else if (canAdvance) hint = '场上只剩 AI，你可以开始下一场战斗。'
+  else if (!stillIn) hint = '你已淘汰，仍可观看余下战斗。'
+  else if (player.ready) hint = waiting ? `阵容已锁定，等待其余 ${waiting} 位真人结束招募。` : '阵容已锁定，等待开战。'
+  else hint = '结束招募后将锁定阵容，倒计时归零时自动开战。'
+  if (dom.hint.textContent !== hint) dom.hint.textContent = hint
+}
+
+function renderBattle(state?: Snapshot) {
+  const player = state && ownPlayer(state)
   const gold = state?.you.gold ?? economy.startingGold
-  const active = canRecruit()
-  const enabled = active && !pending
-  const canReady = joined && state?.phase === 'recruit' && socket?.readyState === WebSocket.OPEN
+  const enabled = canRecruit()
   const fighting = state?.phase === 'combat'
   const finished = state?.phase === 'finished'
-  const selected = state ? [...state.you.board, ...state.you.bench].find(unit => unit?.id === selectedId) ?? undefined : undefined
+  if (player?.ready || player?.rank || !state) selectedId = selectedDrag = undefined
+  const selected = state && ([...state.you.board, ...state.you.bench].find(unit => unit?.id === selectedId) ?? undefined)
   if (!selected) selectedId = undefined
   scene?.setSelected(selectedSlot())
 
@@ -479,20 +772,19 @@ function render() {
   dom.phase.classList.toggle('combat', fighting)
   if (fighting && state.battle) {
     const battle = state.battle
-    const left = state.players[battle.leftSeat].name
-    const right = state.players[battle.rightSeat].name
+    const name = (seat: number) => seat === state.you.seat && battle.ghostSeat !== seat ? '你'
+      : state.players.find(player => player.seat === seat)?.name ?? '对手'
+    const left = name(battle.leftSeat)
+    const right = name(battle.rightSeat)
     dom.caption.textContent = `${left} 对阵 ${right}${battle.ghostSeat === null ? '' : ' · 包含淘汰者幻影'}`
   } else {
-    dom.caption.textContent = state ? (finished ? '' : '随从按站位轮流出手') : '选择「开始训练」加入对局'
+    dom.caption.textContent = ''
   }
-  dom.start.hidden = !!session && !finished
-  dom.start.disabled = creating
-  dom.start.firstChild!.textContent = finished ? '再来一局 ' : '开始训练 '
-  dom.ready.hidden = !session || finished
-  dom.ready.disabled = !canReady || !!pending
-  dom.ready.firstChild!.textContent = player?.rank ? '开始下一场 ' : '结束招募 '
-  dom.hint.textContent = finished ? `本局名次 · 第 ${player?.rank} 名` : !state ? '一人对战三名酒馆机器人' :
-    fighting ? '战斗结算后自动进入下一回合' : player?.rank ? '你已淘汰，仍可观看余下战斗' : '完成摆位后即可开战'
+  dom.turnAction.hidden = !state
+  if (state) {
+    renderPlayers(state)
+    renderTurn(state)
+  }
   dom.tier.textContent = tiers[(player?.tier ?? 1) - 1]
   dom.gold.lastChild!.textContent = ` ${gold} 金币`
   dom.upgrade.textContent = state?.you.upgradeCost === null ? '已满阶' : `升阶 ${state?.you.upgradeCost ?? economy.upgrade[0]}`
@@ -504,12 +796,37 @@ function render() {
   dom.freeze.setAttribute('aria-pressed', String(frozen))
   dom.playback.hidden = !fighting || !scene || lastReportRound === state.round
   dom.download.hidden = !replayAvailable && !(state && (state.round > 1 || finished))
-  renderPlayers(state?.players ?? playerPreview)
   renderSlots(state?.you.board ?? previewBoard, enabled)
   renderShop(state?.you.shop, enabled, gold)
   renderBench(state?.you.bench ?? [], enabled)
   renderSelection(selected, enabled)
   updateTimer()
+}
+
+function render() {
+  const state = gameState()
+  const lobby = roomState?.type === 'Lobby' ? roomState : undefined
+  const waitingForRoom = !roomState && (!!session || roomRequest === 'join')
+  dom.lobby.hidden = !lobby && !waitingForRoom
+  dom.workspace.hidden = !dom.lobby.hidden
+  dom.sidebar.hidden = !state
+  dom.layout.classList.toggle('preview', !state && dom.lobby.hidden)
+  dom.pageTitle.textContent = dom.lobby.hidden ? '训练对局' : '对局大厅'
+  dom.pageDescription.hidden = !dom.lobby.hidden
+  dom.createRoom.hidden = !dom.lobby.hidden || (!!state && state.phase !== 'finished')
+  dom.createRoom.disabled = !!roomRequest
+  dom.createLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建房间'
+
+  if (lobby) renderLobby(lobby)
+  else if (waitingForRoom) {
+    dom.lobbyTitle.textContent = '加入房间'
+    dom.lobbyCount.textContent = ''
+    dom.lobbyHint.textContent = roomRequest === 'join' ? '正在确认邀请链接。' : '正在获取房间状态。'
+    dom.lobbySeats.hidden = dom.start.hidden = true
+  } else {
+    startArena()
+    renderBattle(state)
+  }
 }
 
 dom.scene.addEventListener('dragover', event => { if (selectedDrag) event.preventDefault() })
@@ -518,11 +835,13 @@ dom.scene.addEventListener('drop', event => {
   const slot = scene?.slotAt(event.clientX, event.clientY)
   if (slot !== undefined) dropOn(slot)
 })
-dom.start.addEventListener('click', () => { void startMatch() })
+dom.createRoom.addEventListener('click', () => { void createRoom() })
+dom.start.addEventListener('click', () => send({ type: 'StartMatch' }))
+element('dismiss-error').addEventListener('click', () => showRoomError())
 dom.ready.addEventListener('click', () => send({ type: 'Ready' }))
 dom.reroll.addEventListener('click', () => send({ type: 'RerollShop' }))
 dom.upgrade.addEventListener('click', () => send({ type: 'UpgradeTavern' }))
-dom.freeze.addEventListener('click', () => send({ type: 'SetShopFrozen', frozen: !(snapshot?.you.frozen ?? false) }))
+dom.freeze.addEventListener('click', () => send({ type: 'SetShopFrozen', frozen: !(gameState()?.you.frozen ?? false) }))
 dom.speed.addEventListener('click', () => {
   speed = speed === 1 ? 2 : 1
   dom.speed.textContent = `${speed}×`
@@ -530,13 +849,14 @@ dom.speed.addEventListener('click', () => {
 })
 dom.skip.addEventListener('click', () => scene?.skip())
 dom.download.addEventListener('click', async () => {
-  if (!session) return
+  const value = session
+  if (!value) return
   try {
-    const response = await fetch(`/api/rooms/${session.roomId}/replay`, { headers: { Authorization: `Bearer ${session.token}` } })
+    const response = await fetch(`/api/rooms/${value.roomId}/replay`, { headers: { Authorization: `Bearer ${value.token}` } })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')
-    link.download = `炉火战团-${session.roomId}.json`
+    link.download = `炉火战团-${value.roomId}.json`
     link.href = url
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -552,6 +872,13 @@ document.addEventListener('keydown', event => {
   render()
 })
 
+window.addEventListener('hashchange', () => { void joinFromFragment() })
+window.addEventListener('popstate', () => restoreRoomFromHistory())
+if (session) {
+  showRoomInUrl(session.roomId, true)
+  saveSession(session)
+  connect(session)
+}
+void joinFromFragment()
 render()
 window.setInterval(updateTimer, 200)
-if (session) connect(session)

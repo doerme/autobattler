@@ -6,11 +6,11 @@ import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import type { FastifyError } from 'fastify'
 import { CONTENT_VERSION } from '@autobattler/content'
-import { createMatch, RULES_VERSION } from '@autobattler/game-core'
-import { clientMessageSchema, createRoomSchema, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
+import { RULES_VERSION } from '@autobattler/game-core'
+import { clientMessageSchema, createRoomSchema, HOST_SEAT, inviteSchema, LEGACY_PLAYER_COUNT, MAX_PLAYERS, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
 import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, sendMessage } from './room.ts'
 import { createPostgresStore } from './room-store.ts'
-import type { PersistedRoom, RoomStore, StoredRoom } from './room-store.ts'
+import type { PersistedRoom, RoomSeat, RoomStore, StoredRoom } from './room-store.ts'
 
 interface ServerOptions {
   databaseUrl?: string
@@ -24,20 +24,35 @@ const VERSIONS = {
   rulesVersion: RULES_VERSION,
   contentVersion: CONTENT_VERSION,
 }
-const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.1.0' }
+const LEGACY_VERSIONS = { protocolVersion: 1, rulesVersion: '0.1.0' }
 
 function restoreRoom(stored: PersistedRoom): StoredRoom | undefined {
-  const legacy = stored.seed === undefined && stored.protocolVersion === undefined &&
-    stored.rulesVersion === undefined && stored.contentVersion === undefined
-  // The first server stored the seed inside game-core's JSON state.
-  const { protocolVersion, rulesVersion, contentVersion } = legacy ? LEGACY_VERSIONS : stored
-  const seed = legacy ? stored.state?.seed : stored.seed
+  const { seed, protocolVersion, rulesVersion, contentVersion } = stored
+  if (contentVersion !== CONTENT_VERSION || seed === undefined || !createRoomSchema.shape.seed.safeParse(seed).success) return
 
-  if (protocolVersion !== VERSIONS.protocolVersion || rulesVersion !== VERSIONS.rulesVersion ||
-      contentVersion !== VERSIONS.contentVersion || typeof seed !== 'number' ||
-      !createRoomSchema.shape.seed.safeParse(seed).success) return
+  const legacy = protocolVersion === LEGACY_VERSIONS.protocolVersion && rulesVersion === LEGACY_VERSIONS.rulesVersion
+  if ('seats' in stored) {
+    const expectedSeats = legacy ? LEGACY_PLAYER_COUNT : MAX_PLAYERS
+    if ((legacy || (protocolVersion === PROTOCOL_VERSION && rulesVersion === RULES_VERSION)) &&
+        stored.seats.length === expectedSeats &&
+        (stored.state ? stored.state.players.length === expectedSeats : !legacy)) {
+      return stored
+    }
+    return
+  }
 
-  return { ...stored, seed, protocolVersion, rulesVersion, contentVersion }
+  // Older rooms keep their original roster and replay provenance.
+  if (!legacy || stored.state.players.length !== LEGACY_PLAYER_COUNT) return
+  const seats = stored.state.players.map<RoomSeat>(player =>
+    player.seat === HOST_SEAT ? { kind: 'human', tokenHash: stored.tokenHash } : { kind: 'ai' })
+  return {
+    roomId: stored.roomId, seed, ...LEGACY_VERSIONS, contentVersion, seats,
+    state: { ...stored.state, players: stored.state.players.map(player => ({
+      ...player, kind: seats[player.seat].kind, ready: false,
+    })) },
+    receipts: stored.receipts.map(receipt => ({ seat: HOST_SEAT, receipt })),
+    replay: stored.replay.map(({ round, battle }) => ({ round, battles: [battle] })),
+  }
 }
 
 export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = true, store }: ServerOptions = {}) {
@@ -95,14 +110,26 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
       const roomId = randomUUID()
       const token = randomBytes(32).toString('hex')
       const seed = body.data.seed ?? randomInt(0x1_0000_0000)
+      const seats = Array.from({ length: MAX_PLAYERS }, (_, seat): RoomSeat =>
+        seat === HOST_SEAT ? { kind: 'human', tokenHash: hashRoomToken(token) } : { kind: 'ai' })
       const stored: StoredRoom = {
-        roomId, tokenHash: hashRoomToken(token), seed, ...VERSIONS,
-        state: createMatch(seed, Date.now()),
-        receipts: [], replay: [],
+        roomId, seed, ...VERSIONS, seats, state: null, receipts: [], replay: [],
       }
       await roomStore?.save(stored)
       addRoom(stored)
       return reply.code(201).header('Cache-Control', 'no-store').send({ roomId, token })
+    })
+
+    server.post<{ Params: { roomId: string } }>('/api/rooms/:roomId/join', { bodyLimit: 4_096 }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store')
+      const room = findRoom(request.params.roomId)
+      if (!room) return reply.code(404).send({ message: '房间不存在。' })
+
+      const invite = inviteSchema.safeParse(request.body)
+      if (!invite.success) return reply.code(400).send({ message: '邀请格式无效。' })
+      const session = await room.claimInvite(invite.data)
+      if (!session) return reply.code(409).send({ message: '邀请已失效，请向房主索取新的链接。' })
+      return reply.code(201).send(session)
     })
 
     server.get<{ Params: { roomId: string } }>('/api/rooms/:roomId/replay', async (request, reply) => {
@@ -110,11 +137,12 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
       const room = findRoom(request.params.roomId)
       if (!room) return reply.code(404).send({ message: '房间不存在。' })
 
-      const token = /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.authorization ?? '')?.[1]
-      if (!token || !room.authorizes(token)) {
+      const token = sessionSchema.shape.token.safeParse(/^Bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1])
+      const replay = token.success && await room.replay(token.data)
+      if (!replay) {
         return reply.code(401).header('WWW-Authenticate', 'Bearer').send({ message: '房间凭证无效。' })
       }
-      return room.replay()
+      return replay
     })
 
     server.get<{ Params: { roomId: string } }>('/ws/:roomId', { websocket: true }, (socket, request) => {
