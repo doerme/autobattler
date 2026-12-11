@@ -478,10 +478,16 @@ export function dressArm(s: Sculpt, arm: Group, hand: Group, id: HeroId, style: 
   armDetail(s, arm, guard, id, style, side)
 
   const knuckle = 0.077 * Math.min(sleeve, 1.12)
+  const gripping = side > 0 || id === 'shieldWeaver'
   s.ellipsoid(hand, wrist, [0, -0.009, 0.008], [knuckle, 0.085, 0.067], [0.06, 0, -side * 0.10])
   for (let i = 0; i < 4; i += 1) s.ellipsoid(hand, wrist, [(i - 1.5) * knuckle * 0.50, -0.044 + i * 0.005, 0.044],
-    [knuckle * 0.28, 0.041 - Math.abs(i - 1.5) * 0.006, 0.047], [side > 0 ? 0.52 : 0.23, 0, -0.08])
-  s.ellipsoid(hand, wrist, [-side * knuckle * 0.84, -0.002, 0.038], [knuckle * 0.34, 0.05, 0.028], [0.38, 0.13, side * 0.42])
+    [knuckle * 0.28, 0.041 - Math.abs(i - 1.5) * 0.006, 0.047], [gripping ? 0.52 : 0.23, 0, -0.08])
+  // In the palm-up pose the thumb starts beside the wrist, outboard of the four fingers.
+  const outer = side * knuckle
+  const thumbTip: Point = [outer * (gripping ? 0.84 : 1.14), -0.027, gripping ? 0.071 : 0.050]
+  s.tube(hand, wrist, [[outer * 0.63, 0.025, 0.015], [outer * 0.97, 0.004, 0.031], thumbTip],
+    [knuckle * 0.39, knuckle * 0.35, knuckle * 0.25])
+  s.ellipsoid(hand, wrist, thumbTip, [knuckle * 0.25, knuckle * 0.27, knuckle * 0.25])
   if (heavy) s.bevel(hand, plate, [0, 0.014, 0.058], [knuckle * 1.66, 0.062, 0.031], undefined, 'metal')
   if (side < 0 && id === 'shieldWeaver') {
     const spool = s.group(hand, [0.014, -0.044, 0.066], [0.44, 0.24, 1.19])

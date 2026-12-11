@@ -189,7 +189,7 @@ button:disabled { cursor: default; }
   position: absolute;
   z-index: -2;
   inset: 0 0 0 27%;
-  background: url('./assets/training.webp') 53% 52% / cover no-repeat;
+  background: url('./assets/training-refined.webp') 53% 52% / cover no-repeat;
 }
 .home-cover::after {
   position: absolute;
