@@ -1,6 +1,6 @@
 import { BOARD_SIZE } from '@autobattler/protocol'
 import {
-  BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight,
+  BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight,
   ExtrudeGeometry, Float32BufferAttribute, Group, HemisphereLight, InstancedMesh, MathUtils,
   Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry,
   Shape, SRGBColorSpace, Vector2, Vector3,
@@ -237,8 +237,17 @@ function padRow(friendly: boolean, theme: ArenaTheme) {
   }
   pad(new CylinderGeometry(0.946, 1.02, 0.101, segments), stone, 0.10)
   pad(new CylinderGeometry(0.91, 0.96, 0.091, segments), brass, 0.178)
-  pad(new CylinderGeometry(0.85, 0.91, 0.085, segments), stone, 0.2225)
-  pad(new CylinderGeometry(0.82, 0.85, 0.027, segments), core, PAD_Y - 0.0135)
+
+  const coreRadius = 0.82
+  const rimRadius = 0.85
+  const rimHeight = 0.085
+  // The stone rim shares a boundary with the inset, so each part owns its surface at PAD_Y.
+  const rimSide = new CylinderGeometry(rimRadius, 0.91, rimHeight, segments, 1, true).translate(0, -rimHeight / 2, 0)
+  const rimTop = new RingGeometry(coreRadius, rimRadius, segments).rotateX(-Math.PI / 2)
+  pad(mergeGeometries([rimSide, rimTop])!, stone, PAD_Y)
+  rimSide.dispose()
+  rimTop.dispose()
+  pad(new CircleGeometry(coreRadius, segments).rotateX(-Math.PI / 2), core, PAD_Y)
   pad(ring, light, PAD_Y + 0.002)
 
   const mark = new Shape()
