@@ -31,9 +31,7 @@ export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export CI=true
 
 tar -xf "$upload/source.tar" -C "$next"
-mkdir -p "$next/apps/client"
-tar -xf "$upload/client.tar" -C "$next/apps/client"
-(cd "$next" && corepack pnpm install --prod --frozen-lockfile && test -s apps/client/dist/index.html)
+(cd "$next" && corepack pnpm install --prod --frozen-lockfile)
 
 if [[ ! -f "$root/.env" ]]; then
   printf '%s\n' 'GAME_HOST=127.0.0.1' 'GAME_PORT=3001' > "$root/.env"
@@ -69,7 +67,6 @@ if systemctl --user restart autobattler.service; then
   for attempt in {1..20}; do
     if health=$(curl -fs --max-time 2 "http://127.0.0.1:$port/api/health") &&
       [[ "$health" == '{"ok":true,'* ]] &&
-      curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$port/" &&
       systemctl --user is-active --quiet autobattler.service; then
       printf '%s\n' "$health"
       printf '\nPublished %s\n' "$release"

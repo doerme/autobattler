@@ -142,6 +142,35 @@ function testStore() {
   return { rows, store, failNextSave: () => { failures += 1 }, get writes() { return writes } }
 }
 
+test('allows the hosted frontend to call the API and redirects old room links', async t => {
+  const clientUrl = 'https://example.github.io/autobattler/'
+  const origin = new URL(clientUrl).origin
+  const app = buildServer({ clientUrl, databaseUrl: '', logger: false })
+  t.after(() => app.close())
+
+  for (const [method, header] of [['POST', 'content-type'], ['GET', 'authorization']]) {
+    const response = await app.inject({
+      method: 'OPTIONS', url: '/api/rooms', headers: {
+        origin, 'access-control-request-method': method, 'access-control-request-headers': header,
+      },
+    })
+    assert.equal(response.statusCode, 204)
+    assert.equal(response.headers['access-control-allow-origin'], origin)
+    assert.match(String(response.headers['access-control-allow-methods']), new RegExp(method, 'i'))
+    assert.match(String(response.headers['access-control-allow-headers']), new RegExp(header, 'i'))
+  }
+
+  const allowed = await app.inject({ url: '/api/health', headers: { origin } })
+  assert.equal(allowed.headers['access-control-allow-origin'], origin)
+  assert.match(String(allowed.headers.vary), /\bOrigin\b/i)
+  const other = await app.inject({ url: '/api/health', headers: { origin: 'https://other.example' } })
+  assert.equal(other.headers['access-control-allow-origin'], undefined)
+
+  const redirect = await app.inject('/?room=example')
+  assert.equal(redirect.statusCode, 302)
+  assert.equal(redirect.headers.location, clientUrl + '?room=example')
+})
+
 test('validates room creation, protects sessions, and starts with eight seats', { timeout: 10_000 }, async t => {
   const { app, connect } = startServer(t)
   const health = await app.inject('/api/health')

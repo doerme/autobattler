@@ -94,6 +94,7 @@ if (import.meta.env.DEV) {
 
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
 
+const apiOrigin = import.meta.env.VITE_API_ORIGIN || location.origin
 const storageKey = `autobattler-room-v${PROTOCOL_VERSION}`
 const initialReport = '首场战斗结束后可在这里查看结果。'
 const invitePrefix = '#invite='
@@ -272,7 +273,7 @@ function send(command: Command | LobbyCommand) {
 }
 
 async function requestSession(path: string, body: unknown, fallback: string) {
-  const response = await fetch(path, {
+  const response = await fetch(new URL(path, apiOrigin), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }).catch(() => {
     throw new Error(fallback)
@@ -413,7 +414,7 @@ function connect(value: Session) {
   socket?.close()
   joined = false
   connection('连接中')
-  const endpoint = new URL(`/ws/${value.roomId}`, location.href)
+  const endpoint = new URL(`/ws/${value.roomId}`, apiOrigin)
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
   const ws = new WebSocket(endpoint)
   socket = ws
@@ -2312,7 +2313,9 @@ dom.download.addEventListener('click', async () => {
   const value = session
   if (!value) return
   try {
-    const response = await fetch(`/api/rooms/${value.roomId}/replay`, { headers: { Authorization: `Bearer ${value.token}` } })
+    const response = await fetch(new URL(`/api/rooms/${value.roomId}/replay`, apiOrigin), {
+      headers: { Authorization: `Bearer ${value.token}` },
+    })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')

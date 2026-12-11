@@ -15,9 +15,9 @@ ssh_options=(-o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
 cd "$(dirname "$0")/../.."
 
 corepack pnpm install --frozen-lockfile
-corepack pnpm typecheck
-corepack pnpm test
-corepack pnpm build
+corepack pnpm --filter '@autobattler/server...' -r typecheck
+node tools/content-import/season3.mjs --check
+corepack pnpm --filter '@autobattler/server...' -r test
 
 release="$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 bundle=$(mktemp -d)
@@ -25,9 +25,8 @@ trap 'rm -rf "$bundle"' EXIT
 
 git ls-files -z --cached --others --exclude-standard -- package.json pnpm-lock.yaml pnpm-workspace.yaml apps/server packages | \
   LC_ALL=C COPYFILE_DISABLE=1 tar --no-xattrs -cf "$bundle/source.tar" --null -T -
-LC_ALL=C COPYFILE_DISABLE=1 tar --no-xattrs -cf "$bundle/client.tar" -C apps/client dist
 ssh "${ssh_options[@]}" "$target" "umask 077; mkdir -p ~/autobattler/uploads; mkdir ~/autobattler/uploads/$release"
-if ! scp "${ssh_options[@]}" "$bundle/source.tar" "$bundle/client.tar" "$target:autobattler/uploads/$release/"; then
+if ! scp "${ssh_options[@]}" "$bundle/source.tar" "$target:autobattler/uploads/$release/"; then
   ssh "${ssh_options[@]}" "$target" "rm -rf ~/autobattler/uploads/$release"
   exit 1
 fi

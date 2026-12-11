@@ -1,0 +1,58 @@
+name: Deploy frontend to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
+      - apps/client/**
+      - design/star-harbor-cards/**
+      - packages/content/**
+      - packages/protocol/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @autobattler/client test
+      - name: Build frontend
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          VITE_API_ORIGIN: https://cb.chenjianyi.com:8443
+        run: corepack pnpm --filter @autobattler/client build --base "${PAGES_BASE_PATH%/}/"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/client/dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

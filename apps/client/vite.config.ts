@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
   const { GAME_PORT = '3001' } = loadEnv(mode, root, '')
   const backend = `127.0.0.1:${GAME_PORT}`
   return {
+    envDir: root,
     server: {
       host: '127.0.0.1', port: 5173, strictPort: true,
       proxy: {

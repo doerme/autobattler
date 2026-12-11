@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import fastifyCors from '@fastify/cors'
 import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
@@ -13,6 +14,7 @@ import { createPostgresStore } from './room-store.ts'
 import type { RoomSeat, RoomStore, StoredRoom } from './room-store.ts'
 
 interface ServerOptions {
+  clientUrl?: string
   databaseUrl?: string
   logger?: boolean
   store?: RoomStore
@@ -33,10 +35,21 @@ function restoreRoom(stored: StoredRoom): StoredRoom | undefined {
   return stored
 }
 
-export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = true, store }: ServerOptions = {}) {
+export function buildServer({
+  clientUrl = process.env.GAME_CLIENT_URL, databaseUrl = process.env.DATABASE_URL, logger = true, store,
+}: ServerOptions = {}) {
   const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }) })
+  const client = clientUrl ? new URL(clientUrl) : undefined
   const roomStore = store ?? (databaseUrl ? createPostgresStore(databaseUrl, app.log) : undefined)
   const rooms = new Map<string, Room>()
+
+  if (client) {
+    app.register(fastifyCors, {
+      origin: [client.origin],
+      methods: ['GET', 'POST'],
+      allowedHeaders: ['Authorization', 'Content-Type'],
+    })
+  }
 
   function addRoom(stored: StoredRoom) {
     const { roomId } = stored
@@ -164,7 +177,13 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
     })
   })
 
-  if (statSync(CLIENT_DIST, { throwIfNoEntry: false })?.isDirectory()) {
+  if (client) {
+    app.get('/', (request, reply) => {
+      const destination = new URL(client)
+      destination.search = new URL(request.url, client).search
+      return reply.redirect(destination.href)
+    })
+  } else if (statSync(CLIENT_DIST, { throwIfNoEntry: false })?.isDirectory()) {
     app.register(fastifyStatic, { root: CLIENT_DIST })
   }
 
