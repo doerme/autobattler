@@ -232,41 +232,6 @@ button:disabled { cursor: default; }
 .cover-facts > div + div { border-inline-start: 1px solid #e9c48c38; padding-inline-start: clamp(10px, 2.1vw, 30px); }
 .cover-facts dd { color: var(--gold); font: 680 29px/1 var(--numbers); font-variant-numeric: tabular-nums; }
 .cover-facts dt { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.arena-gallery { margin-top: clamp(23px, 3vw, 37px); }
-.gallery-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
-.gallery-heading h2 { font: 750 clamp(20px, 2.3vw, 28px)/1.2 var(--display); letter-spacing: .06em; }
-.gallery-heading p { color: var(--muted); font-size: 12px; }
-.arena-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
-[data-arena='grassland'] { --arena-art: url('./assets/arena/grassland.webp'); --arena-ink: #d7e9a8; --arena-haze: #344c31; }
-[data-arena='desert'] { --arena-art: url('./assets/arena/desert.webp'); --arena-ink: #ffd69f; --arena-haze: #744d34; }
-[data-arena='machine-city'] { --arena-art: url('./assets/arena/machine-city.webp'); --arena-ink: #b0dfec; --arena-haze: #2b4552; }
-.arena-tile {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: clamp(94px, 11vw, 155px);
-  padding: 13px 15px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--arena-ink) 33%, #25313c);
-  border-radius: 10px;
-  background: var(--arena-haze);
-  color: var(--text);
-  text-align: left;
-  transition: border-color .2s ease;
-}
-.arena-tile::before, .arena-tile::after { position: absolute; inset: 0; z-index: -1; content: ''; }
-.arena-tile::before { background: var(--arena-art) center / cover; transition: transform .28s ease, filter .2s ease; }
-.arena-tile::after { background: linear-gradient(0deg, #080d15f2, #0b121a09 78%), linear-gradient(115deg, #0b111967, transparent 75%); }
-.arena-tile strong { font-size: clamp(14px, 1.6vw, 19px); letter-spacing: .035em; text-shadow: 0 2px 6px #030608; }
-.arena-tile > .icon { --icon-size: 19px; color: var(--arena-ink); }
-.arena-tile:hover { border-color: var(--arena-ink); }
-.arena-tile:hover::before { transform: scale(1.035); filter: brightness(1.12); }
-.arena-preview { width: min(980px, calc(100% - 30px)); padding: 0; }
-.arena-preview .panel-bar { padding-inline: 17px 9px; }
-.preview-stage { border-radius: 0 0 11px 11px; }
 
 /* Room and hero selection */
 .lobby, .hero-selection { position: relative; isolation: isolate; padding: clamp(15px, 3vw, 36px); }
@@ -519,6 +484,9 @@ button:disabled { cursor: default; }
 .text-button { min-height: 30px; padding-inline: 7px; border-color: transparent; background: transparent; color: var(--cyan); font-size: 12px; }
 
 /* Battlefield and presentation effects */
+[data-arena='grassland'] { --arena-art: url('./assets/arena/grassland.webp'); --arena-ink: #d7e9a8; --arena-haze: #344c31; }
+[data-arena='desert'] { --arena-art: url('./assets/arena/desert.webp'); --arena-ink: #ffd69f; --arena-haze: #744d34; }
+[data-arena='machine-city'] { --arena-art: url('./assets/arena/machine-city.webp'); --arena-ink: #b0dfec; --arena-haze: #2b4552; }
 .arena-bar { flex-wrap: wrap; }
 .arena-location { display: flex; align-items: center; gap: 6px; color: var(--arena-ink, var(--cyan)); font-size: 12px; white-space: nowrap; }
 .arena-location .icon { --icon-size: 14px; }
@@ -543,7 +511,6 @@ button:disabled { cursor: default; }
   background: radial-gradient(ellipse at 53% 34%, transparent 31%, #090e17ac 92%), var(--arena-art) 50% 43% / cover no-repeat;
   content: '';
 }
-.preview-stage { height: clamp(265px, 54dvh, 580px); }
 .scene { position: absolute; inset: 0; overflow: hidden; }
 .stage-caption {
   position: absolute;
@@ -606,7 +573,7 @@ button:disabled { cursor: default; }
 .hero-power-targets p { color: var(--gold-bright); font-size: 11px; }
 .target-options { display: grid; gap: 4px; }
 .hero-power-targets .stats { font-size: 12px; }
-.stage[data-flat]:not(.preview-stage) { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; height: auto; min-height: 85px; padding: 10px; }
+.stage[data-flat] { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; height: auto; min-height: 85px; padding: 10px; }
 .stage[data-flat] .hero-hud { position: static; max-width: min(100%, 235px); }
 .stage[data-flat] .stage-caption { position: static; translate: none; max-width: none; }
 .scene-fallback { align-self: center; color: var(--muted); font-size: 11px; }
@@ -729,7 +696,6 @@ dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
   .match-actions .toolbar { gap: 4px; }
   #speed { min-width: 32px; }
   .lobby-seats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .preview-stage { height: clamp(265px, 54dvh, 530px); }
 }
 @media (max-width: 650px) {
   .layout { padding: 13px 10px 24px; }
@@ -750,12 +716,7 @@ dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
   .cover-action .primary { min-height: 46px; min-width: 168px; padding-inline: 13px; font-size: 15px; }
   .cover-facts { margin-top: 19px; padding-top: 12px; }
   .cover-facts dd { font-size: 24px; }
-  .arena-gallery-grid { gap: 6px; }
-  .arena-tile { padding: 8px 6px; align-items: end; gap: 3px; }
-  .arena-tile strong { font-size: clamp(11px, 3.15vw, 15px); }
-  .arena-tile > .icon { --icon-size: 13px; }
   .panel-bar { min-height: 42px; padding-inline: 9px; }
-  .preview-stage { height: clamp(245px, 52dvh, 375px); }
   .stage-caption { top: auto; bottom: 10px; left: auto; right: 8px; translate: none; max-width: 48%; font-size: 10px; }
   .hero-hud { padding: 4px 5px; }
   .hero-hud[data-side='near'] { left: 7px; bottom: 7px; }
@@ -842,7 +803,6 @@ dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
   .stat-number { transform: none !important; }
-  .arena-tile:hover::before { transform: none; }
   .recruit-effect-card:not(:focus-visible) { animation: none; }
   :is(.battle-impact-label, .player-damage, .tavern-upgrade span) { animation: impact-fade 1.4s steps(1, end) both; }
   .player-damage { transform: translateY(-50%); }

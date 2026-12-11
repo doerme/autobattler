@@ -10,7 +10,6 @@ import type {
 } from '@autobattler/protocol'
 import type { BattleScene } from './scene'
 import { arenaThemes, arenas } from './scene/arena-themes'
-import type { ArenaTheme } from './scene/arena-themes'
 import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import type { RecruitModels, RecruitModelSlot } from './scene/recruit-models'
@@ -29,8 +28,6 @@ const dom = {
   createRoom: element<HTMLButtonElement>('create-room'), createLabel: element('create-label'),
   newRoom: element<HTMLButtonElement>('new-room'), newRoomLabel: element('new-room-label'),
   roomError: element('room-error'), roomErrorMessage: element('room-error-message'),
-  preview: element<HTMLDialogElement>('arena-preview'), previewTitle: element('preview-title'), previewStage: element('preview-stage'),
-  previewScene: element('preview-scene'),
   lobby: element('lobby'), lobbyTitle: element('lobby-title'), lobbySeats: element('lobby-seats'),
   lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
   heroSelection: element('hero-selection'), heroTitle: element('hero-title'), heroInstructions: element('hero-instructions'),
@@ -90,15 +87,6 @@ if (import.meta.env.DEV) {
 }
 
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
-const previewUnits = ['BGS_019', 'BG_CFM_315', 'BG21_022']
-const previewBoard: (UnitView | null)[] = Array<null>(BOARD_SIZE).fill(null)
-previewUnits.forEach((id, i) => {
-  const unit = units[id]
-  previewBoard[i * 2 + 1] = {
-    id: `preview-${id}`, unitId: id, attack: unit.attack, health: unit.health, golden: false,
-    keywords: unit.keywords ?? [],
-  }
-})
 
 const storageKey = `autobattler-room-v${PROTOCOL_VERSION}`
 const initialReport = '首场战斗结束后可在这里查看结果。'
@@ -138,7 +126,6 @@ let noticeTimer: number | undefined
 let pendingTimer: number | undefined
 let roomRequest: 'create' | 'join' | undefined
 let scene: BattleScene | undefined
-let previewScene: BattleScene | undefined
 let arenaModule: Promise<typeof import('./scene')> | undefined
 let sceneUnavailable = false
 let recruitModels: RecruitModels | undefined
@@ -161,18 +148,6 @@ const invites = new Map<number, string>()
 element('seat-total').textContent = String(MAX_PLAYERS)
 element('hero-total').textContent = String(heroRoster.length)
 element('arena-total').textContent = String(arenas.length)
-element('arena-gallery').append(...arenas.map(theme => {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.className = 'arena-tile'
-  button.dataset.arena = theme.id
-  button.setAttribute('aria-label', `预览${theme.name}`)
-  const name = document.createElement('strong')
-  name.textContent = theme.name
-  button.append(name, icon('arrow'))
-  button.addEventListener('click', () => { void openArenaPreview(theme) })
-  return button
-}))
 
 function readStoredSession(key: string): Session | undefined {
   try {
@@ -584,28 +559,6 @@ function updateStatHistory(state: Snapshot, impact?: PlayerImpact) {
 
 function loadArena() {
   return arenaModule ??= import('./scene')
-}
-
-async function openArenaPreview(theme: ArenaTheme) {
-  dom.previewTitle.textContent = theme.name
-  dom.previewStage.dataset.arena = theme.id
-  dom.preview.showModal()
-  dom.previewScene.hidden = sceneUnavailable
-  dom.previewStage.toggleAttribute('data-flat', sceneUnavailable)
-  if (sceneUnavailable) return
-  try {
-    const { BattleScene } = await loadArena()
-    if (!dom.preview.open || dom.previewStage.dataset.arena !== theme.id || previewScene) return
-    previewScene = new BattleScene(dom.previewScene, theme, () => {}, reducedMotion)
-    previewScene.setBoard(previewBoard)
-  } catch (error) {
-    if (!dom.preview.open || dom.previewStage.dataset.arena !== theme.id) return
-    console.warn('3D arena preview unavailable.', error)
-    previewScene?.dispose()
-    previewScene = undefined
-    dom.previewScene.hidden = true
-    dom.previewStage.setAttribute('data-flat', '')
-  }
 }
 
 function battleReport(state: Snapshot, battle: BattleView): BattleReport {
@@ -2176,7 +2129,6 @@ function render() {
   dom.createLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建房间'
   dom.newRoom.hidden = state?.phase !== 'finished'
   dom.newRoomLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建新房间'
-  if (dom.home.hidden && dom.preview.open) dom.preview.close()
 
   if (lobby) {
     renderLobby(lobby)
@@ -2255,11 +2207,6 @@ window.addEventListener('click', event => {
 }, { capture: true })
 dom.createRoom.addEventListener('click', () => { void createRoom() })
 dom.newRoom.addEventListener('click', () => { void createRoom() })
-dom.preview.addEventListener('close', () => {
-  if (dom.preview.open) return
-  previewScene?.dispose()
-  previewScene = undefined
-})
 dom.start.addEventListener('click', () => send({ type: 'StartMatch' }))
 dom.confirmHero.addEventListener('click', () => {
   if (heroPreview) send({ type: 'ChooseHero', heroId: heroPreview })
@@ -2324,7 +2271,7 @@ dom.download.addEventListener('click', async () => {
 })
 dom.help.addEventListener('click', () => dom.helpDialog.showModal())
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || dom.helpDialog.open || dom.preview.open) return
+  if (event.key !== 'Escape' || dom.helpDialog.open) return
   if (powerTarget) {
     event.preventDefault()
     powerTarget = undefined
