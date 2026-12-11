@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>星渡港 · 随从图鉴</title>
+  <link rel="stylesheet" href="./catalog.css">
+  <script defer src="./cards.js"></script>
+  <script defer src="./catalog.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell">
+      <p class="world">星渡港</p>
+      <h1>随从图鉴</h1>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="toolbar">
+      <label>来源<select id="source"><option value="">全部来源</option><option value="shop">商店</option><option value="buddy">伙伴</option><option value="token">衍生物</option></select></label>
+      <label>种族<select id="race"><option value="">全部种族</option></select></label>
+      <label class="search-field">随从名称<input id="search" type="search" placeholder="搜索名称" autocomplete="off"></label>
+      <fieldset class="quality">
+        <legend>品质</legend>
+        <label><input type="radio" name="quality" value="normal" checked><span>普通</span></label>
+        <label><input type="radio" name="quality" value="gold"><span>金色</span></label>
+      </fieldset>
+    </div>
+    <p class="results" id="results" role="status"></p>
+    <div class="cards" id="cards"></div>
+    <nav class="pagination" aria-label="图鉴分页" id="pagination">
+      <button type="button" id="previous">上一页</button>
+      <span id="page"></span>
+      <button type="button" id="next">下一页</button>
+    </nav>
+    <noscript>启用 JavaScript 后即可浏览和筛选图鉴。</noscript>
+  </main>
+  <template id="card">
+    <article class="card">
+      <div class="card-shell">
+        <div class="art">
+          <img loading="lazy" decoding="async" alt="">
+          <span class="art-unavailable" hidden>立绘无法载入</span>
+          <div class="card-bands"><div class="tribes" data-field="races"></div><span class="tier" data-field="tier"></span></div>
+        </div>
+        <div class="card-text">
+          <h2 data-field="name"></h2>
+          <p class="origin" data-field="origin"></p>
+          <p class="skill" data-field="skill"></p>
+          <p class="rules" data-field="rules"></p>
+          <p class="origin" data-field="example" hidden></p>
+          <p class="intro" data-field="intro"></p>
+        </div>
+      </div>
+      <dl class="stats">
+        <div class="attack"><dt class="sr-only">攻击</dt><dd data-field="attack"></dd></div>
+        <div class="health"><dt class="sr-only">生命</dt><dd data-field="health"></dd></div>
+      </dl>
+    </article>
+  </template>
+</body>
+</html>
