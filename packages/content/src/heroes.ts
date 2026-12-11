@@ -1,14 +1,17 @@
+import type { MinionRace } from '@autobattler/protocol'
+
 type HeroDefinition = {
   id: string
   name: string
   description: string
+  powerRaces?: readonly MinionRace[]
 } & ({ kind: 'passive' } | { kind: 'active'; cost: number; target: 'none' | 'board' | 'shop' | 'owned' })
 
 export const heroRoster = [
-  { id: 'forgeForeman', name: '锻炉监工', kind: 'active', cost: 1, target: 'board', description: '使一名已上阵的机械获得 +2/+1。' },
-  { id: 'mossTracker', name: '苔径猎手', kind: 'active', cost: 1, target: 'board', description: '使一名已上阵的野兽获得 +1/+2，其相邻野兽各获得 +1 生命。' },
-  { id: 'shoalDispatcher', name: '浅湾调度官', kind: 'active', cost: 1, target: 'board', description: '使一名已上阵的鱼人获得 +1/+1，其相邻鱼人各获得 +1 攻击。' },
-  { id: 'ashBinder', name: '灰契法师', kind: 'active', cost: 1, target: 'board', description: '使一名已上阵的恶魔获得 +3 攻击。若它是最右侧已上阵随从，再获得 +1 生命。' },
+  { id: 'forgeForeman', name: '锻炉监工', kind: 'active', cost: 1, target: 'board', powerRaces: ['MECHANICAL'], description: '使一名已上阵的机械获得 +2/+1。' },
+  { id: 'mossTracker', name: '苔径猎手', kind: 'active', cost: 1, target: 'board', powerRaces: ['BEAST'], description: '使一名已上阵的野兽获得 +1/+2，其相邻野兽各获得 +1 生命。' },
+  { id: 'shoalDispatcher', name: '浅湾调度官', kind: 'active', cost: 1, target: 'board', powerRaces: ['MURLOC'], description: '使一名已上阵的鱼人获得 +1/+1，其相邻鱼人各获得 +1 攻击。' },
+  { id: 'ashBinder', name: '灰契法师', kind: 'active', cost: 1, target: 'board', powerRaces: ['DEMON'], description: '使一名已上阵的恶魔获得 +3 攻击。若它是最右侧已上阵随从，再获得 +1 生命。' },
   { id: 'starSmith', name: '星轨铸师', kind: 'active', cost: 1, target: 'shop', description: '使一名与酒馆同阶的在售随从获得 +2/+2。' },
   { id: 'towerGuard', name: '白塔卫士', kind: 'active', cost: 1, target: 'board', description: '使一名无嘲讽的已上阵随从获得嘲讽和 +2 生命。' },
   { id: 'shieldWeaver', name: '织盾师', kind: 'active', cost: 2, target: 'board', description: '使一名二阶及以下、无圣盾的已上阵随从获得圣盾。' },
@@ -24,7 +27,7 @@ export const heroRoster = [
   { id: 'granaryClerk', name: '粮仓主计', kind: 'passive', description: '每回合第 2 次成功出售时多得 1 金币。' },
   { id: 'frostPainter', name: '霜画匠', kind: 'passive', description: '招募开始时，使上一回合冻结保留的最左侧随从获得 +2/+1。' },
   { id: 'rampartWarden', name: '筑垒官', kind: 'passive', description: '招募结束时，若场上至少有两名嘲讽随从，使最左侧嘲讽随从获得 +2 生命。' },
-  { id: 'dragonScribe', name: '龙迹抄录员', kind: 'passive', description: '每回合买到的第一条龙在三连结算前获得 +1/+2。' },
+  { id: 'dragonScribe', name: '龙迹抄录员', kind: 'passive', powerRaces: ['DRAGON'], description: '每回合买到的第一条龙在三连结算前获得 +1/+2。' },
   { id: 'duskTamer', name: '薄暮驯灵人', kind: 'passive', description: '招募结束时，若场上至少有 3 个非中立种族，使最左和最右侧随从各获得 +1/+1。' },
   { id: 'sparkSalvager', name: '拾火匠', kind: 'passive', description: '上回合打平或战败，下个招募回合多得 1 金币。' },
   { id: 'twinRingSmith', name: '双环铸师', kind: 'passive', description: '每次三连产生的金色随从获得 +1/+2。' },

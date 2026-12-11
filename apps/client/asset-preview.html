@@ -22,7 +22,10 @@
           <button id="heroes-tab" type="button" aria-pressed="false">英雄</button>
         </div>
         <label class="asset-search"><span class="visually-hidden">搜索角色</span><input id="asset-search" type="search" placeholder="搜索名称或 ID" autocomplete="off" /></label>
-        <label class="asset-filter"><span id="asset-filter-label">种族</span><select id="asset-filter"></select></label>
+        <div class="asset-filters">
+          <div class="asset-filter"><label for="asset-race">种族</label><select id="asset-race"></select></div>
+          <div class="asset-filter"><label for="asset-filter">类别</label><select id="asset-filter"></select></div>
+        </div>
         <p id="catalog-empty" class="asset-muted" hidden>没有匹配的角色。</p>
         <ul id="asset-list" class="asset-list" aria-label="角色列表"></ul>
       </section>

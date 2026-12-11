@@ -1,20 +1,32 @@
 import { effectValue, hasRace, heroRoster, recruitUnits, season3Heroes, season3RecruitUnits, season3Units, summonPools, units } from '@autobattler/content'
-import type { BuffEffect, DamageEffect, EffectValue, HeroDefinition, Race, SummonEffect, UnitDefinition } from '@autobattler/content'
+import type { BuffEffect, DamageEffect, EffectValue, HeroDefinition, MinionRace, Race, SummonEffect, UnitDefinition } from '@autobattler/content'
 import type { Keyword, UnitEffect } from '@autobattler/protocol'
 import { baseUnitStats } from '../presentation.ts'
 
 type PreviewUnit = UnitDefinition & { type: 'unit'; token: boolean; seasonal: boolean }
-type PreviewHero = HeroDefinition & { type: 'hero'; seasonal: boolean }
+type PreviewHero = HeroDefinition & { type: 'hero'; seasonal: boolean; races: readonly MinionRace[] }
 export type PreviewAsset = PreviewUnit | PreviewHero
 
 const shopIds = new Set([...recruitUnits, ...season3RecruitUnits].map(unit => unit.id))
 const seasonalIds = new Set(Object.values(season3Units).map(unit => unit.id))
-const seasonalHeroIds = new Set(season3Heroes.map(hero => hero.id))
 export const catalog = {
   unit: Object.values(units).map((unit): PreviewUnit => ({
     ...unit, type: 'unit', token: !shopIds.has(unit.id) && !unit.buddy, seasonal: seasonalIds.has(unit.id),
   })),
-  hero: [...heroRoster, ...season3Heroes].map((hero): PreviewHero => ({ ...hero, type: 'hero', seasonal: seasonalHeroIds.has(hero.id) })),
+  hero: [
+    ...heroRoster.map((hero): PreviewHero => ({
+      ...hero, type: 'hero', seasonal: false, races: 'powerRaces' in hero ? hero.powerRaces : [],
+    })),
+    ...season3Heroes.map((hero): PreviewHero => ({
+      ...hero, type: 'hero', seasonal: true, races: hero.requiredRaces ?? [],
+    })),
+  ],
+}
+
+export function assetHasRace(asset: PreviewAsset, race: Race): boolean {
+  if (asset.type === 'unit') return hasRace(asset, race)
+  if (race === 'NONE') return asset.races.length === 0
+  return race !== 'ALL' && asset.races.includes(race)
 }
 
 type TargetModel = { unitId: string; golden?: boolean }

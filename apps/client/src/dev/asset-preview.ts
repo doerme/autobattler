@@ -1,4 +1,4 @@
-import { hasRace, minionRaces } from '@autobattler/content'
+import { minionRaces } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
 import { heroBlueprint } from '../scene/hero-models.ts'
@@ -6,7 +6,7 @@ import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.t
 import type { Pose } from '../scene/characters.ts'
 import type { Motion } from '../scene/sculpt.ts'
 import { effectLook, keywordNames } from '../unit-effects'
-import { catalog, effectPreviews, unitKeywords } from './asset-catalog.ts'
+import { assetHasRace, catalog, effectPreviews, unitKeywords } from './asset-catalog.ts'
 import type { EffectPreview, PreviewAsset } from './asset-catalog.ts'
 import { AssetPreviewScene } from './asset-preview-scene'
 import '../scene/effect-layer.css'
@@ -19,6 +19,7 @@ const motions: Record<Motion, string> = {
   stalk: '匍匐', bound: '跳跃', plant: '根植',
 }
 const outcomes = { buff: '增益', summon: '召唤', damage: '伤害', action: '触发' }
+const raceFilters = ['NONE', ...minionRaces, 'ALL'] as const
 const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitions]) =>
   Object.keys(definitions).map(id => [id, file])))
 const sources = import.meta.glob<string>([
@@ -32,8 +33,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const dom = {
   units: element<HTMLButtonElement>('units-tab'), heroes: element<HTMLButtonElement>('heroes-tab'),
-  search: element<HTMLInputElement>('asset-search'), filter: element<HTMLSelectElement>('asset-filter'),
-  filterLabel: element('asset-filter-label'), list: element('asset-list'), count: element('asset-count'),
+  search: element<HTMLInputElement>('asset-search'), race: element<HTMLSelectElement>('asset-race'),
+  filter: element<HTMLSelectElement>('asset-filter'), list: element('asset-list'), count: element('asset-count'),
   catalogEmpty: element('catalog-empty'), name: element('selected-name'), subtitle: element('selected-subtitle'),
   variants: element('asset-variants'), normal: element<HTMLButtonElement>('normal-variant'), golden: element<HTMLButtonElement>('gold-variant'),
   stage: element('asset-stage'), stageStatus: element('stage-status'), resetView: element<HTMLButtonElement>('reset-view'),
@@ -63,7 +64,8 @@ const poseButtons = new Map<Pose, HTMLButtonElement>()
 function assetMeta(asset: PreviewAsset, withStats = false): string {
   const season = asset.seasonal ? '第 3 赛季' : ''
   if (asset.type === 'hero') {
-    return [season, heroPowerLabel(asset), withStats && asset.health !== undefined && `${asset.health} 生命 / ${asset.armor ?? 0} 护甲`]
+    const races = asset.races.map(race => raceNames[race]).join(' / ')
+    return [season, races, heroPowerLabel(asset), withStats && asset.health !== undefined && `${asset.health} 生命 / ${asset.armor ?? 0} 护甲`]
       .filter(Boolean).join(' · ')
   }
   const category = asset.buddy ? `伙伴 · ${asset.tier} 阶` : asset.token ? '衍生物' : `${asset.tier} 阶`
@@ -84,12 +86,13 @@ function updateFilters(): void {
   const units = selected.type === 'unit'
   dom.units.setAttribute('aria-pressed', String(units))
   dom.heroes.setAttribute('aria-pressed', String(!units))
-  dom.filterLabel.textContent = units ? '筛选' : '技能类型'
   const options = units
-    ? [['', '全部随从'], ...(['NONE', ...minionRaces, 'ALL'] as const).map(race => [race, raceNames[race]]),
-      ['buddy', '伙伴'], ['token', '衍生物'], ['season3', '第 3 赛季']]
+    ? [['', '全部随从'], ['buddy', '伙伴'], ['token', '衍生物'], ['season3', '第 3 赛季']]
     : [['', '全部英雄'], ['active', '主动技能'], ['passive', '被动技能'], ['season3', '第 3 赛季']]
   dom.filter.replaceChildren(...options.map(([value, text]) => new Option(text, value)))
+  const races = raceFilters.filter(race => catalog[selected.type].some(asset => assetHasRace(asset, race)))
+  dom.race.replaceChildren(new Option('不限种族', ''), ...races.map(race =>
+    new Option(!units && race === 'NONE' ? '无种族关联' : raceNames[race], race)))
   dom.search.value = ''
 }
 
@@ -111,15 +114,15 @@ function showCategory(type: PreviewAsset['type']): void {
 
 function renderCatalog(): void {
   const search = dom.search.value.trim().toLowerCase()
+  const race = dom.race.value as Race | ''
   const filter = dom.filter.value
   const assets = catalog[selected.type].filter(asset => {
     const match = `${asset.name} ${asset.id} ${asset.type === 'unit' ? asset.sourceId ?? '' : ''}`.toLowerCase().includes(search)
-    if (!match || !filter) return match
+    if (!match || (race && !assetHasRace(asset, race))) return false
+    if (!filter) return true
     if (filter === 'season3') return asset.seasonal
     if (asset.type === 'hero') return asset.kind === filter
-    if (filter === 'buddy') return !!asset.buddy
-    if (filter === 'token') return asset.token
-    return filter in raceNames && hasRace(asset, filter as Race)
+    return filter === 'buddy' ? !!asset.buddy : asset.token
   })
   dom.count.textContent = `${assets.length} / ${catalog[selected.type].length}`
   dom.catalogEmpty.hidden = assets.length !== 0
@@ -285,6 +288,7 @@ dom.golden.onclick = () => {
   renderSelection()
 }
 dom.search.oninput = renderCatalog
+dom.race.onchange = renderCatalog
 dom.filter.onchange = renderCatalog
 dom.list.onclick = event => {
   const id = (event.target as HTMLElement).closest('button')?.dataset.assetId
