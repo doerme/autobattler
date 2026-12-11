@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { on, once } from 'node:events'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { WebSocket } from '@fastify/websocket'
-import { CONTENT_VERSION } from '@autobattler/content'
+import { CONTENT_VERSION, economy } from '@autobattler/content'
 import { createMatch, RULES_VERSION } from '@autobattler/game-core'
 import { HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
 import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
@@ -121,7 +122,12 @@ function testStore() {
   let failures = 0
   let writes = 0
   const store: RoomStore = {
-    async load() { return structuredClone([...rows.values()]) },
+    async load(now) {
+      for (const [roomId, room] of rows) {
+        if (room.expiresAt != null && room.expiresAt <= now) rows.delete(roomId)
+      }
+      return structuredClone([...rows.values()])
+    },
     async save(room) {
       writes += 1
       if (failures > 0) {
@@ -130,6 +136,7 @@ function testStore() {
       }
       rows.set(room.roomId, structuredClone(room))
     },
+    async delete(roomId) { rows.delete(roomId) },
     async close() {},
   }
   return { rows, store, failNextSave: () => { failures += 1 }, get writes() { return writes } }
@@ -542,4 +549,78 @@ test('skips incompatible saved rooms and their replays at startup', async t => {
   assert.equal((await getReplay(restarted.app, current)).statusCode, 200)
   assert.equal(storage.writes, writes)
   assert.deepEqual(storage.rows, savedRows)
+})
+
+test('retains finished replays across restarts and closes sockets when the room expires', async t => {
+  const storage = testStore()
+  const original = startServer(t, storage.store)
+  const session = await createRoom(original.app)
+  const abandoned = await createRoom(original.app)
+  const socket = await original.connect(session)
+  const recruit = await startMatch(socket, session)
+  assert.equal(storage.rows.get(session.roomId)?.expiresAt, null)
+  await issue(socket, 'ready', { type: 'Ready' }, recruit.phaseId)
+  const replay = (await getReplay(original.app, session)).json()
+  assert.equal(replay.battles.length, 1)
+  await original.stop()
+
+  const saved = storage.rows.get(session.roomId)!
+  saved.state!.round = economy.maxRounds
+  saved.state!.deadline = Date.now() - 1
+  storage.rows.get(abandoned.roomId)!.expiresAt = Date.now() - 1
+  const restored = startServer(t, storage.store)
+  assert.equal((await getReplay(restored.app, abandoned)).statusCode, 404)
+  assert.equal(storage.rows.has(abandoned.roomId), false)
+  const finished = await join(await restored.connect(session), session)
+  assert.equal(finished.type, 'Snapshot')
+  assert.equal(finished.phase, 'finished')
+  const settled = storage.rows.get(session.roomId)!
+  assert.ok(settled.expiresAt && settled.expiresAt > Date.now())
+  await restored.stop()
+
+  settled.expiresAt = Date.now() + 1_000
+  let deletionAttempts = 0
+  const expiring = startServer(t, {
+    ...storage.store,
+    async delete(roomId) {
+      deletionAttempts += 1
+      if (deletionAttempts === 1) throw new Error('Injected deletion failure')
+      await storage.store.delete(roomId)
+    },
+  })
+  const client = await expiring.connect(session)
+  const closed = once(client, 'close', { signal: AbortSignal.timeout(4_000) })
+  assert.deepEqual((await getReplay(expiring.app, session)).json(), replay)
+  assert.equal((await closed)[0], 4404)
+  assert.equal((await getReplay(expiring.app, session)).statusCode, 404)
+  const retryDeadline = Date.now() + 4_000
+  while (storage.rows.has(session.roomId) && Date.now() < retryDeadline) await delay(10)
+  await expiring.stop()
+  assert.equal(deletionAttempts, 2)
+  assert.equal(storage.rows.has(session.roomId), false)
+})
+
+test('bounds restored command receipts and persists the newest ones', async t => {
+  const storage = testStore()
+  const original = startServer(t, storage.store)
+  const session = await createRoom(original.app)
+  await original.stop()
+
+  const saved = storage.rows.get(session.roomId)!
+  delete saved.expiresAt
+  saved.receipts = Array.from({ length: 1_025 }, (_, index) => ({
+    seat: HOST_SEAT, receipt: { type: 'Receipt', commandId: `old-${index}`, accepted: true },
+  }))
+  const restored = startServer(t, storage.store)
+  const socket = await restored.connect(session)
+  await join(socket, session)
+  assert.ok(storage.rows.get(session.roomId)?.expiresAt)
+  const writes = storage.writes
+  assert.equal((await issue(socket, 'old-1024', { type: 'StartMatch' })).accepted, true)
+  assert.equal(storage.writes, writes)
+  assert.equal((await issue(socket, 'rejected', { type: 'Ready' })).accepted, false)
+  const receipts = storage.rows.get(session.roomId)!.receipts
+  assert.equal(receipts.length, 1_024)
+  assert.equal(receipts[0].receipt.commandId, 'old-2')
+  assert.equal(receipts.at(-1)?.receipt.commandId, 'rejected')
 })

@@ -8,7 +8,7 @@ import type { FastifyError } from 'fastify'
 import { CONTENT_VERSION } from '@autobattler/content'
 import { RULES_VERSION } from '@autobattler/game-core'
 import { arenaIds, clientMessageSchema, createRoomSchema, HOST_SEAT, inviteSchema, MAX_PLAYERS, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
-import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, sendMessage } from './room.ts'
+import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, ROOM_RETENTION_MS, sendMessage } from './room.ts'
 import { createPostgresStore } from './room-store.ts'
 import type { RoomSeat, RoomStore, StoredRoom } from './room-store.ts'
 
@@ -39,19 +39,30 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
   const rooms = new Map<string, Room>()
 
   function addRoom(stored: StoredRoom) {
-    rooms.set(stored.roomId, new Room(stored, roomStore, app.log))
+    const { roomId } = stored
+    rooms.set(roomId, new Room(stored, roomStore, app.log, () => rooms.delete(roomId)))
   }
 
   function findRoom(roomId: string) {
-    return sessionSchema.shape.roomId.safeParse(roomId).success ? rooms.get(roomId) : undefined
+    if (!sessionSchema.shape.roomId.safeParse(roomId).success) return
+    const room = rooms.get(roomId)
+    if (room && !room.expired) return room
   }
 
   app.addHook('onReady', async () => {
     if (!roomStore) return
-    for (const row of await roomStore.load()) {
+    const now = Date.now()
+    for (const row of await roomStore.load(now)) {
       const stored = restoreRoom(row)
-      if (stored) addRoom(stored)
-      else app.log.warn({ roomId: row.roomId }, 'Room metadata is incompatible with this server')
+      if (!stored) {
+        app.log.warn({ roomId: row.roomId }, 'Room metadata is incompatible with this server')
+        continue
+      }
+      if (stored.expiresAt === undefined && (!stored.state || stored.state.phase === 'finished')) {
+        stored.expiresAt = now + ROOM_RETENTION_MS
+        await roomStore.save(stored)
+      }
+      addRoom(stored)
     }
     app.log.info({ rooms: rooms.size }, 'Rooms restored')
   })
@@ -91,7 +102,7 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
       const seats = Array.from({ length: MAX_PLAYERS }, (_, seat): RoomSeat =>
         seat === HOST_SEAT ? { kind: 'human', tokenHash: hashRoomToken(token) } : { kind: 'ai' })
       const stored: StoredRoom = {
-        roomId, seed, ...VERSIONS, seats, state: null, receipts: [], replay: [],
+        roomId, seed, expiresAt: Date.now() + ROOM_RETENTION_MS, ...VERSIONS, seats, state: null, receipts: [], replay: [],
       }
       await roomStore?.save(stored)
       addRoom(stored)
@@ -106,6 +117,7 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
       const invite = inviteSchema.safeParse(request.body)
       if (!invite.success) return reply.code(400).send({ message: '邀请格式无效。' })
       const session = await room.claimInvite(invite.data)
+      if (!session && room.expired) return reply.code(404).send({ message: '房间不存在。' })
       if (!session) return reply.code(409).send({ message: '邀请已失效，请向房主索取新的链接。' })
       return reply.code(201).send(session)
     })
@@ -118,6 +130,7 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
       const token = sessionSchema.shape.token.safeParse(/^Bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1])
       const replay = token.success && await room.replay(token.data)
       if (!replay) {
+        if (room.expired) return reply.code(404).send({ message: '房间不存在。' })
         return reply.code(401).header('WWW-Authenticate', 'Bearer').send({ message: '房间凭证无效。' })
       }
       return replay
@@ -131,6 +144,7 @@ export function buildServer({ databaseUrl = process.env.DATABASE_URL, logger = t
         return
       }
 
+      room.connect(socket)
       socket.on('close', () => room.disconnect(socket))
       socket.on('message', (data, isBinary) => {
         let input: unknown

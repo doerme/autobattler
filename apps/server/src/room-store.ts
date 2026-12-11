@@ -8,6 +8,7 @@ export type RoomSeat = { kind: 'ai' } | { kind: 'human'; tokenHash?: string; inv
 export interface StoredRoom {
   roomId: string
   seed: number
+  expiresAt?: number | null
   protocolVersion: number
   rulesVersion: string
   contentVersion: string
@@ -18,8 +19,9 @@ export interface StoredRoom {
 }
 
 export interface RoomStore {
-  load(): Promise<StoredRoom[]>
+  load(now: number): Promise<StoredRoom[]>
   save(room: StoredRoom): Promise<void>
+  delete(roomId: string): Promise<void>
   close(): Promise<void>
 }
 
@@ -28,13 +30,18 @@ export function createPostgresStore(connectionString: string, log: FastifyBaseLo
   pool.on('error', err => log.error({ err }, 'Idle PostgreSQL connection failed'))
 
   return {
-    async load() {
+    async load(now) {
       await pool.query(`
         CREATE TABLE IF NOT EXISTS autobattler_rooms (
           room_id uuid PRIMARY KEY,
           payload jsonb NOT NULL
         )
       `)
+      await pool.query(`
+        DELETE FROM autobattler_rooms
+        WHERE jsonb_typeof(payload -> 'expiresAt') = 'number'
+          AND payload -> 'expiresAt' <= to_jsonb($1::bigint)
+      `, [now])
       const { rows } = await pool.query<{ payload: StoredRoom }>('SELECT payload FROM autobattler_rooms')
       return rows.map(row => row.payload)
     },
@@ -43,6 +50,9 @@ export function createPostgresStore(connectionString: string, log: FastifyBaseLo
         INSERT INTO autobattler_rooms (room_id, payload) VALUES ($1, $2)
         ON CONFLICT (room_id) DO UPDATE SET payload = EXCLUDED.payload
       `, [room.roomId, JSON.stringify(room)])
+    },
+    async delete(roomId) {
+      await pool.query('DELETE FROM autobattler_rooms WHERE room_id = $1', [roomId])
     },
     close: () => pool.end(),
   }

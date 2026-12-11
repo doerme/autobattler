@@ -8,6 +8,8 @@ import type { RoomStore, StoredRoom } from './room-store.ts'
 
 const TIMER_RETRY_MS = 1_000
 const MAX_TIMER_MS = 2_147_483_647
+export const ROOM_RETENTION_MS = 24 * 60 * 60 * 1_000
+const MAX_RECEIPTS = 1_024
 export const REQUEST_ERROR = '服务器暂时无法处理请求，请重试。'
 
 export function hashRoomToken(token: string): string {
@@ -33,16 +35,27 @@ export class Room {
   private stored: StoredRoom
   private readonly store: RoomStore | undefined
   private readonly log: FastifyBaseLogger
-  private readonly clients = new Map<WebSocket, number>()
+  private readonly onExpire: () => void
+  private readonly clients = new Map<WebSocket, number | undefined>()
   private pending: Promise<void> = Promise.resolve()
   private timer: NodeJS.Timeout | undefined
   private closing = false
 
-  constructor(stored: StoredRoom, store: RoomStore | undefined, log: FastifyBaseLogger) {
-    this.stored = stored
+  constructor(stored: StoredRoom, store: RoomStore | undefined, log: FastifyBaseLogger, onExpire: () => void) {
+    this.stored = { ...stored, receipts: stored.receipts.slice(-MAX_RECEIPTS) }
     this.store = store
     this.log = log.child({ roomId: stored.roomId })
+    this.onExpire = onExpire
     this.armTimer()
+  }
+
+  get expired() {
+    const { expiresAt } = this.stored
+    return expiresAt != null && expiresAt <= Date.now()
+  }
+
+  connect(socket: WebSocket) {
+    this.clients.set(socket, undefined)
   }
 
   private seatForToken(token: string): number {
@@ -53,7 +66,7 @@ export class Room {
   replay(token: string) {
     return this.enqueue(() => {
       const seat = this.seatForToken(token)
-      if (seat < 0) return
+      if (this.expired || seat < 0) return
       const { seed, protocolVersion, rulesVersion, contentVersion, replay } = this.stored
       const battles = replay.flatMap(({ round, battles }) => {
         const battle = battleFor(battles, seat)
@@ -67,7 +80,7 @@ export class Room {
     return this.enqueue(async () => {
       const { roomId, seats, state } = this.stored
       const slot = seats[seat]
-      if (this.closing || state || slot?.kind !== 'human' || slot.tokenHash ||
+      if (this.closing || this.expired || state || slot?.kind !== 'human' || slot.tokenHash ||
           !matchesHash(slot.inviteHash, Buffer.from(hashRoomToken(inviteToken), 'hex'))) return
 
       const token = randomBytes(32).toString('hex')
@@ -81,6 +94,10 @@ export class Room {
   receive(socket: WebSocket, message: ReturnType<typeof clientMessageSchema.parse>) {
     return this.enqueue(async () => {
       if (this.closing || socket.readyState !== socket.OPEN) return
+      if (this.expired) {
+        rejectSocket(socket, 4404, '房间已过期。')
+        return
+      }
       if (message.type === 'Join') {
         if (message.protocolVersion !== PROTOCOL_VERSION) {
           rejectSocket(socket, 4003, '协议版本不匹配，请刷新页面。')
@@ -130,7 +147,7 @@ export class Room {
 
   private armTimer(retryDelay = 0) {
     clearTimeout(this.timer)
-    const deadline = this.stored.state?.deadline
+    const deadline = this.stored.expiresAt ?? this.stored.state?.deadline
     if (this.closing || deadline == null) return
 
     const delay = Math.min(MAX_TIMER_MS, Math.max(deadline - Date.now(), retryDelay))
@@ -139,9 +156,16 @@ export class Room {
       void this.enqueue(async () => {
         if (this.closing) return
         try {
+          if (this.expired) {
+            for (const socket of this.clients.keys()) rejectSocket(socket, 4404, '房间已过期。')
+            this.clients.clear()
+            await this.store?.delete(this.stored.roomId)
+            this.onExpire()
+            return
+          }
           if (!await this.advanceIfDue()) this.armTimer()
         } catch (err) {
-          this.log.error({ err }, 'Automatic phase advance failed')
+          this.log.error({ err }, 'Room timer failed')
           this.armTimer(TIMER_RETRY_MS)
         }
       })
@@ -193,7 +217,7 @@ export class Room {
       ? { type: 'Receipt', commandId, accepted: true }
       : { type: 'Receipt', commandId, accepted: false, reason }
 
-    await this.commit({ ...next, receipts: [...next.receipts, { seat, receipt }] })
+    await this.commit({ ...next, receipts: [...next.receipts.slice(1 - MAX_RECEIPTS), { seat, receipt }] })
     this.log.debug({ seat, commandType: command.type, accepted: receipt.accepted, phaseId }, 'Room command committed')
     if (invite) sendMessage(socket, { type: 'Invite', ...invite })
     sendMessage(socket, receipt)
@@ -234,6 +258,10 @@ export class Room {
   private async commit(next: StoredRoom) {
     const previous = this.stored
     const { state } = next
+    if (state && !previous.state) next = { ...next, expiresAt: null }
+    if (state?.phase === 'finished' && previous.state?.phase !== 'finished') {
+      next = { ...next, expiresAt: Date.now() + ROOM_RETENTION_MS }
+    }
     if (state?.phase === 'combat' && previous.state?.phase !== 'combat') {
       next = { ...next, replay: [...previous.replay, { round: state.round, battles: state.battles }] }
     }
@@ -259,6 +287,7 @@ export class Room {
   private broadcastSnapshot() {
     const now = Date.now()
     for (const [socket, seat] of this.clients) {
+      if (seat === undefined) continue
       if (this.stored.seats[seat].kind === 'ai') {
         this.clients.delete(socket)
         rejectSocket(socket, 4401, '房主已将你的席位改为 AI。')

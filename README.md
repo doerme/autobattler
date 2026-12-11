@@ -23,6 +23,8 @@ corepack pnpm dev
 
 开发模式默认将房间保存在进程内。若需要服务重启后恢复，将 `.env.example` 复制为 `.env`，在已有 PostgreSQL 数据库上配置 `DATABASE_URL`。游戏服务启动时创建原型使用的表，数据库用户需要建表权限。
 
+未开局的房间从创建起保留 24 小时，已结算的房间和回放从结算起保留 24 小时。到期后服务会关闭连接并清理房间，启用 PostgreSQL 时也会删除对应记录。旧存档中未记录过期时间的这两类房间，从首次加载起保留 24 小时。
+
 ```powershell
 corepack pnpm typecheck
 corepack pnpm test
