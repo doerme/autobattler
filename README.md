@@ -34,6 +34,33 @@ corepack pnpm start
 
 要在同一局域网内邀请好友，从构建后的服务启动游戏。将 `.env` 中的 `GAME_HOST` 改为 `0.0.0.0`，房主通过主机的局域网 IP 和 `GAME_PORT` 打开游戏并创建房间，好友使用同一地址上的邀请链接。
 
+## 发布到服务器
+
+服务器运行配置、PostgreSQL 和访问方式见 [发布流程备忘](docs/发布流程备忘.md)。
+
+在安装了 Node.js 24、Corepack 和 OpenSSH 的开发机上执行以下命令。发布脚本使用当前工作区的源码，先检查类型、运行测试并构建前端，再通过 SSH 上传到服务器。
+
+```bash
+./tools/deploy/release.sh deploy@game.example.com "$HOME/.ssh/autobattler-deploy"
+```
+
+部署目标为 Linux x86-64，需要 `curl`、`tar`、`xz`、`flock` 和用户级 systemd。首次配置时在服务器上运行 `loginctl enable-linger "$USER"`，并将发布公钥加入 `~/.ssh/authorized_keys`。开发机需要预先验证并保存服务器的 SSH 主机密钥。
+
+每次发布会在服务器的 `~/autobattler/releases/` 下安装独立版本，切换 `current` 后重启服务，并检查首页和 `/api/health`。检查失败时会恢复上一个版本并重启。服务器环境配置保存在 `~/autobattler/.env`，可设置 `DATABASE_URL` 持久化房间。未配置数据库时，重启会清空现有房间。
+
+```bash
+systemctl --user status autobattler
+journalctl --user -u autobattler -n 50
+```
+
+应用默认监听服务器的 `127.0.0.1:3001`。域名接入前，可建立 SSH 隧道，然后在本机浏览器打开 `http://127.0.0.1:3001`。
+
+```bash
+ssh -N -L 3001:127.0.0.1:3001 -i "$HOME/.ssh/autobattler-deploy" deploy@game.example.com
+```
+
+域名接入由服务器管理员配置。使用下面的 Nginx 片段替换目标站点内的应用代理 `location`，并为该域名配置有效的 TLS 证书。若 443 已被其他服务使用，管理员需先安排 HTTPS 入口。 [Nginx 反代配置](tools/deploy/nginx-location.conf)
+
 ## 模型与特效预览
 
 启动 `corepack pnpm dev` 后，点击首页右上角的「模型与特效」。只预览资源时，可单独运行 `corepack pnpm --filter @autobattler/client dev`。页面可按名称、ID 和类别查找随从、衍生物、英雄或场地，并通过地址栏的 `asset` 参数重开同一资源。 [本地资源预览](http://127.0.0.1:5173/asset-preview.html)
