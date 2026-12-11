@@ -4,17 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1118" />
-    <meta name="description" content="Yo 战棋是一款八人自走棋。挑选英雄，招募随从，和好友或 AI 争夺最后的胜利。" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <title>Yo 战棋 · 训练场</title>
+    <meta name="description" content="风暴战棋是一款八人自走棋。挑选英雄，招募随从，和好友或 AI 争夺最后的胜利。" />
+    <title>风暴战棋 · 训练场</title>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <header class="masthead">
+    <header class="masthead" id="masthead">
       <div class="masthead-inner">
-        <div class="brand"><img src="/favicon.png" width="36" height="36" alt="" /><span>Yo <b>战棋</b></span></div>
+        <span class="brand">风暴战棋</span>
         <span class="masthead-section" id="masthead-section">训练场</span>
-        <div class="masthead-actions">
+        <div class="masthead-actions" id="masthead-actions">
           <p class="connection" id="connection" role="status" hidden></p>
           <button class="quiet" id="help" type="button" aria-label="玩法说明"><span class="icon" data-icon="help" aria-hidden="true"></span><span class="help-label">玩法说明</span></button>
         </div>
@@ -31,7 +30,7 @@
           <div class="cover-art" aria-hidden="true"></div>
           <div class="cover-frame" aria-hidden="true"></div>
           <div class="cover-copy">
-            <h1 class="display-title" id="home-title">训练对局</h1>
+            <h1 class="display-title" id="home-title">风暴战棋</h1>
             <p>挑选英雄，招募随从，在自动战斗中争夺最后的胜利。</p>
             <div class="cover-action">
               <button class="primary create-room" id="create-room" type="button"><span id="create-label">创建房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
@@ -88,28 +87,6 @@
       </dialog>
 
       <div class="workspace" id="workspace" hidden>
-        <section class="panel match-bar" id="match-bar" aria-labelledby="phase" hidden>
-          <div class="match-heading">
-            <div class="round-number"><span>回合</span><strong id="round"></strong></div>
-            <div><h1 id="phase" tabindex="-1"></h1></div>
-          </div>
-          <div class="match-actions" id="match-actions">
-            <div class="recruit-timer" id="recruit-timer" hidden>
-              <div class="recruit-timer-heading"><span class="icon" data-icon="clock" aria-hidden="true"></span><strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong></div>
-              <div class="recruit-timer-track" aria-hidden="true"><div class="recruit-timer-fill"></div></div>
-              <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
-            </div>
-            <span id="timer" class="timer combat-timer" role="timer" aria-label="战斗剩余时间" hidden></span>
-            <div id="playback" class="toolbar" role="group" aria-label="战斗播放控制" hidden>
-              <button type="button" id="speed" aria-label="切换播放速度">1×</button>
-              <button type="button" id="skip">跳过演出<span class="icon" data-icon="skip" aria-hidden="true"></span></button>
-            </div>
-            <button class="primary" type="button" id="ready" hidden><span id="ready-label">结束招募</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
-            <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
-          </div>
-        </section>
-        <p class="turn-hint" id="turn-hint" role="status" hidden></p>
-
         <div class="main-column">
           <section class="panel recruit-choice" id="recruit-choice" aria-labelledby="choice-title" hidden>
             <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="spark" aria-hidden="true"></span><h2 id="choice-title"></h2></div></div>
@@ -118,7 +95,7 @@
 
           <section class="panel arena" id="match-arena" aria-labelledby="arena-title">
             <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
-              <div class="panel-bar shop-bar" id="shop-bar">
+              <div class="panel-bar shop-bar">
                 <div class="panel-heading"><span class="icon" data-icon="shop" aria-hidden="true"></span><h2 id="shop-title" tabindex="-1">酒馆</h2><span id="tier" class="pill tier"></span></div>
                 <div class="toolbar tavern-controls" role="group" aria-label="酒馆操作">
                   <strong class="gold" id="gold"><span class="icon" data-icon="coin" aria-hidden="true"></span><span id="gold-amount"></span>金币</strong>
@@ -188,16 +165,41 @@
           </section>
         </div>
 
-        <aside class="side-column" id="sidebar" aria-label="对局状态" hidden>
-          <section class="panel tactics" aria-labelledby="seats-title">
-            <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="shield" aria-hidden="true"></span><h2 id="seats-title">对局席位</h2></div><span class="pill alive" id="alive"></span></div>
-            <ul id="players" class="players"></ul>
+        <aside class="side-column" aria-label="对局侧栏">
+          <section class="panel match-bar" id="match-bar" aria-labelledby="phase">
+            <div class="match-heading">
+              <div class="round-number"><span>回合</span><strong id="round"></strong></div>
+              <h1 id="phase" tabindex="-1"></h1>
+            </div>
+            <div class="match-actions">
+              <div class="recruit-timer" id="recruit-timer" hidden>
+                <div class="recruit-timer-heading"><span class="icon" data-icon="clock" aria-hidden="true"></span><strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong></div>
+                <div class="recruit-timer-track" aria-hidden="true"><div class="recruit-timer-fill"></div></div>
+                <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
+              </div>
+              <span id="timer" class="timer combat-timer" role="timer" aria-label="战斗剩余时间" hidden></span>
+              <div id="playback" class="toolbar" role="group" aria-label="战斗播放控制" hidden>
+                <button type="button" id="speed" aria-label="切换播放速度">1×</button>
+                <button type="button" id="skip">跳过演出<span class="icon" data-icon="skip" aria-hidden="true"></span></button>
+              </div>
+              <button class="primary" type="button" id="ready" hidden><span id="ready-label">结束招募</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+              <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+            </div>
+            <p class="turn-hint" id="turn-hint" role="status" hidden></p>
+            <div class="match-utilities" id="match-utilities"></div>
           </section>
 
-          <section class="panel report" id="report-panel" aria-labelledby="report-title">
-            <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="scroll" aria-hidden="true"></span><h2 id="report-title">战报</h2></div><button class="quiet text-button" type="button" id="download" hidden><span class="icon" data-icon="download" aria-hidden="true"></span>下载回放</button></div>
-            <div class="report-content" aria-live="polite"><strong id="report-outcome" hidden></strong><p id="report"></p></div>
-          </section>
+          <div class="match-status" role="region" aria-label="席位和战报" tabindex="0">
+            <section class="panel tactics" aria-labelledby="seats-title">
+              <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="shield" aria-hidden="true"></span><h2 id="seats-title">对局席位</h2></div><span class="pill alive" id="alive"></span></div>
+              <ul id="players" class="players"></ul>
+            </section>
+
+            <section class="panel report" id="report-panel" aria-labelledby="report-title">
+              <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="scroll" aria-hidden="true"></span><h2 id="report-title">战报</h2></div><button class="quiet text-button" type="button" id="download" hidden><span class="icon" data-icon="download" aria-hidden="true"></span>下载回放</button></div>
+              <div class="report-content" aria-live="polite"><strong id="report-outcome" hidden></strong><p id="report"></p></div>
+            </section>
+          </div>
         </aside>
       </div>
     </main>

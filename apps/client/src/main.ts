@@ -24,8 +24,8 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const dom = {
-  home: element('home'), mastheadSection: element('masthead-section'),
-  workspace: element('workspace'), sidebar: element('sidebar'),
+  home: element('home'), masthead: element('masthead'), mastheadSection: element('masthead-section'),
+  mastheadActions: element('masthead-actions'), matchUtilities: element('match-utilities'), workspace: element('workspace'),
   createRoom: element<HTMLButtonElement>('create-room'), createLabel: element('create-label'),
   newRoom: element<HTMLButtonElement>('new-room'), newRoomLabel: element('new-room-label'),
   roomError: element('room-error'), roomErrorMessage: element('room-error-message'),
@@ -48,7 +48,7 @@ const dom = {
   buyBuddy: element<HTMLButtonElement>('buy-buddy'), spellHand: element('spell-hand'),
   questControl: element<HTMLDetailsElement>('quest-control'), questSummary: element('quest-summary'), questDescription: element('quest-description'),
   secretControl: element<HTMLDetailsElement>('secret-control'), secretSummary: element('secret-summary'), secretDescription: element('secret-description'),
-  matchBar: element('match-bar'), matchActions: element('match-actions'), round: element('round'), phase: element('phase'),
+  matchBar: element('match-bar'), round: element('round'), phase: element('phase'),
   timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
@@ -67,7 +67,7 @@ const dom = {
   hint: element('turn-hint'), players: element('players'), alive: element('alive'),
   reserves: element('reserves'), bench: element('bench'), benchCount: element('bench-count'), benchHint: element('bench-hint'),
   dragLabel: element('drag-label'),
-  shop: element('shop'), shopBar: element('shop-bar'), tier: element('tier'), gold: element('gold-amount'),
+  shop: element('shop'), tier: element('tier'), gold: element('gold-amount'),
   tavernUpgrade: element('tavern-upgrade'),
   reroll: element<HTMLButtonElement>('reroll'), rerollCost: element('reroll-cost'),
   upgrade: element<HTMLButtonElement>('upgrade'), upgradeLabel: element('upgrade-label'), upgradeCost: element('upgrade-cost'),
@@ -86,7 +86,7 @@ if (import.meta.env.DEV) {
   assetLink.className = 'quiet asset-preview-link'
   assetLink.href = '/asset-preview.html'
   assetLink.textContent = '模型与特效'
-  dom.help.before(assetLink)
+  dom.mastheadActions.prepend(assetLink)
 }
 
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
@@ -157,7 +157,6 @@ const landscapeRecruit = matchMedia('(orientation: landscape) and (max-height: 4
 const shopModelViewport = matchMedia('(min-height: 641px)')
 const shortRecruit = matchMedia('(orientation: landscape) and (max-height: 390px), (orientation: portrait) and (max-width: 600px)')
 const invites = new Map<number, string>()
-const headerHelp = dom.help.parentElement!
 
 element('seat-total').textContent = String(MAX_PLAYERS)
 element('hero-total').textContent = String(heroRoster.length)
@@ -2076,10 +2075,6 @@ function renderBattle(state: Snapshot) {
   const fighting = state.phase === 'combat'
   const finished = state.phase === 'finished'
   const enteringPhase = dom.matchBar.dataset.phase !== state.phase
-  const compactToolbar = recruiting && landscapeRecruit.matches && hasRecruitShop(state)
-  const actionHost = compactToolbar ? dom.shopBar : dom.matchBar
-  if (dom.matchActions.parentElement !== actionHost) actionHost.append(dom.matchActions)
-  dom.matchBar.hidden = compactToolbar
   if (!enabled) clearDrag()
   if ((placement || selection?.area === 'board') && (!joined || !recruiting || state.you.choice || player?.ready || player?.rank)) clearSelection()
   const battle = fighting ? state.battle : null
@@ -2122,7 +2117,6 @@ function renderBattle(state: Snapshot) {
   dom.arenaMap.textContent = theme.name
   dom.boardCount.hidden = !recruiting
   dom.boardCount.textContent = `${board.filter(Boolean).length} / ${BOARD_SIZE}`
-  dom.matchBar.dataset.phase = state.phase
   if (battle && sides) {
     const name = (seat: number) => seat === state.you.seat && battle.ghostSeat !== seat ? '你'
       : state.players.find(player => player.seat === seat)?.name ?? '对手'
@@ -2155,8 +2149,7 @@ function renderBattle(state: Snapshot) {
   updateTimer()
   renderUnitPopover(selected, enabled, board.includes(null) || targets.size > 0)
   if (enteringPhase && (document.activeElement === document.body || finished)) {
-    const heading = compactToolbar ? element('shop-title') : dom.phase
-    heading.focus({ preventScroll: true })
+    dom.phase.focus({ preventScroll: true })
   }
 }
 
@@ -2168,15 +2161,17 @@ function render() {
   const enteringLobby = !!lobby && (dom.lobby.hidden || dom.lobbySeats.hidden)
   const enteringSelection = selecting && dom.heroSelection.hidden
   const leavingSelection = !selecting && !dom.heroSelection.hidden
+  const inMatch = !!state && !selecting
   dom.lobby.hidden = !lobby && !waitingForRoom
   dom.heroSelection.hidden = !selecting
   dom.home.hidden = !dom.lobby.hidden || !!state
-  dom.workspace.hidden = !state || selecting
-  dom.matchBar.hidden = dom.sidebar.hidden = dom.workspace.hidden
+  dom.workspace.hidden = !inMatch
+  dom.masthead.hidden = inMatch
+  document.body.classList.toggle('in-match', inMatch)
   document.body.classList.toggle('recruiting', state?.phase === 'recruit')
-  const helpHost = state?.phase === 'recruit' && landscapeRecruit.matches && hasRecruitShop(state) ? dom.matchActions : headerHelp
-  if (dom.help.parentElement !== helpHost) helpHost.append(dom.help)
-  dom.mastheadSection.textContent = !dom.lobby.hidden ? '对局大厅' : selecting ? '选择英雄' : state ? '训练对局' : '训练场'
+  const utilityHost = inMatch ? dom.matchUtilities : dom.mastheadActions
+  if (dom.help.parentElement !== utilityHost) utilityHost.append(dom.connection, dom.help)
+  dom.mastheadSection.textContent = !dom.lobby.hidden ? '对局大厅' : selecting ? '选择英雄' : '训练场'
   dom.createRoom.disabled = dom.newRoom.disabled = !!roomRequest
   dom.createLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建房间'
   dom.newRoom.hidden = state?.phase !== 'finished'
@@ -2318,7 +2313,7 @@ dom.download.addEventListener('click', async () => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const url = URL.createObjectURL(await response.blob())
     const link = document.createElement('a')
-    link.download = `Yo 战棋-${value.roomId}.json`
+    link.download = `风暴战棋-${value.roomId}.json`
     link.href = url
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
