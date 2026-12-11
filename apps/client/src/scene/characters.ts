@@ -3,11 +3,11 @@ import {
 } from 'three'
 import type { BufferGeometry, Material, Object3D } from 'three'
 import { characterMaterials } from './character-materials.ts'
-import { blueprints } from './models/index.ts'
+import { unitBlueprint } from './models/index.ts'
 import { Sculpt } from './sculpt.ts'
 import type { Blueprint, Finish, JointSpec, Motion, Point } from './sculpt.ts'
 
-type Pose = 'idle' | 'run' | 'attack' | 'hit' | 'block' | 'death'
+export type Pose = 'idle' | 'run' | 'attack' | 'hit' | 'block' | 'death'
 
 interface CharacterAsset {
   root: Group
@@ -67,22 +67,22 @@ function freeGeometry(root: Object3D): void {
 
 export class CharacterLibrary {
   private readonly finishes = characterMaterials()
-  private readonly assets = new Map<string, CharacterAsset>()
-  private readonly models: ReadonlyMap<string, Blueprint>
+  private readonly assets = new Map<Blueprint, CharacterAsset>()
+  private readonly modelFor: (id: string) => Blueprint | undefined
 
-  constructor(models: ReadonlyMap<string, Blueprint> = blueprints) {
-    this.models = models
+  constructor(models: ReadonlyMap<string, Blueprint> | ((id: string) => Blueprint | undefined) = unitBlueprint) {
+    this.modelFor = typeof models === 'function' ? models : id => models.get(id)
   }
 
   create(unitId: string): Character | undefined {
-    const blueprint = this.models.get(unitId)
+    const blueprint = this.modelFor(unitId)
     if (!blueprint) return undefined
 
     const { materials, gold } = this.finishes
-    const asset = this.assets.get(unitId) ?? prepareAsset(blueprint, materials)
+    const asset = this.assets.get(blueprint) ?? prepareAsset(blueprint, materials)
     // Update insertion order so eviction starts with the least recently used model.
-    this.assets.delete(unitId)
-    this.assets.set(unitId, asset)
+    this.assets.delete(blueprint)
+    this.assets.set(blueprint, asset)
     asset.users += 1
     this.evict()
     return new Character(asset, materials.trim, gold, () => {
@@ -102,10 +102,10 @@ export class CharacterLibrary {
 
   private evict(): void {
     if (this.assets.size <= CACHE_SIZE) return
-    for (const [id, asset] of this.assets) {
+    for (const [blueprint, asset] of this.assets) {
       if (asset.users) continue
       freeGeometry(asset.root)
-      this.assets.delete(id)
+      this.assets.delete(blueprint)
       if (this.assets.size <= CACHE_SIZE) break
     }
   }

@@ -29,6 +29,7 @@ const PREVIOUS_VERSIONS = { protocolVersion: 2, rulesVersion: '0.2.0', contentVe
 const PREVIOUS_PROTOCOLS = [
   ...[3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' })),
   { protocolVersion: 5, rulesVersion: '0.4.0', contentVersion: '0.5.0' },
+  { protocolVersion: 6, rulesVersion: '0.5.0', contentVersion: '0.5.0' },
 ]
 
 function keepReplayVersions(stored: StoredRoom): StoredRoom {

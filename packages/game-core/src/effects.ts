@@ -1,5 +1,6 @@
-import { effectValue, units } from '@autobattler/content'
+import { effectValue, hasRace, units } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
+import type { CombatAura, CombatEffects } from './combat.ts'
 
 export function adjacentUnits<T>(board: readonly (T | null)[], slot: number): T[] {
   const left = board.slice(0, slot).findLast(unit => unit !== null)
@@ -36,21 +37,34 @@ export function auraStats(unit: UnitView, allies: readonly UnitView[], enemies: 
     attack += contribution.attack
     health += contribution.health
   }
+  for (const source of [...allies, ...enemies]) {
+    const aura = (units[source.unitId].combatEffects as CombatEffects | undefined)?.aura
+    const contribution = aura && combatAuraContribution(unit, source, aura, allies.includes(source))
+    if (!contribution) continue
+    attack += contribution.attack
+    health += contribution.health
+  }
   return { attack, health }
+}
+
+export function combatAuraContribution(unit: UnitView, source: UnitView, aura: CombatAura, allied: boolean) {
+  if ((!allied && aura.target !== 'all') || (aura.other && source.id === unit.id) ||
+      (aura.keyword && !unit.keywords.includes(aura.keyword)) || (aura.race && !hasRace(units[unit.unitId], aura.race))) return undefined
+  return { source, attack: effectValue(aura.attack, source.golden), health: effectValue(aura.health, source.golden) }
 }
 
 export function auraContributions(unit: UnitView, allies: readonly UnitView[], enemies: readonly UnitView[] = []) {
   const contributions: { source: UnitView; attack: number; health: number }[] = []
-  const race = units[unit.unitId].race
+  const definition = units[unit.unitId]
   for (const source of allies) {
     const aura = units[source.unitId].effects?.aura
     if (!aura) continue
     let count = 0
     if (aura.perUnit) {
       if (source.id !== unit.id) continue
-      const matches = (other: UnitView) => other.id !== source.id && units[other.unitId].race === aura.race
+      const matches = (other: UnitView) => other.id !== source.id && hasRace(units[other.unitId], aura.race)
       count = allies.filter(matches).length + (aura.scope === 'both' ? enemies.filter(matches).length : 0)
-    } else if (source.id !== unit.id && aura.race === race) {
+    } else if (source.id !== unit.id && hasRace(definition, aura.race)) {
       count = 1
     }
     if (count) contributions.push({ source, attack: count * effectValue(aura.attack, source.golden),

@@ -1,18 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { units } from '@autobattler/content'
+import { season3UnitId, units } from '@autobattler/content'
 import { BOARD_SIZE, combatEventSchema } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, UnitEffect, UnitView } from '@autobattler/protocol'
 import { simulateBattle } from './combat.ts'
+import type { CombatOptions } from './combat.ts'
 
 function unit(unitId: string, id: string, options: Partial<UnitView> = {}): UnitView {
   const definition = units[unitId]
   const golden = options.golden ?? false
-  const multiplier = golden ? 2 : 1
   return {
-    id, unitId, golden, attack: definition.attack * multiplier, health: definition.health * multiplier,
+    id, unitId, golden, attack: golden ? definition.goldenAttack ?? definition.attack * 2 : definition.attack,
+    health: golden ? definition.goldenHealth ?? definition.health * 2 : definition.health,
     keywords: [...(golden ? definition.goldenKeywords ?? definition.keywords ?? [] : definition.keywords ?? [])], ...options,
   }
+}
+
+function seasonUnit(unitId: string, id: string, options?: Partial<UnitView>) {
+  return unit(season3UnitId(unitId), id, options)
 }
 
 function idle(id: string, options: Partial<UnitView> = {}): UnitView {
@@ -22,6 +27,13 @@ function idle(id: string, options: Partial<UnitView> = {}): UnitView {
 function battle(left: (UnitView | null)[], right: (UnitView | null)[], seed = 0): BattleView {
   const board = (row: (UnitView | null)[]) => [...row, ...Array<null>(BOARD_SIZE - row.length).fill(null)]
   return simulateBattle(board(left), board(right), 0, 1, null, 1, 1, seed)
+}
+
+function seasonBattle(left: (UnitView | null)[], right: (UnitView | null)[], options: CombatOptions = {}, seed = 0, tier = 4) {
+  const board = (row: (UnitView | null)[]) => [...row, ...Array<null>(BOARD_SIZE - row.length).fill(null)]
+  const result = simulateBattle(board(left), board(right), 0, 1, null, tier, tier, seed, options)
+  for (const event of result.events) combatEventSchema.parse(event)
+  return result
 }
 
 function eventsOf<T extends CombatEvent['type']>(events: CombatEvent[], type: T): Extract<CombatEvent, { type: T }>[] {
@@ -412,4 +424,192 @@ test('feedback does not consume the combat event cap or split a damage batch', (
   assert.deepEqual(result.events.at(-1), { type: 'Damage', unitId: 'foe-6', amount: 1, health: 9_384 })
   assert.equal(result.winner, 'draw')
   assert.equal(result.playerDamage, 0)
+})
+
+test('Season 3 attack reactions happen before retaliation and Straight Shot removes Reborn', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([
+    seasonUnit('BG25_016', 'straight-shot'), idle('reserve-a'), idle('reserve-b'),
+  ], [
+    seasonUnit('BG24_300', 'dozy', { keywords: ['taunt', 'reborn'] }), seasonUnit('BGS_110', 'arm', { attack: 0 }),
+  ], { results })
+  const events = throughFirstStrike(result)
+  assert.deepEqual(results.right?.mutations, [
+    { kind: 'buff', id: 'dozy', attack: 1, health: 0 }, { kind: 'buff', id: 'dozy', attack: 2, health: 0 },
+  ])
+  assert.ok(eventsOf(events, 'ShieldBroken').some(event => event.unitId === 'straight-shot'))
+  assert.ok(eventsOf(events, 'Update').some(event => event.unitId === 'dozy' && event.keywords.length === 0))
+  assert.ok(eventsOf(events, 'Death').some(event => event.unitId === 'dozy'))
+  assert.deepEqual(eventsOf(events, 'Summon'), [])
+})
+
+test('Frenzy requires surviving an unshielded hit and activates once', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([seasonUnit('BG20_101', 'roadboar', { attack: 0, health: 6, keywords: ['shield'] }), idle('reserve')], [
+    idle('enemy', { attack: 2 }),
+  ], { results })
+  assert.deepEqual(results.left?.mutations, [{ kind: 'addCard', unitId: 'BG20_GEM', combatResolved: true }])
+  const effects = eventsOf(result.events, 'Effect')
+  assert.equal(effects.filter(({ effect }) => effect.trigger === 'frenzy').length, 1)
+  const lethal = seasonBattle([seasonUnit('BG20_101', 'roadboar', { attack: 0, health: 1 })], [idle('enemy', { attack: 2 })], { results })
+  assert.deepEqual(results.left?.mutations, [])
+  assert.ok(!eventsOf(lethal.events, 'Effect').some(({ effect }) => effect.trigger === 'frenzy'))
+})
+
+test('Avenge counts a simultaneous death wave, with permanent gains applied to original instances only', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([
+    seasonUnit('BG25_014', 'abomination', { attack: 0, health: 20 }),
+    seasonUnit('BG25_001', 'a', { attack: 0, health: 0 }), seasonUnit('BG25_001', 'b', { attack: 0, health: 0 }),
+  ], [], { results })
+  assert.deepEqual(results.left, {
+    ownDeaths: ['a', 'b'], enemyDeaths: [], friendlyDeaths: 2, lastFriendlyDeath: season3UnitId('BG25_001'),
+    attacks: 0, summons: 2, statsGained: 2, deathrattles: 0, mutations: [
+      { kind: 'buff', id: 'abomination', attack: 1, health: 1 }, { kind: 'buff', id: 'abomination', attack: 1, health: 1 },
+    ],
+  })
+  assert.equal(eventsOf(result.events, 'Summon').length, 2)
+  assert.equal(eventsOf(result.events, 'Effect').filter(({ effect }) => effect.trigger === 'avenge').length, 2)
+})
+
+test('Titus stacks additively and a Scallywag summon attacks before the next deathrattle summon', () => {
+  const left = [
+    seasonUnit('BGS_061', 'scally', { health: 0 }),
+    seasonUnit('BG25_354', 'titus', { attack: 0 }), seasonUnit('BG25_354', 'gold-titus', { attack: 0, golden: true }),
+  ]
+  const right = [idle('enemy', { attack: 10, health: 30 })]
+  const result = seasonBattle(left, right)
+  assert.deepEqual(result, seasonBattle(left, right))
+  const pirateIds = eventsOf(result.events, 'Summon').map(({ unit }) => unit.id)
+  assert.equal(pirateIds.length, 4)
+  const steps = result.events.filter(event => event.type === 'Summon' || event.type === 'Attack').slice(0, 8)
+  assert.deepEqual(steps.map(event => event.type === 'Summon' ? event.unit.id : event.attackerId), pirateIds.flatMap(id => [id, id]))
+})
+
+test('Macaw triggers an allied Deathrattle without killing it and Omega Buster buffs Mechs for overflow', () => {
+  const result = seasonBattle([
+    seasonUnit('BGS_078', 'macaw', { health: 20 }), seasonUnit('BG21_025', 'omega', { attack: 0 }),
+    idle('mech-a'), idle('mech-b'), idle('mech-c'), idle('mech-d'),
+  ], [idle('enemy', { attack: 0, health: 100 })])
+  const events = throughFirstStrike(result)
+  assert.deepEqual(eventsOf(events, 'Death'), [])
+  assert.deepEqual(eventsOf(events, 'Summon').map(event => event.unit.unitId), ['BG_BOT_312t'])
+  assert.ok(eventsOf(events, 'Update').some(event => event.unitId === 'mech-a' && event.attack === 4 && event.health === 104))
+})
+
+test('Leapfrogger grants a golden attached Deathrattle and Blanchy keeps combat enchantments through Reborn', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([
+    seasonUnit('BG21_000', 'frog', { golden: true, health: 0 }),
+    seasonUnit('BG24_005', 'blanchy', { attack: 0, keywords: ['reborn', 'shield', 'taunt'] }),
+  ], [idle('enemy', { attack: 30 })], { results })
+  const attachment = { unitId: 'BG21_000', golden: true }
+  assert.ok(eventsOf(result.events, 'Update').some(event => event.unit?.deathrattles?.some(rattle => rattle.unitId === attachment.unitId)))
+  const reborn = eventsOf(result.events, 'Summon')[0]?.unit
+  assert.equal(reborn?.unitId, 'BG24_005')
+  assert.equal(reborn?.attack, 2)
+  assert.equal(reborn?.health, 5)
+  assert.deepEqual(reborn?.keywords, ['taunt', 'shield'])
+  assert.deepEqual(reborn?.deathrattles, [attachment])
+  assert.deepEqual(results.left?.ownDeaths, ['frog', 'blanchy'])
+  assert.equal(results.left?.friendlyDeaths, 3)
+})
+
+test('Leeroy destroys its credited killer and leaves unrelated damage sources alone', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([idle('killer', { attack: 9 }), idle('reserve')], [seasonUnit('BG23_318', 'leeroy')], { results })
+  assert.deepEqual(eventsOf(result.events, 'Death').map(event => event.unitId), ['leeroy', 'killer'])
+  assert.deepEqual(results.left?.enemyDeaths, ['BG23_318'])
+  assert.deepEqual(results.right?.enemyDeaths, ['BGS_027'])
+})
+
+test('Global stats appear in starting boards and summons independently of golden Tarecgosa mutations', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const left = [seasonUnit('BG25_008', 'knight'), seasonUnit('BG21_015', 'tarec', { golden: true })]
+  const right = [idle('enemy', { attack: 0 })]
+  const result = seasonBattle(left, right, { results, left: {
+    heroId: 'test-hero', targetId: 'tarec', undeadAttack: 3, eternalKnightDeaths: 4,
+    heroEffects: { hooks: [{ trigger: 'combatStart', actions: [
+      { kind: 'buff', target: 'leftmost', attack: 1, health: 1, permanent: true },
+      { kind: 'buff', target: 'selected', attack: 2, health: 1, keywords: ['taunt'] },
+      { kind: 'summon', unitId: 'BG25_008', count: 1 },
+    ] }] },
+  } })
+  assert.deepEqual([result.left[0]?.attack, result.left[0]?.health], [10, 5])
+  assert.deepEqual([left[0].attack, left[0].health], [3, 1])
+  const opening = result.events.slice(0, result.events.findIndex(event => event.type === 'Attack'))
+  const updates = eventsOf(opening, 'Update')
+  assert.deepEqual(updates.map(({ unitId, attack, health }) => [unitId, attack, health]), [['knight', 11, 6], ['tarec', 10, 9]])
+  const summoned = eventsOf(opening, 'Summon')[0].unit
+  assert.deepEqual([summoned.attack, summoned.health], [10, 5])
+  assert.deepEqual(results.left?.mutations, [
+    { kind: 'buff', id: 'knight', attack: 1, health: 1 },
+    { kind: 'buff', id: 'tarec', attack: 4, health: 2, keywords: ['taunt'] },
+  ])
+  assert.equal(eventsOf(opening, 'Effect').find(({ effect }) => effect.trigger === 'heroPower')?.effect.heroId, 'test-hero')
+})
+
+test('Combat hand grants respect capacity and use the same seeded minion for the summon and card', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const token = units[season3UnitId('BGS_115')]
+  const left = [seasonUnit('BGS_121', 'djinni', { golden: true, health: 0 })]
+  const result = seasonBattle(left, [], { results, recruitUnits: [token], left: { handLimit: 1 } })
+  assert.deepEqual(results.left?.mutations, [{ kind: 'addCard', unitId: token.id, combatResolved: true }])
+  assert.deepEqual(eventsOf(result.events, 'Summon').map(event => event.unit.unitId), [token.id, token.id])
+})
+
+test('Pashmar converts Avenge into a tier-appropriate Spellcraft hand grant', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const result = seasonBattle([
+    seasonUnit('BG23_014', 'pashmar', { attack: 0 }), idle('a', { health: 0 }), idle('b', { health: 0 }), idle('c', { health: 0 }),
+  ], [], { results, activeRaces: ['NAGA'] }, 0, 1)
+  assert.deepEqual(results.left?.mutations, [{ kind: 'addCard', unitId: 'BG23_000t', combatResolved: true }])
+  assert.equal(eventsOf(result.events, 'Effect').filter(({ effect }) => effect.trigger === 'avenge').length, 1)
+})
+
+test('Dual-type minions satisfy independent Undead and Mech effects and Cyborg Drake loses its shield aura immediately', () => {
+  const result = seasonBattle([
+    seasonUnit('BG25_043', 'cyborg', { attack: 0, keywords: ['shield', 'taunt'] }),
+    seasonUnit('BG_ULD_217', 'mummy', { attack: 0, health: 0 }),
+    seasonUnit('BGS_012', 'kangor', { attack: 0, health: 0 }),
+  ], [idle('enemy', { attack: 1 })], { left: { undeadAttack: 3 } })
+  const cyborg = eventsOf(result.events, 'Update').filter(event => event.unitId === 'cyborg')
+  assert.deepEqual(cyborg.map(event => event.attack), [8, 0])
+  const mummy = eventsOf(result.events, 'Summon').find(event => event.unit.unitId === 'BG_ULD_217')?.unit
+  assert.equal(mummy?.attack, 4)
+})
+
+test('Teron waits for space and resummons an exact copy, while Ice Block consumes a lethal combat hit', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const target = seasonUnit('BG19_010', 'rat', { golden: true, attack: 21, health: 22, keywords: ['shield'] })
+  const result = seasonBattle([target], [], {
+    results, damageCap: Infinity,
+    left: { heroId: 'BG25_HERO_103', targetId: 'rat', heroEffects: { hooks: [{ trigger: 'combatStart',
+      actions: [{ kind: 'destroy', target: 'selected', resummon: 'exact' }] }] } },
+    right: { heroId: 'TB_BaconShop_HERO_21', effectiveHealth: 1, secrets: ['TB_Bacon_Secrets_12'] },
+  })
+  const spawned = eventsOf(result.events, 'Summon').map(event => event.unit)
+  assert.deepEqual(spawned.map(unit => unit.unitId), ['BG19_010t', 'BG19_010'])
+  assert.deepEqual(spawned[1], { ...target, id: spawned[1].id })
+  assert.deepEqual(results.left?.ownDeaths, [target.id])
+  assert.deepEqual(results.right?.mutations, [{ kind: 'secret', unitId: 'TB_Bacon_Secrets_12', active: false }])
+  assert.equal(result.winner, 'left')
+  assert.equal(result.playerDamage, 0)
+})
+
+test('Hero option variables and active tribes constrain combat reward selection', () => {
+  const results: NonNullable<CombatOptions['results']> = {}
+  const naga = units[season3UnitId('BG23_000')]
+  const pirate = units[season3UnitId('BGS_061')]
+  const result = seasonBattle([], [], {
+    results, activeRaces: ['NAGA'], recruitUnits: [naga, pirate],
+    left: { heroId: 'test-hero', variables: { tentacleSize: 3 }, heroEffects: { hooks: [{ trigger: 'combatStart', actions: [
+      { kind: 'summon', pool: { tier: 'tavern' }, count: 1, addToHand: true },
+      { kind: 'summon', unitId: 'BG23_HERO_201pt', count: 1, statBonus: { variable: 'tentacleSize' } },
+    ] }] } },
+  }, 0, 1)
+  assert.deepEqual(results.left?.mutations, [{ kind: 'addCard', unitId: naga.id, combatResolved: true }])
+  assert.deepEqual(eventsOf(result.events, 'Summon').map(({ unit }) => [unit.unitId, unit.attack, unit.health]), [
+    [naga.id, naga.attack, naga.health], ['BG23_HERO_201pt', 5, 5],
+  ])
 })

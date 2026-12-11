@@ -1,8 +1,9 @@
+import { heroes, season3Rewards, season3Spells, units } from '@autobattler/content'
 import type { Keyword, UnitEffect } from '@autobattler/protocol'
 
 export const keywordNames: Record<Keyword, string> = {
   taunt: '嘲讽', shield: '圣盾', poisonous: '剧毒', reborn: '复生', windfury: '风怒', megaWindfury: '超级风怒',
-  charge: '冲锋', magnetic: '磁力',
+  charge: '冲锋', magnetic: '磁力', stealth: '潜行',
 }
 
 const palettes = {
@@ -54,23 +55,45 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   summonMultiplier: ['额外召唤', 'ice'],
   battlecryMultiplier: ['额外战吼', 'gold'],
   deathrattleMultiplier: ['额外亡语', 'violet'],
+  avenge: ['复仇', 'violet'],
+  frenzy: ['暴怒', 'fire'],
+  onAttack: ['攻击时', 'slash'],
+  onAttacked: ['被攻击时', 'shield'],
+  afterAttack: ['攻击后', 'slash'],
+  onReborn: ['复生后', 'mint'],
+  spellcraft: ['塑造法术', 'ice'],
+  onSpell: ['施放法术', 'ice'],
+  onBuy: ['购买时', 'gold'],
+  onRefresh: ['刷新时', 'mint'],
+  onUpgrade: ['升阶时', 'gold'],
+  onGain: ['获得时', 'green'],
+  onStatGain: ['获得属性时', 'green'],
+  buddy: ['伙伴', 'gold'],
+  heroPower: ['英雄技能', 'gold'],
 }
 
 export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   const [label, palette] = triggers[effect.trigger]
   const look = palettes[palette]
+  const namedEffect = season3Rewards[effect.unitId] ?? season3Spells[effect.unitId]
+  if (namedEffect) return { ...look, label: namedEffect.name }
+  if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: heroes[effect.heroId]?.powerName ?? label }
   if (effect.trigger === 'onShieldLost' && effect.targets.some(target => target.keywords?.includes('shield'))) {
     return { ...look, label: '恢复圣盾' }
   }
-  if (effect.trigger === 'windfury' && effect.golden && effect.unitId === 'BGS_022') return { ...look, label: '超级风怒' }
-  if (effect.outcome === 'damage' && effect.unitId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
-  if (effect.outcome === 'damage' && effect.unitId === 'BOT_606') return { ...palettes.fire, label }
-  if (effect.outcome === 'damage' && effect.unitId === 'FP1_024') return { color: '#bc95fa', pattern: 'flare', label }
+  const definition = units[effect.unitId]
+  const rawId = definition?.sourceId ?? effect.unitId
+  if (effect.trigger === 'windfury' && effect.golden && definition?.goldenKeywords?.includes('megaWindfury')) {
+    return { ...look, label: '超级风怒' }
+  }
+  if (effect.outcome === 'damage' && rawId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
+  if (effect.outcome === 'damage' && (rawId === 'BOT_606' || rawId === 'BG_BOT_606')) return { ...palettes.fire, label }
+  if (effect.outcome === 'damage' && (rawId === 'FP1_024' || rawId === 'BG_FP1_024')) return { color: '#bc95fa', pattern: 'flare', label }
   return { ...look, label }
 }
 
 export function effectTargetLook(effect: UnitEffect, target: UnitEffect['targets'][number], look: EffectLook): EffectLook {
-  if (effect.trigger === 'magnetic' || effect.trigger === 'reborn') return look
+  if (effect.trigger === 'magnetic' || effect.trigger === 'reborn' || effect.trigger === 'onReborn') return look
   if (target.keywords?.includes('shield')) return palettes.shield
   if (target.keywords?.includes('poisonous')) return palettes.poison
   if (effect.outcome === 'summon') return { color: look.color, pattern: 'spiral' }

@@ -1,11 +1,12 @@
+import { BOARD_SIZE } from '@autobattler/protocol'
 import { economy, heroes } from '@autobattler/content'
-import type { HeroId } from '@autobattler/content'
-import type { BattleView, Snapshot } from '@autobattler/protocol'
+import type { BattleView, Snapshot, UnitView } from '@autobattler/protocol'
 
 export interface CombatHero {
-  id: HeroId
+  id: string
   seat: number
   health: number
+  armor?: number
   ghost: boolean
 }
 export type HeroSides = { near?: CombatHero; far?: CombatHero }
@@ -16,6 +17,8 @@ export interface PlayerImpact {
   name: string
   amount: number
   health: number
+  armor?: number
+  armorLost?: number
   ghost?: true
 }
 
@@ -23,6 +26,7 @@ export const INTRO_MS = 420
 export const HERO_WINDUP_MS = 280
 export const HERO_TRAVEL_MS = 270
 export const HERO_RECOVERY_MS = 520
+export const HERO_FOLLOW_THROUGH_MS = 190
 export const LEGACY_TRAVEL_MS = 260
 export const LEGACY_HOLD_MS = 720
 
@@ -31,13 +35,40 @@ export function battleSides(battle: BattleView, seat: number) {
   return { near, far: near === 'right' ? 'left' : 'right' } as const
 }
 
+export function resolvedBattleBoards(battle: BattleView): Pick<BattleView, 'left' | 'right'> {
+  const slots = new Map<string, { side: 'left' | 'right'; slot: number; unit: UnitView }>()
+  for (const side of ['left', 'right'] as const) {
+    battle[side].forEach((unit, slot) => { if (unit) slots.set(unit.id, { side, slot, unit }) })
+  }
+  for (const event of battle.events) {
+    if (event.type === 'Effect' || event.type === 'Attack') continue
+    if (event.type === 'Summon') {
+      slots.set(event.unit.id, { side: event.side, slot: event.slot, unit: event.unit })
+      continue
+    }
+    const entry = slots.get(event.unitId)
+    if (!entry) continue
+    const { unit } = entry
+    switch (event.type) {
+      case 'Damage': entry.unit = { ...unit, health: event.health }; break
+      case 'ShieldBroken': entry.unit = { ...unit, keywords: unit.keywords.filter(keyword => keyword !== 'shield') }; break
+      case 'Update': entry.unit = event.unit ?? { ...unit, attack: event.attack, health: event.health, keywords: event.keywords }; break
+      case 'Move': entry.slot = event.slot; break
+      case 'Death': slots.delete(event.unitId); break
+    }
+  }
+  const boards = { left: Array<UnitView | null>(BOARD_SIZE).fill(null), right: Array<UnitView | null>(BOARD_SIZE).fill(null) }
+  for (const { side, slot, unit } of slots.values()) boards[side][slot] = unit
+  return boards
+}
+
 export function heroesOnBoard(state: Snapshot): HeroSides {
   const battle = state.phase === 'combat' ? state.battle : null
   const getHero = (seat: number, ghost: boolean): CombatHero | undefined => {
     const player = state.players.find(player => player.seat === seat)
     const id = player?.heroId
     if (!player || !id || !Object.hasOwn(heroes, id)) return undefined
-    return { id: id as HeroId, seat, health: player.health, ghost }
+    return { id, seat, health: player.health, armor: player.armor, ghost }
   }
 
   if (!battle) return { near: getHero(state.you.seat, false) }
@@ -59,8 +90,16 @@ export function battleImpact(state: Snapshot, battle: BattleView, figures: HeroS
     return undefined
   }
   if (!loser.health) return undefined
-  const amount = Math.min(loser.health, battle.playerDamage)
-  return { near, seat, amount, health: loser.health - amount, name: seat === state.you.seat ? '你' : loser.name }
+  const armorLost = Math.min(loser.armor ?? 0, battle.playerDamage)
+  const amount = Math.min(loser.health, battle.playerDamage - armorLost)
+  return {
+    near, seat, amount, health: loser.health - amount, name: seat === state.you.seat ? '你' : loser.name,
+    ...(loser.armor !== undefined && { armor: loser.armor - armorLost, armorLost }),
+  }
+}
+
+export function impactLoss({ amount, armorLost }: PlayerImpact): string {
+  return [armorLost ? `−${armorLost} 护甲` : '', amount ? `−${amount}${armorLost ? ' 生命' : ''}` : ''].filter(Boolean).join(' · ')
 }
 
 export function battleTiming(beats: number, windowMs: number, finish: 'hero' | 'legacy' | 'none') {

@@ -2,7 +2,7 @@ import { ACESFilmicToneMapping, Box3, Matrix4, Mesh, OrthographicCamera, Scene, 
 import { createUnitLights } from './arena'
 import { CharacterLibrary } from './characters'
 import type { Character } from './characters'
-import { heroBlueprints } from './hero-models'
+import { heroBlueprint } from './hero-models'
 import './recruit-models.css'
 
 export interface RecruitModelSlot {
@@ -35,7 +35,7 @@ export class RecruitModels {
   private readonly scene = new Scene()
   private readonly heroCamera = previewCamera(2.2, 1)
   private readonly unitCamera = previewCamera(1.9, 1.85)
-  private readonly heroes = new CharacterLibrary(heroBlueprints)
+  private readonly heroes = new CharacterLibrary(heroBlueprint)
   private readonly assets = new CharacterLibrary()
   private readonly previews = new Map<string, Preview>()
   private readonly reducedMotion: MediaQueryList

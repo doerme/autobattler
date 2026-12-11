@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { adaptSporesEffect, keywordOverrides, recruitEffects } from '../../packages/content/source/effects-48705.mjs'
+import { importSeason3 } from './season3.mjs'
 
 const base = new URL('../../packages/content/', import.meta.url)
 const readJson = path => JSON.parse(readFileSync(new URL(path, base), 'utf8'))
@@ -353,3 +354,4 @@ for (const [path, data] of Object.entries(outputs)) {
 console.log(`Validated ${recruits.length} recruits (${byTier.join('/')} by tier), ${tokens.length - 1} tokens and one Adapt template.`)
 console.log(`Premiums ${premiumsByDbfId.size} from 48705 and ${compatibleByNormalId.size} compatible later records. ${fallbackIds.join(', ')} uses doubled base stats.`)
 console.log(`Combat summon pools ${poolSizes.join(', ')}.`)
+importSeason3(check)

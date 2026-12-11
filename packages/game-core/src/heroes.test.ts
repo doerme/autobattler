@@ -4,13 +4,14 @@ import { economy, heroRoster, recruitUnits, units } from '@autobattler/content'
 import type { HeroId } from '@autobattler/content'
 import { BOARD_SIZE, HERO_OPTIONS_PER_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import type { Command, Keyword } from '@autobattler/protocol'
-import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
+import { advanceMatch, applyCommand, createMatch as createGame, snapshotFor } from './index.ts'
 import { shopSeed } from './random.ts'
 import { endRecruitTurn, prepareRecruitTurn, recruitBot } from './recruit.ts'
 import type { OwnedUnit } from './recruit.ts'
 import { assertInventory, createRecruitFixture } from './test-support.ts'
 
 const seats = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat)
+const createMatch = (seed: number, now: number, humanSeats?: readonly number[]) => createGame(seed, now, humanSeats, 'legacy')
 
 function fixture(heroId: HeroId) {
   const state = createRecruitFixture(172, 0, seats)

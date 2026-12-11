@@ -169,7 +169,9 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   assert.equal(snapshot.you.seat, HOST_SEAT)
   assert.equal(snapshot.players.length, MAX_PLAYERS)
   assert.ok(snapshot.you.shop.some(Boolean))
-  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'heroId', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
+  assert.equal(snapshot.activeRaces?.length, 5)
+  assert.ok(snapshot.you.buddy)
+  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['armor', 'health', 'heroId', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
 })
 
 test('serializes duplicate purchases, rejects stale phases, and archives the seat 0 battle', { timeout: 10_000 }, async t => {
@@ -202,7 +204,7 @@ test('serializes duplicate purchases, rejects stale phases, and archives the sea
   assert.deepEqual(receipt, { type: 'Receipt', commandId: 'buy', accepted: true })
   assert.deepEqual(duplicate, receipt)
   assert.equal(updated.type, 'Snapshot')
-  assert.equal(updated.you.gold, snapshot.you.gold - 3)
+  assert.equal(updated.you.gold, snapshot.you.gold - (offer.cost ?? 3))
   assert.equal(updated.you.bench.length, 1)
 
   const ready: CommandMessage = { type: 'Command', commandId: 'ready', phaseId: snapshot.phaseId, command: { type: 'Ready' } }
@@ -247,7 +249,7 @@ test('accepts buy and play over WebSocket and commits the purchase and deploymen
 
   const after = await join(socket, session)
   assert.equal(after.type, 'Snapshot')
-  assert.equal(after.you.gold, before.you.gold - 3)
+  assert.equal(after.you.gold, before.you.gold - (offer.cost ?? 3))
   assert.equal(after.you.shop[slot], null)
   assert.equal(after.you.shopActions?.[offer.id], undefined)
   assert.equal(after.you.board[0]?.unitId, offer.unitId)
@@ -561,6 +563,7 @@ test('upgrades a saved four-seat match and its receipts without changing its ros
 const priorProtocolVersions = [
   ...[3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' })),
   { protocolVersion: 5, rulesVersion: '0.4.0', contentVersion: '0.5.0' },
+  { protocolVersion: 6, rulesVersion: '0.5.0', contentVersion: '0.5.0' },
 ]
 for (const previousVersions of priorProtocolVersions) test(`restores protocol ${previousVersions.protocolVersion} rooms and preserves their combat events and replay version`, async t => {
   const session = { roomId: '25662e04-90e6-4a69-9b77-7af888dedb69', token: '3'.repeat(64) }

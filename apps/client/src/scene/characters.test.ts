@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { units } from '@autobattler/content'
+import { season3Units, units } from '@autobattler/content'
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
 import { CharacterLibrary } from './characters.ts'
 import { blueprints } from './models/index.ts'
 import { Sculpt } from './sculpt.ts'
 
-test('each available minion has a detailed, fitted character mesh', () => {
-  assert.deepEqual([...blueprints.keys()].sort(), Object.keys(units).sort())
+test('legacy minions have distinct meshes and every minion fits the board', () => {
+  const seasonal = new Set(Object.values(season3Units).map(unit => unit.id))
+  assert.deepEqual([...blueprints.keys()].sort(), Object.keys(units).filter(id => !seasonal.has(id)).sort())
   assert.equal(new Set([...blueprints.values()].map(model => model.build)).size, blueprints.size)
   const library = new CharacterLibrary()
   try {

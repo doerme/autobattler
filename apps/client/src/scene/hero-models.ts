@@ -1,5 +1,6 @@
 import type { HeroId } from '@autobattler/content'
 import type { Group } from 'three'
+import { heroArchetype } from './hero-archetypes.ts'
 import { sculptHeroHead } from './hero-heads.ts'
 import { dressArm, dressHem, dressLeg, dressTorso } from './hero-tailoring.ts'
 import type { HeroStyle } from './hero-tailoring.ts'
@@ -400,6 +401,11 @@ export const heroBlueprints = new Map<string, Blueprint>(heroIds.map(id => {
   return [id, { height: look[2], span: 2.34, motion: 'stride', build: sculpt => sculpture(sculpt, id, look) }]
 }))
 
-export function heroAttack(id: HeroId): HeroAttack {
-  return looks[id][6]
+export function heroBlueprint(id: string): Blueprint | undefined {
+  return heroBlueprints.get(heroArchetype(id) ?? id)
+}
+
+export function heroAttack(id: string): HeroAttack {
+  const model = heroArchetype(id) ?? id
+  return (Object.hasOwn(looks, model) ? looks[model as HeroId] : looks.towerGuard)[6]
 }

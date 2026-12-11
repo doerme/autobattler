@@ -1,5 +1,6 @@
 import { units } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
+import { baseUnitStats } from './presentation.ts'
 
 export interface DisplayStat {
   value: number
@@ -21,10 +22,10 @@ export function trackStat(value: number, previous?: DisplayStat, base = value): 
 export function trackUnitStats(unit: Pick<UnitView, 'unitId' | 'golden' | 'attack' | 'health'>,
   previous?: Partial<DisplayUnitStats>): DisplayUnitStats {
   const definition = units[unit.unitId]
-  const multiplier = unit.golden ? 2 : 1
+  const base = definition ? baseUnitStats(definition, unit.golden) : unit
   return {
-    attack: trackStat(unit.attack, previous?.attack, definition ? definition.attack * multiplier : unit.attack),
-    health: trackStat(unit.health, previous?.health, definition ? definition.health * multiplier : unit.health),
+    attack: trackStat(unit.attack, previous?.attack, base.attack),
+    health: trackStat(unit.health, previous?.health, base.health),
   }
 }
 

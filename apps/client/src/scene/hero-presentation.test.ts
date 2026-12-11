@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { heroRoster } from '@autobattler/content'
+import { heroRoster, season3Heroes } from '@autobattler/content'
 import { BOARD_SIZE, PROTOCOL_VERSION } from '@autobattler/protocol'
 import type { BattleView, Snapshot } from '@autobattler/protocol'
 import { Mesh, Vector3 } from 'three'
-import { battleImpact, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard } from './battle-presentation.ts'
+import { battleImpact, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard, impactLoss,
+  resolvedBattleBoards } from './battle-presentation.ts'
 import { CharacterLibrary } from './characters.ts'
 import { drawHeroEffects } from './hero-effects.ts'
-import { heroAttack, heroBlueprints } from './hero-models.ts'
+import { heroAttack, heroBlueprint, heroBlueprints } from './hero-models.ts'
 
 test('all draft heroes have distinct, fitted meshes and articulated attack and impact sockets', () => {
   assert.deepEqual([...heroBlueprints.keys()].sort(), heroRoster.map(hero => hero.id).sort())
@@ -43,6 +44,24 @@ test('all draft heroes have distinct, fitted meshes and articulated attack and i
       model.dispose()
     }
     assert.equal(signatures.size, heroRoster.length)
+  } finally {
+    library.dispose()
+  }
+})
+
+test('official heroes resolve a fitted figure and finite attack sockets under their original IDs', () => {
+  const library = new CharacterLibrary(heroBlueprint)
+  try {
+    for (const hero of season3Heroes) {
+      const figure = library.create(hero.id)
+      assert.ok(figure, hero.id)
+      assert.ok(figure.bounds.getSize(new Vector3()).toArray().every(n => Number.isFinite(n) && n > 0), hero.id)
+      figure.sample('attack', 0.44, 0, heroAttack(hero.id))
+      for (const socket of ['cast', 'impact'] as const) {
+        assert.ok(figure.socket(socket, new Vector3())?.toArray().every(Number.isFinite), `${hero.id} ${socket}`)
+      }
+      figure.dispose()
+    }
   } finally {
     library.dispose()
   }
@@ -119,6 +138,37 @@ test('a defeated phantom dissolves, a phantom victory damages its opponent, and 
   const oldMatch = { ...snapshot, players: snapshot.players.map(player => ({ ...player, heroId: undefined })) }
   assert.equal(heroesOnBoard(oldMatch).far, undefined)
   assert.equal(battleImpact(oldMatch, battle, heroesOnBoard(oldMatch))?.amount, 3)
+})
+
+test('combat shows official hero IDs and consumes armor before health', () => {
+  const makeState = (armor: number): Snapshot => ({ ...snapshot, players: snapshot.players.map(player => player.seat === 4
+    ? { ...player, heroId: season3Heroes[0].id, armor }
+    : player) })
+  const shielded = makeState(11)
+  const figures = heroesOnBoard(shielded)
+  assert.equal(figures.near?.id, season3Heroes[0].id)
+  assert.equal(figures.near?.armor, 11)
+  const blocked = battleImpact(shielded, battle, figures)!
+  assert.deepEqual({ amount: blocked.amount, health: blocked.health, armor: blocked.armor }, { amount: 0, health: 3, armor: 3 })
+  assert.equal(impactLoss(blocked), '−8 护甲')
+  const exposed = makeState(2)
+  const hit = battleImpact(exposed, battle, heroesOnBoard(exposed))!
+  assert.deepEqual({ amount: hit.amount, health: hit.health, armor: hit.armor }, { amount: 3, health: 0, armor: 0 })
+  assert.equal(impactLoss(hit), '−2 护甲 · −3 生命')
+})
+
+test('the flat battle board keeps the transformed definition and golden state through subsequent events', () => {
+  const original = { id: 'actor', unitId: 'BG23_000', attack: 1, health: 3, golden: false, keywords: [] }
+  const transformed = { ...original, unitId: 's3:BGS_038', attack: 6, health: 6, golden: true }
+  const start = { ...battle, left: [original, ...board.slice(1)], events: [
+    { type: 'Update', unitId: original.id, attack: 6, health: 6, keywords: [], unit: transformed },
+    { type: 'Move', unitId: original.id, slot: 3 },
+    { type: 'Damage', unitId: original.id, amount: 2, health: 4 },
+  ] } satisfies BattleView
+  const result = resolvedBattleBoards(start)
+  assert.equal(result.left[0], null)
+  assert.deepEqual(result.left[3], { ...transformed, health: 4 })
+  assert.equal(start.left[0], original)
 })
 
 test('the complete windup, flight and fallout fit the server deadline at full and compressed speeds', () => {

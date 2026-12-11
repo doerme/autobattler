@@ -3,9 +3,9 @@ import type { Material } from 'three'
 import { makeContactShadow, makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
 import { CharacterLibrary, disposeVisualResources } from './characters.ts'
 import type { Character } from './characters.ts'
-import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
+import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
 import type { CombatHero, HeroSides, PlayerImpact } from './battle-presentation.ts'
-import { heroAttack, heroBlueprints } from './hero-models.ts'
+import { heroAttack, heroBlueprint } from './hero-models.ts'
 
 type Side = keyof HeroSides
 type Project = (position: Vector3) => { x: number; y: number }
@@ -23,6 +23,12 @@ const home = { near: new Vector3(-7.15, 0.03, 5.38), far: new Vector3(7.15, 0.03
 const angle = { near: 0.46, far: -0.48 }
 const smooth = (x: number) => MathUtils.smoothstep(x, 0, 1)
 const baseY = 0.29
+
+export function heroStrikeProgress(since: number): number {
+  return since < -HERO_TRAVEL_MS
+    ? smooth((since + HERO_TRAVEL_MS + HERO_WINDUP_MS) / HERO_WINDUP_MS) * 0.44
+    : MathUtils.lerp(0.44, 1, smooth((since + HERO_TRAVEL_MS) / (HERO_TRAVEL_MS + HERO_FOLLOW_THROUGH_MS)))
+}
 
 function pedestal(side: Side) {
   const stand = new Group()
@@ -58,7 +64,7 @@ function pedestal(side: Side) {
 
 export class HeroStage {
   readonly group = new Group()
-  private readonly assets = new CharacterLibrary(heroBlueprints)
+  private readonly assets = new CharacterLibrary(heroBlueprint)
   private readonly figures: Partial<Record<Side, Figure>> = {}
   private readonly source = new Vector3()
   private readonly target = new Vector3()
@@ -130,7 +136,7 @@ export class HeroStage {
       if (!figure) continue
       const { character, view } = figure
       const damaged = !!impact && side === loser && since >= 0
-      const striking = !!impact && side !== loser && since >= -(HERO_WINDUP_MS + HERO_TRAVEL_MS) && since < 190 && !reduced
+      const striking = !!impact && side !== loser && since >= -(HERO_WINDUP_MS + HERO_TRAVEL_MS) && since < HERO_FOLLOW_THROUGH_MS && !reduced
       const fall = damaged && impact.health === 0 && (reduced || since >= 235)
       const recoil = damaged && !reduced ? Math.sin(Math.PI * Math.min(1, since / 300)) : 0
       const ghostFade = view.ghost && damaged ? (reduced ? 1 : smooth((since - 80) / 410)) : 0
@@ -143,12 +149,8 @@ export class HeroStage {
       const idle = reduced ? 0 : now / 1000 + (side === 'near' ? 0 : 0.54)
       if (fall) character.sample('death', reduced ? 1 : smooth((since - 235) / 285), idle)
       else if (damaged && since < 340 && !reduced) character.sample('hit', since / 340, idle)
-      else if (striking) {
-        const motion = since < -HERO_TRAVEL_MS
-          ? smooth((since + HERO_TRAVEL_MS + HERO_WINDUP_MS) / HERO_WINDUP_MS) * 0.44
-          : MathUtils.lerp(0.44, 1, smooth((since + HERO_TRAVEL_MS) / (HERO_TRAVEL_MS + 190)))
-        character.sample('attack', motion, idle, heroAttack(view.id))
-      } else character.sample('idle', 0, idle)
+      else if (striking) character.sample('attack', heroStrikeProgress(since), idle, heroAttack(view.id))
+      else character.sample('idle', 0, idle)
     }
   }
 
@@ -179,6 +181,11 @@ export class HeroStage {
   anchor(side: Side, project: Project) {
     const figure = this.figures[side]
     return figure && project(this.source.copy(figure.group.position).add(this.target.set(0, baseY + 0.08, 0)))
+  }
+
+  effectAnchor(side: Side) {
+    const figure = this.figures[side]
+    return figure && { position: figure.group.position, height: figure.character.bounds.max.y + baseY }
   }
 
   strike(impact: PlayerImpact, project: Project) {

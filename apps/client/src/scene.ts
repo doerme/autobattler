@@ -11,6 +11,7 @@ import type { ArenaTheme } from './scene/arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
 import { EffectLayer } from './scene/effect-layer'
 import type { EffectAnchor } from './scene/effect-layer'
+import { setUnitRace, unitCardText, unitName } from './presentation'
 import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, LEGACY_HOLD_MS, LEGACY_TRAVEL_MS } from './scene/battle-presentation'
 import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
 import { HeroStage } from './scene/hero-stage'
@@ -90,7 +91,8 @@ const cueOffsets: Record<Outcome['type'], number> = {
 }
 const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
   combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, attackMultiplier: 0.24, cleave: 0.38,
-  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67,
+  onAttack: 0.25, onAttacked: 0.36, frenzy: 0.49, afterAttack: 0.54, avenge: 0.58,
+  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68,
 }
 const combatEffectDuration = (beatMs: number) => MathUtils.clamp(beatMs * 1.08, 360, 690)
 const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb86, update: 0xb7d399 }
@@ -476,7 +478,7 @@ export class BattleScene {
       for (let slot = 0; slot < BOARD_SIZE; slot += 1) {
         const unit = board[slot]
         if (!unit) continue
-        const actor = this.upsert(unit, slot, friendly, unitStats?.get(unit.id))
+        const actor = this.upsert(unit, slot, friendly, initialUnitStats(unit, unitStats?.get(unit.id)))
         actor.reaction = actor.arrival = actor.retired = undefined
         actor.move = undefined
         keep.add(unit.id)
@@ -491,8 +493,7 @@ export class BattleScene {
     }
   }
 
-  private upsert(unit: UnitView, slot: number, friendly: boolean, trackedStats?: DisplayUnitStats): Actor {
-    const statValues = initialUnitStats(unit, trackedStats)
+  private upsert(unit: UnitView, slot: number, friendly: boolean, statValues = initialUnitStats(unit), animateStats = true): Actor {
     let actor = this.actors.get(unit.id)
     if (!actor || actor.unit.unitId !== unit.unitId) {
       if (actor) this.remove(actor)
@@ -505,7 +506,7 @@ export class BattleScene {
     actor.label.dataset.side = friendly ? 'friendly' : 'enemy'
     actor.label.hidden = !friendly && !this.combat
     this.place(actor, slot)
-    this.stats(actor)
+    this.stats(actor, animateStats)
     return actor
   }
 
@@ -559,6 +560,9 @@ export class BattleScene {
     const label = document.createElement('span')
     label.className = 'battle-scene-label'
     label.dataset.unitId = unit.id
+    label.title = [unitName(unit), ...unitCardText(unit)].join('\n')
+    const definition = units[unit.unitId]
+    if (definition) setUnitRace(label, definition)
     const attackLabel = document.createElement('span')
     attackLabel.className = 'battle-scene-attack'
     const attackNumber = createStatNumber()
@@ -664,13 +668,25 @@ export class BattleScene {
         this.stats(actor, animateStats)
         break
       case 'Update': {
-        const { attack, health, keywords } = event
         const previous = actor.unit
+        const updated = event.unit ?? { ...previous, attack: event.attack, health: event.health, keywords: event.keywords }
+        const { attack, health, keywords } = updated
         const improved = attack > previous.attack || health > previous.health
-          || keywords.some(keyword => !previous.keywords.includes(keyword))
-        actor.unit = { ...previous, attack, health, keywords }
-        this.stats(actor, animateStats)
-        if (improved && actor.reaction?.at !== time) actor.reaction = { kind: 'update', at: time, duration: beatMs * 0.45 }
+          || keywords.some(keyword => !previous.keywords.includes(keyword)) || (updated.golden && !previous.golden)
+        let current = actor
+        if (updated.unitId !== previous.unitId) {
+          current = this.upsert(updated, actor.slot, actor.friendly, actor.statValues, animateStats)
+          current.move = actor.move
+          current.arrival = actor.arrival
+          current.reaction = actor.reaction
+        } else {
+          actor.unit = updated
+          if (event.unit) actor.label.title = [unitName(updated), ...unitCardText(updated)].join('\n')
+          this.stats(actor, animateStats)
+        }
+        if ((improved || current !== actor) && current.reaction?.at !== time) {
+          current.reaction = { kind: 'update', at: time, duration: beatMs * 0.45 }
+        }
         break
       }
       case 'Move':
@@ -732,7 +748,7 @@ export class BattleScene {
     this.effects.drawPlayerImpact(
       this.project(source, 1.16), this.project(target, 1.16), this.project(target, 0.05), scale,
       sinceImpact < 0 ? sinceImpact / LEGACY_TRAVEL_MS : sinceImpact / LEGACY_HOLD_MS,
-      impact.name, impact.amount,
+      impact,
     )
   }
 
@@ -743,7 +759,11 @@ export class BattleScene {
 
   private readonly effectAnchor = (id: string): EffectAnchor | undefined => {
     const actor = this.actors.get(id) ?? this.retiring.get(id)
-    if (!actor) return undefined
+    if (!actor) {
+      if (!this.playback || (id !== 'hero-left' && id !== 'hero-right')) return undefined
+      const anchor = this.heroes.effectAnchor(id === `hero-${this.playback.ownSide}` ? 'near' : 'far')
+      return anchor && { id, ...anchor }
+    }
     const height = Math.max(0.62, actor.character?.bounds.max.y ?? 0.62) * (actor.unit.golden ? 1.06 : 1)
     return { id, position: actor.retired ? actor.root.position.clone() : actor.root.position, height }
   }

@@ -1,9 +1,9 @@
 import './style.css'
 import './recruit.css'
-import { CONTENT_VERSION, economy, heroes, units } from '@autobattler/content'
-import type { HeroId, UnitDefinition } from '@autobattler/content'
+import { CONTENT_VERSION, economy, hasRace, heroes, season3Heroes, season3Spells, units, unitTier } from '@autobattler/content'
+import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
-  BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
+  BOARD_SIZE, HAND_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
 } from '@autobattler/protocol'
 import type {
   BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, ShopOffer, ShopPlay, Snapshot, UnitEffect, UnitView,
@@ -11,13 +11,13 @@ import type {
 import type { BattleScene } from './scene'
 import { arenaForRound, arenas } from './scene/arena-themes'
 import type { ArenaTheme } from './scene/arena-themes'
-import { battleImpact, battleSides, heroesOnBoard } from './scene/battle-presentation'
+import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import type { RecruitModels, RecruitModelSlot } from './scene/recruit-models'
 import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
 import type { DisplayStat, DisplayUnitStats } from './stat-display'
 import { effectGainNodes, effectGains, effectLook, effectTargetLook, keywordNames } from './unit-effects'
-import { icon, setHeroPortrait } from './presentation'
+import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -35,13 +35,19 @@ const dom = {
   lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
   heroSelection: element('hero-selection'), heroTitle: element('hero-title'), heroInstructions: element('hero-instructions'),
   heroTimer: element('hero-timer'), heroCards: element('hero-cards'), heroStatus: element('hero-status'), heroSeats: element('hero-seats'),
+  draftRaces: element('draft-races'), matchRaces: element('match-races'),
   confirmHero: element<HTMLButtonElement>('confirm-hero'), confirmHeroLabel: element('confirm-hero-label'),
   heroPower: element('hero-power'), heroPowerName: element('hero-power-name'),
-  heroPowerHealth: element('hero-power-health'), heroPowerSkill: element('hero-power-skill'),
+  heroPowerHealth: element('hero-power-health'), heroPowerArmor: element('hero-power-armor'), heroPowerSkill: element('hero-power-skill'),
   heroPowerDescription: element('hero-power-description'), heroPowerTargets: element('hero-power-targets'),
+  heroTargetPrompt: element('hero-target-prompt'), heroTargetOptions: element('hero-target-options'),
   enemyHero: element('enemy-hero'), enemyHeroName: element('enemy-hero-name'), enemyHeroHealth: element('enemy-hero-health'),
-  enemyHeroSkill: element('enemy-hero-skill'), enemyHeroDescription: element('enemy-hero-description'),
+  enemyHeroArmor: element('enemy-hero-armor'), enemyHeroSkill: element('enemy-hero-skill'), enemyHeroDescription: element('enemy-hero-description'),
   useHeroPower: element<HTMLButtonElement>('use-hero-power'),
+  buddyControl: element('buddy-control'), buddyName: element('buddy-name'), buddyDescription: element('buddy-description'),
+  buyBuddy: element<HTMLButtonElement>('buy-buddy'), spellHand: element('spell-hand'),
+  questControl: element<HTMLDetailsElement>('quest-control'), questSummary: element('quest-summary'), questDescription: element('quest-description'),
+  secretControl: element<HTMLDetailsElement>('secret-control'), secretSummary: element('secret-summary'), secretDescription: element('secret-description'),
   matchBar: element('match-bar'), matchActions: element('match-actions'), round: element('round'), phase: element('phase'),
   timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
@@ -74,7 +80,14 @@ const dom = {
   notice: element('notice'), help: element<HTMLButtonElement>('help'), helpDialog: element<HTMLDialogElement>('help-dialog'),
 }
 
-const roles: Record<string, string> = { NONE: '中立', BEAST: '野兽', MECHANICAL: '机械', DEMON: '恶魔', DRAGON: '龙', MURLOC: '鱼人' }
+if (import.meta.env.DEV) {
+  const assetLink = document.createElement('a')
+  assetLink.className = 'quiet asset-preview-link'
+  assetLink.href = '/asset-preview.html'
+  assetLink.textContent = '模型与特效'
+  dom.help.before(assetLink)
+}
+
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
 const previewUnits = ['ICC_038', 'CFM_315', 'BGS_027']
 const previewBoard: (UnitView | null)[] = Array<null>(BOARD_SIZE).fill(null)
@@ -93,14 +106,15 @@ const openedWithInvite = location.hash.startsWith(invitePrefix)
 type RoomState = LobbySnapshot | Snapshot
 type Selection = { area: 'bench' | 'board'; id: string }
 type ShopPlacement = { area: 'shop'; phaseId: number; shopSlot: number; offerId: string }
-type Placement = ShopPlacement | { area: 'bench'; phaseId: number; slot: number }
+type Placement = ShopPlacement | { area: 'bench'; phaseId: number; slot: number } | { area: 'spell'; phaseId: number; spellId: string }
+type HeldSpell = NonNullable<Snapshot['you']['spells']>[number]
 type BattleReport = { title: string; detail: string; tone: 'win' | 'loss' | 'draw' | 'neutral' }
 let socket: WebSocket | undefined
 let session = openedWithInvite ? undefined : readSession()
 let roomState: RoomState | undefined
 let joined = false
 let heroPreview: string | undefined
-let choosingPowerTarget = false
+let powerTarget: { first?: string } | undefined
 let selection: Selection | undefined
 let dragPointer: { pointerId: number; x: number; y: number; unit: Selection; name: string } | undefined
 let selectedDrag: Selection | undefined
@@ -110,6 +124,7 @@ let showUnitPopover = false
 let placement: Placement | undefined
 let pending: { id: string; phaseId: number; accepted: boolean } | undefined
 let battlePhase: number | undefined
+let flatBattleBoards: ReturnType<typeof resolvedBattleBoards> | undefined
 let speed = 1
 let replayAvailable = false
 let pendingReport: BattleReport | undefined
@@ -144,10 +159,8 @@ const invites = new Map<number, string>()
 const headerHelp = dom.help.parentElement!
 
 element('seat-total').textContent = String(MAX_PLAYERS)
-element('hero-total').textContent = String(Object.keys(heroes).length)
+element('hero-total').textContent = String(season3Heroes.length)
 element('arena-total').textContent = String(arenas.length)
-dom.rerollCost.textContent = String(economy.reroll)
-dom.reroll.setAttribute('aria-label', `刷新 · ${economy.reroll} 金币`)
 element('arena-gallery').append(...arenas.map(theme => {
   const button = document.createElement('button')
   button.type = 'button'
@@ -238,11 +251,15 @@ function ownPlayer(state: Snapshot) {
 }
 
 function heroDefinition(id?: string) {
-  return id && Object.hasOwn(heroes, id) ? heroes[id as HeroId] : undefined
+  return id && Object.hasOwn(heroes, id) ? heroes[id] : undefined
 }
 
 function canInteract() {
   return joined && !roomRequest && !pending && socket?.readyState === WebSocket.OPEN
+}
+
+function validTarget(ids: readonly string[], targetId?: string): boolean {
+  return ids.length ? targetId !== undefined && ids.includes(targetId) : targetId === undefined
 }
 
 function send(command: Command | LobbyCommand) {
@@ -260,8 +277,16 @@ function send(command: Command | LobbyCommand) {
     } else if (choice) return
     if (command.type === 'UseHeroPower') {
       const power = state.you.heroPower
-      if (!power?.canUse || (power.targetIds.length > 0 && !power.targetIds.includes(command.targetId ?? ''))) return
+      if (!power?.canUse || !validTarget(power.targetIds, command.targetId)) return
+      if (power.maxTargets === 2) {
+        if (!command.secondTargetId || command.secondTargetId === command.targetId || !power.targetIds.includes(command.secondTargetId)) return
+      } else if (command.secondTargetId !== undefined) return
     }
+    if (command.type === 'CastSpell') {
+      const spell = state.you.spells?.find(spell => spell.id === command.spellId)
+      if (!spell?.canCast || !validTarget(spell.targetIds, command.targetId)) return
+    }
+    if (command.type === 'BuyBuddy' && !state.you.buddy?.canBuy) return
   }
   const phaseId = state.phaseId
   const commandId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -298,12 +323,14 @@ function resetRoom() {
   playerHealth.clear()
   playerMaxHealth.clear()
   heroPreview = undefined
-  choosingPowerTarget = false
+  powerTarget = undefined
+  dom.buddyControl.querySelector('details')!.open = false
   clearSelection()
   dom.unitPopover.hidden = true
   unitPopoverObserver.disconnect()
   syncRecruitModels([])
   battlePhase = undefined
+  flatBattleBoards = undefined
   delete dom.matchBar.dataset.phase
   replayAvailable = false
   pendingReport = undefined
@@ -594,9 +621,11 @@ function battleReport(state: Snapshot, battle: BattleView): BattleReport {
   const outcome = played
     ? (winner === seat ? `你战胜了${names(loser)}` : `${names(winner)}战胜了你`)
     : `${names(winner)}战胜了${names(loser)}`
+  const impact = battleImpact(state, battle, {})
+  const damage = loser === battle.ghostSeat ? '' : `，造成 ${battle.playerDamage} 点伤害${impact?.armorLost ? `（护甲抵挡 ${impact.armorLost} 点）` : ''}`
   return {
     title: played ? (winner === seat ? '胜利' : '战败') : '战斗结束',
-    detail: `${prefix}${outcome}${loser === battle.ghostSeat ? '' : `，造成 ${battle.playerDamage} 点伤害`}。`,
+    detail: `${prefix}${outcome}${damage}。`,
     tone: played ? (winner === seat ? 'win' : 'loss') : 'neutral',
   }
 }
@@ -631,7 +660,7 @@ function showBattleImpact(impact: PlayerImpact, animate: boolean) {
   else {
     const damage = document.createElement('span')
     setStatChange(damage, 'down')
-    damage.textContent = `−${impact.amount}`
+    damage.textContent = impactLoss(impact)
     label.append(`${impact.name}受到伤害　`, damage)
   }
   label.dataset.side = impact.near ? 'near' : 'far'
@@ -662,13 +691,14 @@ function showRecruitFeedback(state: Snapshot, events: readonly UnitEffect[]) {
   const boardIds = new Set(state.you.board.flatMap(unit => unit ? [unit.id] : []))
   const names = new Map([...state.you.board, ...state.you.bench, ...state.you.shop]
     .flatMap(unit => unit ? [[unit.id, units[unit.unitId]?.name ?? '随从']] as const : []))
+  for (const spell of state.you.spells ?? []) names.set(spell.id, spell.name)
   const descriptions = new Set<string>()
   const visible = new Map<string, (HTMLElement | string)[]>()
   let color: string | undefined
   for (const effect of events) {
     const look = effectLook(effect)
-    const name = units[effect.unitId]?.name ?? '随从'
-    const label = `${effect.golden ? '金色' : ''}${name} · ${look.label}`
+    const name = heroDefinition(effect.heroId)?.name ?? units[effect.unitId]?.name ?? season3Spells[effect.unitId]?.name ?? names.get(effect.sourceId)
+    const label = name ? `${effect.golden ? '金色' : ''}${name} · ${look.label}` : look.label
     const targets = effect.targets.flatMap(target => {
       const targetName = names.get(target.id)
       const gains = effectGains(target)
@@ -702,10 +732,12 @@ function showRecruitFeedback(state: Snapshot, events: readonly UnitEffect[]) {
 function syncArena(state: Snapshot, previous?: RoomState) {
   if (previous?.phaseId !== state.phaseId) {
     clearSelection()
+    powerTarget = undefined
     shopFocus = undefined
     clearRecruitFeedback()
     clearTavernUpgrade()
     clearBattleImpact()
+    flatBattleBoards = undefined
   }
   const figures = heroesOnBoard(state)
   const recruiting = state.phase === 'recruit'
@@ -739,6 +771,7 @@ function syncArena(state: Snapshot, previous?: RoomState) {
     const elapsedMs = Math.max(0, performance.now() + clockOffset - (state.battleStartedAt ?? state.serverTime))
     if (elapsedMs < 1050) showRecruitFeedback(state, newEffects)
     if (!scene) {
+      flatBattleBoards = resolvedBattleBoards(battle)
       if (impact) hit(impact, false)
       finish()
     } else {
@@ -803,11 +836,14 @@ function selectionButton({ area, id }: Selection) {
 function cancelSelection(restoreFocus = true) {
   const previous = selection
   const offerId = placement?.area === 'shop' ? placement.offerId : undefined
+  const spellId = placement?.area === 'spell' ? placement.spellId : undefined
   clearSelection()
   render()
   if (!restoreFocus) return
   if (previous) selectionButton(previous)?.focus({ preventScroll: true })
   if (offerId) dom.shopItems.querySelector<HTMLButtonElement>(`[data-recruit-id="${CSS.escape(offerId)}"] .shop-play:enabled`)
+    ?.focus({ preventScroll: true })
+  if (spellId) dom.spellHand.querySelector<HTMLButtonElement>(`[data-spell-id="${CSS.escape(spellId)}"]:enabled`)
     ?.focus({ preventScroll: true })
 }
 
@@ -817,6 +853,7 @@ function inspectUnit(area: Selection['area'], id: string) {
     return
   }
   clearSelection()
+  powerTarget = undefined
   selection = { area, id }
   showUnitPopover = true
   render()
@@ -832,26 +869,34 @@ function selectedSlot(): number | undefined {
   return slot !== undefined && slot >= 0 ? slot : undefined
 }
 
-function battlecryTargets(unit: UnitView, board: Snapshot['you']['board']): number[] {
+function benchBattlecryTargets(state: Snapshot, unit: UnitView): readonly string[] {
+  if (state.you.benchPlayTargets) return state.you.benchPlayTargets[unit.id] ?? []
   const battlecry = units[unit.unitId].effects?.battlecry
   const target = battlecry?.kind === 'buff' ? battlecry.target : undefined
   if (!target || typeof target !== 'object' || !('mode' in target) || target.mode !== 'chosen') return []
-  return board.flatMap((other, slot) => other && other.id !== unit.id && units[other.unitId].race === target.race ? [slot] : [])
+  return state.you.board.flatMap(other => other && other.id !== unit.id && hasRace(units[other.unitId], target.race) ? [other.id] : [])
 }
 
-function canAttachMagnetic(unit: UnitView, target: UnitView | null): boolean {
-  return !!target && unit.keywords.includes('magnetic') && units[target.unitId].race === 'MECHANICAL'
+function canAttachMagnetic(state: Snapshot, unit: UnitView, target: UnitView | null): boolean {
+  if (!target || !unit.keywords.includes('magnetic')) return false
+  const definition = units[unit.unitId]
+  const isMechaDemon = /^BG25_807t[23]?$/.test(definition.sourceId ?? definition.id)
+  if (state.activeRaces && !isMechaDemon && !state.you.board.includes(null)) return false
+  const host = units[target.unitId]
+  return hasRace(host, 'MECHANICAL') || (isMechaDemon && hasRace(host, 'DEMON'))
 }
 
 function shopPlay(state: Snapshot, action: ShopPlacement): ShopPlay | undefined {
-  if (state.phaseId !== action.phaseId || state.you.gold < economy.buy ||
-      state.you.shop[action.shopSlot]?.id !== action.offerId) return
+  if (state.phaseId !== action.phaseId || state.you.shop[action.shopSlot]?.id !== action.offerId) return
   return state.you.shopActions?.[action.offerId]?.play
 }
 
-function shopTargets(play: ShopPlay, board: Snapshot['you']['board']): number[] {
-  return play.kind === 'magnetic' ? play.slots
-    : board.flatMap((unit, slot) => unit && play.targetIds.includes(unit.id) ? [slot] : [])
+function focusPlayTarget() {
+  const target = dom.slots.querySelector<HTMLButtonElement>('.play-target:enabled')
+    ?? dom.shopItems.querySelector<HTMLButtonElement>('.shop-target:enabled')
+    ?? dom.bench.querySelector<HTMLButtonElement>('.play-target:enabled')
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
 function buyAndPlay(action: ShopPlacement, playSlot: number, options?: { targetId?: string; magnetic?: boolean }) {
@@ -860,24 +905,18 @@ function buyAndPlay(action: ShopPlacement, playSlot: number, options?: { targetI
   send({ type: 'BuyAndPlayUnit', slot: action.shopSlot, offerId: action.offerId, playSlot, ...options })
 }
 
-function focusPlayTarget() {
-  const target = dom.slots.querySelector<HTMLButtonElement>('.play-target:enabled')
-  target?.focus({ preventScroll: true })
-  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-}
-
 function startShopPlay(shopSlot: number, offerId: string) {
   const state = gameState()
   if (!state || !canRecruit()) return
   const action: ShopPlacement = { area: 'shop', phaseId: state.phaseId, shopSlot, offerId }
   const play = shopPlay(state, action)
   if (!play) return
+  powerTarget = undefined
   if (play.kind === 'deploy' && play.targetIds.length === 0) {
     buyAndPlay(action, play.slot)
     return
   }
   clearSelection()
-  choosingPowerTarget = false
   placement = action
   render()
   focusPlayTarget()
@@ -886,22 +925,12 @@ function startShopPlay(shopSlot: number, offerId: string) {
 function playFromBench(state: Snapshot, unit: UnitView, slot: number) {
   const board = state.you.board
   const occupant = board[slot]
-  if (placement?.area === 'bench') {
-    if (!occupant || !battlecryTargets(unit, board).includes(slot)) {
-      notify('请选择高亮的友方随从作为战吼目标。')
-      return
-    }
-    const { slot: destination } = placement
-    clearSelection()
-    send({ type: 'PlayUnit', unitId: unit.id, slot: destination, targetId: occupant.id })
-    return
-  }
-  if (occupant && !canAttachMagnetic(unit, occupant)) {
+  if (occupant && !canAttachMagnetic(state, unit, occupant)) {
     render()
     notify(dom.placementHint.textContent)
     return
   }
-  if (!occupant && battlecryTargets(unit, board).length) {
+  if (!occupant && benchBattlecryTargets(state, unit).length) {
     placement = { area: 'bench', phaseId: state.phaseId, slot }
     showUnitPopover = false
     render()
@@ -912,6 +941,39 @@ function playFromBench(state: Snapshot, unit: UnitView, slot: number) {
   send({ type: 'PlayUnit', unitId: unit.id, slot, ...(occupant ? { magnetic: true } : {}) })
 }
 
+function selectRecruitTarget(id: string) {
+  const state = gameState()
+  if (!state || !placement || placement.phaseId !== state.phaseId || !canRecruit()) return
+  switch (placement.area) {
+    case 'spell': {
+      const { spellId } = placement
+      const spell = state.you.spells?.find(spell => spell.id === spellId)
+      if (!spell?.canCast || !spell.targetIds.includes(id)) return
+      clearSelection()
+      send({ type: 'CastSpell', spellId: spell.id, targetId: id })
+      break
+    }
+    case 'bench': {
+      const unit = state.you.bench.find(unit => unit.id === selection?.id)
+      const { slot } = placement
+      if (!unit || state.you.board[slot] || !benchBattlecryTargets(state, unit).includes(id)) return
+      clearSelection()
+      send({ type: 'PlayUnit', unitId: unit.id, slot, targetId: id })
+      break
+    }
+    case 'shop': {
+      const play = shopPlay(state, placement)
+      if (play?.kind === 'deploy' && play.targetIds.includes(id)) {
+        buyAndPlay(placement, play.slot, { targetId: id })
+      } else if (play?.kind === 'magnetic') {
+        const slot = state.you.board.findIndex(unit => unit?.id === id)
+        if (play.slots.includes(slot)) buyAndPlay(placement, slot, { magnetic: true })
+      }
+      break
+    }
+  }
+}
+
 function onSlot(slot?: number) {
   if (slot === undefined) {
     if (selection || placement) cancelSelection(false)
@@ -920,11 +982,8 @@ function onSlot(slot?: number) {
   const state = gameState()
   if (!state || !canRecruit()) return
   const slotUnit = state.you.board[slot]
-  if (placement?.area === 'shop') {
-    const play = shopPlay(state, placement)
-    if (!play || !slotUnit || !shopTargets(play, state.you.board).includes(slot)) return
-    if (play.kind === 'magnetic') buyAndPlay(placement, slot, { magnetic: true })
-    else buyAndPlay(placement, play.slot, { targetId: slotUnit.id })
+  if (placement) {
+    if (slotUnit) selectRecruitTarget(slotUnit.id)
     return
   }
   const held = selection?.area === 'bench' ? state.you.bench.find(unit => unit.id === selection?.id) : undefined
@@ -947,7 +1006,7 @@ function setDrag(target: HTMLElement, area: 'bench' | 'board', unit: UnitView | 
   if (!unit || !enabled) return
   target.classList.add('drag-source')
   target.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || !canRecruit() || placement) return
+    if (!event.isPrimary || event.button !== 0 || !canRecruit() || placement || powerTarget) return
     dragPointer = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       unit: { area, id: unit.id }, name: unitName(unit),
@@ -965,7 +1024,7 @@ function dragTargets(): number[] {
     return from < 0 ? [] : board.flatMap((_, slot) => slot === from ? [] : [slot])
   }
   const held = bench.find(unit => unit.id === id)
-  return held ? board.flatMap((unit, slot) => !unit || canAttachMagnetic(held, unit) ? [slot] : []) : []
+  return held ? board.flatMap((unit, slot) => !unit || canAttachMagnetic(state, held, unit) ? [slot] : []) : []
 }
 
 function highlightBoard() {
@@ -1021,20 +1080,38 @@ function unitStats(unit: UnitView) {
   return stats(initialUnitStats(unit, unitStatHistory.get(unit.id)))
 }
 
-function unitName(unit: Pick<UnitView, 'unitId' | 'golden'>): string {
-  return `${unit.golden ? '金色 ' : ''}${units[unit.unitId].name}`
-}
-
-function unitMeta(unit: UnitDefinition): string {
-  return [roles[unit.race] ?? unit.race, tiers[unit.tier - 1]].filter(Boolean).join(' · ')
+function unitMeta(unit: UnitDefinition, tier = unit.tier): string {
+  return [unitRaceLabel(unit), tiers[tier - 1], unit.buddy && '伙伴'].filter(Boolean).join(' · ')
 }
 
 function unitDetails(unit: UnitView): string[] {
-  const data = units[unit.unitId]
-  const text = unit.golden ? data.goldenText ?? data.text : data.text
   const keywords = unit.keywords.map(keyword => keywordNames[keyword]).join('、')
   const deathrattles = unit.deathrattles?.map(unitName).join('、')
-  return [text, keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean)
+  return [...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean)
+}
+
+function renderActiveRaces(list: HTMLElement, races?: readonly MinionRace[]) {
+  list.hidden = !races?.length
+  const key = races?.join('/') ?? ''
+  if (list.dataset.races === key) return
+  list.dataset.races = key
+  list.replaceChildren(...(races ?? []).map(race => {
+    const item = document.createElement('li')
+    item.dataset.race = race
+    item.textContent = raceNames[race]
+    return item
+  }))
+}
+
+function renderArmor(element: HTMLElement, armor?: number, loss = 0) {
+  element.hidden = !armor && !loss
+  if (element.hidden) return
+  const number = element.lastChild ?? document.createTextNode('')
+  if (!number.parentNode) element.append(icon('shield'), number)
+  number.textContent = String(armor ?? 0)
+  element.setAttribute('role', 'group')
+  element.setAttribute('aria-label', `${armor ?? 0} 护甲`)
+  setStatChange(element, loss ? 'down' : undefined)
 }
 
 function makeLobbySeat(seat: number) {
@@ -1162,9 +1239,14 @@ function makePlayerRow(seat: number) {
   damage.setAttribute('aria-hidden', 'true')
   damage.hidden = true
   health.append(icon('heart'), healthNumber, damage)
-  vital.append(health, life)
+  const vitals = document.createElement('span')
+  vitals.className = 'player-vital-values'
+  const armor = document.createElement('span')
+  armor.className = 'hero-armor'
+  vitals.append(health, armor)
+  vital.append(vitals, life)
   row.append(insignia, info, vital)
-  return { row, portrait, nameText, ownLabel, tier, health, healthNumber, life, damage, hit: undefined as typeof playerImpact }
+  return { row, portrait, nameText, ownLabel, tier, health, healthNumber, armor, life, damage, hit: undefined as typeof playerImpact }
 }
 
 const playerRows = Array.from({ length: MAX_PLAYERS }, (_, seat) => makePlayerRow(seat))
@@ -1201,10 +1283,12 @@ function renderPlayers(state: Snapshot) {
   const standings = players.map(player => {
     // Combat snapshots still carry the pre-battle health until the next phase.
     const impact = phase === 'combat' && playerImpact?.seat === player.seat ? playerImpact : undefined
-    return { player, impact, health: playerHealth.get(player.seat) ?? { value: player.health } }
-  }).sort((a, b) => b.health.value - a.health.value || (a.player.rank ?? 0) - (b.player.rank ?? 0) || a.player.seat - b.player.seat)
+    return { player, impact, armor: impact?.armor ?? player.armor, health: playerHealth.get(player.seat) ?? { value: player.health } }
+  }).sort((a, b) => Number(b.health.value > 0) - Number(a.health.value > 0)
+    || b.health.value + (b.armor ?? 0) - a.health.value - (a.armor ?? 0)
+    || (a.player.rank ?? 0) - (b.player.rank ?? 0) || a.player.seat - b.player.seat)
 
-  const rows = standings.map(({ player, impact, health }) => {
+  const rows = standings.map(({ player, impact, health, armor }) => {
     const seat = playerRows[player.seat]
     const own = player.seat === you.seat
     const recruiting = phase === 'recruit' && player.kind === 'human'
@@ -1224,6 +1308,7 @@ function renderPlayers(state: Snapshot) {
     else seat.portrait.textContent = ''
     renderStatNumber(seat.healthNumber, health)
     seat.health.setAttribute('aria-label', `${health.value} 生命`)
+    renderArmor(seat.armor, armor, impact?.armorLost)
     const maxHealth = Math.max(playerMaxHealth.get(player.seat) ?? economy.startingHealth, health.value)
     playerMaxHealth.set(player.seat, maxHealth)
     seat.life.style.setProperty('--life', `${100 * health.value / maxHealth}%`)
@@ -1237,7 +1322,7 @@ function renderPlayers(state: Snapshot) {
       seat.damage.hidden = !hit
       if (hit) {
         seat.row.style.setProperty('--hit-age', `${hit.at - now}ms`)
-        seat.damage.textContent = `−${hit.amount}`
+        seat.damage.textContent = impactLoss(hit)
       }
     }
     return seat.row
@@ -1246,7 +1331,7 @@ function renderPlayers(state: Snapshot) {
   dom.alive.textContent = `${standings.filter(({ health }) => health.value > 0).length} 人存活`
 }
 
-function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: UnitView | undefined, targets: number[],
+function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: UnitView | undefined, targets: ReadonlySet<string>,
   destination: number | undefined, magnetic: boolean, models: RecruitModelSlot[]) {
   const recruiting = gameState()?.phase === 'recruit'
   dom.slots.hidden = !!scene && !recruiting
@@ -1260,7 +1345,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
     button.type = 'button'
     button.className = 'slot board-seat'
     button.dataset.boardSlot = String(slot)
-    const target = targets.includes(slot)
+    const target = !!unit && targets.has(unit.id)
     const position = `${slot + 1} 号位`
     button.disabled = !enabled || (placement ? !target : !!held && !!unit && !target)
     button.classList.toggle('occupied', !!unit)
@@ -1278,13 +1363,13 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
         button.setAttribute('aria-pressed', String(selected))
       }
       if (placement && target) button.setAttribute('aria-describedby', dom.placementHint.id)
-      const action = target ? (magnetic ? ' · 磁力合体' : ' · 选为战吼目标') : ''
+      const action = target ? (magnetic ? ' · 磁力合体' : placement?.area === 'spell' ? ' · 选为法术目标' : ' · 选为战吼目标') : ''
       const name = unitName(unit)
       button.setAttribute('aria-label', `${position} · ${name}${action} · ${unit.attack} 攻击 · ${unit.health} 生命`)
       const label = document.createElement('span')
       label.className = 'recruit-unit-name'
       label.textContent = name
-      button.dataset.race = units[unit.unitId].race
+      setUnitRace(button, units[unit.unitId])
       if (recruiting && !shortRecruit.matches) button.append(unitModel(unit, models))
       button.append(label, unitStats(unit))
     } else {
@@ -1303,21 +1388,23 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
 }
 
 function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Snapshot['you']['board'],
-  targets: number[], shopChoice: ShopPlay | undefined) {
+  targets: ReadonlySet<string>, shopChoice: ShopPlay | undefined, spell?: HeldSpell) {
   dom.placement.hidden = (!placement && !held) || showUnitPopover
   dom.placement.toggleAttribute('data-targeting', !!placement)
   let hint = ''
   if (placement?.area === 'shop' && shopChoice) {
     const offer = state.you.shop[placement.shopSlot]!
     const name = unitName(shopUnit(offer))
-    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的友方机械，选定后购买并合体。`
+    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的随从，选定后购买并合体。`
       : `为「${name}」选择高亮的战吼目标，选定后购买并上场。`
+  } else if (placement?.area === 'spell' && spell) {
+    hint = `为「${spell.name}」选择高亮的法术目标。`
   } else if (held) {
     const space = board.includes(null)
     if (placement?.area === 'bench') hint = `「${unitName(held)}」将上场到 ${placement.slot + 1} 号位，请选择高亮的战吼目标。`
-    else if (targets.length && space) hint = '选择空席位上场，或选择高亮的友方机械进行磁力合体。'
-    else if (targets.length) hint = '选择高亮的友方机械进行磁力合体。'
-    else if (space) hint = battlecryTargets(held, board).length ? '先选择空席位，再选择战吼目标。' : '选择空席位上场。'
+    else if (targets.size && space) hint = '选择空席位上场，或选择高亮的随从进行磁力合体。'
+    else if (targets.size) hint = '选择高亮的随从进行磁力合体。'
+    else if (space) hint = benchBattlecryTargets(state, held).length ? '先选择空席位，再选择战吼目标。' : '选择空席位上场。'
     else hint = '阵容已满，请先腾出一个席位。'
   }
   if (dom.placementHint.textContent !== hint) dom.placementHint.textContent = hint
@@ -1325,7 +1412,7 @@ function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Sna
 
 function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition) {
   card.className = 'offer'
-  card.dataset.race = unit.race
+  setUnitRace(card, unit)
   card.title = unit.text
   const role = document.createElement('small')
   role.textContent = unitMeta(unit)
@@ -1343,9 +1430,12 @@ function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition) {
 
 function shopUnit(offer: ShopOffer): UnitView {
   const unit = units[offer.unitId]
+  const golden = offer.golden ?? false
+  const { attack, health } = baseUnitStats(unit, golden)
   return {
-    id: offer.id, unitId: offer.unitId, golden: false, keywords: unit.keywords ?? [],
-    attack: unit.attack + (offer.attackBonus ?? 0), health: unit.health + (offer.healthBonus ?? 0),
+    id: offer.id, unitId: offer.unitId, golden,
+    keywords: offer.keywords ?? (golden ? unit.goldenKeywords ?? unit.keywords : unit.keywords) ?? [],
+    attack: attack + (offer.attackBonus ?? 0), health: health + (offer.healthBonus ?? 0),
   }
 }
 
@@ -1361,18 +1451,24 @@ function unitModel(unit: UnitView, models: RecruitModelSlot[]) {
   return model
 }
 
-function makeBenchSlot(unit: UnitView, models: RecruitModelSlot[]) {
+function makeBenchSlot(unit: UnitView, models: RecruitModelSlot[], target: boolean | undefined) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'recruit-unit'
   button.classList.toggle('golden', unit.golden)
-  button.dataset.race = units[unit.unitId].race
+  setUnitRace(button, units[unit.unitId])
   button.dataset.recruitId = unit.id
-  button.setAttribute('aria-controls', dom.unitPopover.id)
-  button.setAttribute('aria-haspopup', 'dialog')
   const selected = selection?.area === 'bench' && selection.id === unit.id
   button.classList.toggle('selected', selected)
-  button.setAttribute('aria-expanded', String(selected && showUnitPopover))
+  if (target === undefined) {
+    button.setAttribute('aria-controls', dom.unitPopover.id)
+    button.setAttribute('aria-haspopup', 'dialog')
+    button.setAttribute('aria-expanded', String(selected && showUnitPopover))
+  } else {
+    button.disabled = !target
+    button.classList.toggle('play-target', target)
+    if (target) button.setAttribute('aria-describedby', dom.placementHint.id)
+  }
   const label = unitName(unit)
   button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
   const name = document.createElement('span')
@@ -1380,18 +1476,20 @@ function makeBenchSlot(unit: UnitView, models: RecruitModelSlot[]) {
   name.textContent = label
   if (!shortRecruit.matches) button.append(unitModel(unit, models))
   button.append(name, unitStats(unit))
-  button.addEventListener('click', () => inspectUnit('bench', unit.id))
+  button.addEventListener('click', () => placement ? selectRecruitTarget(unit.id) : inspectUnit('bench', unit.id))
   return button
 }
 
-function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: boolean, models: RecruitModelSlot[]) {
+function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: boolean, models: RecruitModelSlot[], target: boolean) {
   const unit = shopUnit(offer)
   const card = document.createElement('article')
   const definition = units[unit.unitId]
   card.className = 'shop-card'
   card.dataset.shopSlot = String(slot)
   card.dataset.recruitId = offer.id
-  card.dataset.race = definition.race
+  setUnitRace(card, definition)
+  card.classList.toggle('golden', unit.golden)
+  card.toggleAttribute('data-frozen', offer.frozen === true)
   card.classList.toggle('selected', placement?.area === 'shop' && placement.offerId === offer.id)
   const identity = document.createElement('div')
   identity.className = 'shop-card-identity'
@@ -1400,7 +1498,7 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   name.title = name.textContent
   const meta = document.createElement('p')
   meta.className = 'shop-card-meta'
-  meta.textContent = unitMeta(definition)
+  meta.textContent = [unitMeta(definition), offer.ticket && '暗月奖券'].filter(Boolean).join(' · ')
   const summary = document.createElement('div')
   summary.className = 'shop-card-summary'
   summary.append(meta, unitStats(unit))
@@ -1411,24 +1509,48 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   details.className = 'shop-card-details'
   details.setAttribute('aria-labelledby', `shop-name-${offer.id}`)
   name.id = `shop-name-${offer.id}`
-  details.textContent = definition.text || unitDetails(unit).join(' · ')
+  details.textContent = unitDetails(unit).join('\n')
   if (shopModelViewport.matches) body.append(unitModel(unit, models))
   body.append(details)
 
   const actions = document.createElement('div')
   actions.className = 'shop-card-actions'
+  card.append(identity, body, actions)
+  if (details.textContent && landscapeRecruit.matches) details.tabIndex = 0
+  if (placement) {
+    if (target) {
+      const choose = document.createElement('button')
+      choose.type = 'button'
+      choose.className = 'quiet shop-target'
+      choose.textContent = '选为目标'
+      choose.setAttribute('aria-label', `选为目标 · ${unitName(unit)}`)
+      choose.setAttribute('aria-describedby', dom.placementHint.id)
+      choose.addEventListener('click', () => selectRecruitTarget(offer.id))
+      actions.append(choose)
+      card.classList.add('targetable')
+    }
+    return card
+  }
+
   const availability = state.you.shopActions?.[offer.id]
-  const hasGold = state.you.gold >= economy.buy
+  const price = offer.cost ?? economy.buy
+  const healthCost = offer.costType === 'health'
+  const currency = healthCost ? '生命' : '金币'
+  const player = ownPlayer(state)
+  const affordable = healthCost ? !!player && player.health + (player.armor ?? 0) > price : state.you.gold >= price
+  const canBuy = availability?.canBuy ?? affordable
+  const cannotAfford = healthCost ? '生命不足' : '金币不足'
   const buy = document.createElement('button')
   buy.type = 'button'
   buy.className = 'quiet shop-buy'
   const cost = document.createElement('span')
   cost.className = 'shop-price'
-  cost.textContent = String(economy.buy)
+  cost.dataset.costType = offer.costType ?? 'gold'
+  cost.textContent = healthCost ? `${price} 生命` : String(price)
   buy.append('购买', cost)
-  buy.setAttribute('aria-label', `购买${name.textContent} · ${economy.buy} 金币`)
-  buy.disabled = !enabled || !hasGold || availability?.canBuy === false
-  if (enabled && buy.disabled) buy.title = hasGold ? '待命区已满' : '金币不足'
+  buy.setAttribute('aria-label', `购买${name.textContent} · ${price} ${currency}`)
+  buy.disabled = !enabled || !canBuy
+  if (enabled && buy.disabled) buy.title = affordable ? '当前无法购买' : cannotAfford
   buy.addEventListener('click', () => {
     if (document.activeElement === buy) shopFocus = { slot, action: 'buy' }
     clearSelection()
@@ -1439,46 +1561,48 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   play.type = 'button'
   play.className = 'primary shop-play'
   play.append('购买并上场', icon('arrow'))
-  play.setAttribute('aria-label', `购买并上场 · ${name.textContent} · ${economy.buy} 金币`)
-  play.disabled = !enabled || !hasGold || !availability?.play
-  if (enabled && play.disabled) play.title = hasGold ? '没有可用的上场位置' : '金币不足'
+  play.setAttribute('aria-label', `购买并上场 · ${name.textContent} · ${price} ${currency}`)
+  play.disabled = !enabled || !availability?.play
+  if (enabled && play.disabled) play.title = affordable ? '当前无法购买并上场' : cannotAfford
   play.addEventListener('click', () => startShopPlay(slot, offer.id))
   actions.append(buy, play)
-  if (details.textContent && landscapeRecruit.matches) details.tabIndex = 0
-  card.append(identity, body, actions)
   return card
 }
 
-function renderShop(state: Snapshot, enabled: boolean, models: RecruitModelSlot[]) {
+function renderShop(state: Snapshot, enabled: boolean, models: RecruitModelSlot[], targets: ReadonlySet<string>) {
   dom.shop.hidden = !hasRecruitShop(state)
   if (dom.shop.hidden) {
     dom.shopItems.replaceChildren()
     return
   }
-  const { frozen, gold, shop, upgradeCost } = state.you
+  const { frozen, gold, shop, upgradeCost, refreshCost = economy.reroll } = state.you
   dom.tier.textContent = tiers[(ownPlayer(state)?.tier ?? 1) - 1]
   dom.gold.textContent = String(gold)
   dom.upgradeLabel.textContent = upgradeCost === null ? '已满阶' : '升阶'
   dom.upgradeCost.textContent = upgradeCost === null ? '' : String(upgradeCost)
   dom.upgradeCost.hidden = upgradeCost === null
   dom.upgrade.setAttribute('aria-label', upgradeCost === null ? '酒馆已满阶' : `升阶 · ${upgradeCost} 金币`)
-  dom.upgrade.disabled = !enabled || upgradeCost === null || gold < upgradeCost
-  dom.reroll.disabled = !enabled || gold < economy.reroll
-  dom.freeze.disabled = !enabled
+  dom.upgrade.disabled = !enabled || !!placement || upgradeCost === null || gold < upgradeCost
+  dom.rerollCost.textContent = String(refreshCost)
+  dom.reroll.setAttribute('aria-label', `刷新 · ${refreshCost} 金币`)
+  dom.reroll.disabled = !enabled || !!placement || gold < refreshCost
+  dom.freeze.disabled = !enabled || !!placement
   dom.freezeLabel.textContent = frozen ? '解冻' : '冻结'
   dom.freeze.setAttribute('aria-pressed', String(frozen))
   dom.shop.toggleAttribute('data-frozen', frozen)
-  const hint = !shop.some(Boolean) ? '本轮随从已售罄' : gold < economy.buy ? '金币不足' : ''
+  const hint = shop.every(offer => !offer) ? '本轮随从已售罄'
+    : shop.every(offer => !offer || (offer.costType !== 'health' && gold < (offer.cost ?? economy.buy))) ? '金币不足' : ''
   if (dom.shopHint.textContent !== hint) dom.shopHint.textContent = hint
   dom.shopHint.hidden = !hint
 
   const focused = document.activeElement
   const focusedId = focused?.closest<HTMLElement>('.shop-card')?.dataset.recruitId
   const focusSelector = focused?.matches('.shop-card-details') ? '.shop-card-details[tabindex]'
-    : focused?.matches('.shop-play') ? '.shop-play:enabled' : '.shop-buy:enabled'
+    : focused?.matches('.shop-target') ? '.shop-target:enabled'
+      : focused?.matches('.shop-play') ? '.shop-play:enabled' : '.shop-buy:enabled'
   dom.shopItems.style.setProperty('--offers', String(shop.length))
   dom.shopItems.replaceChildren(...shop.map((offer, slot) => {
-    if (offer) return makeShopCard(offer, slot, state, enabled, models)
+    if (offer) return makeShopCard(offer, slot, state, enabled, models, targets.has(offer.id))
     const seat = document.createElement('div')
     seat.className = 'shop-card shop-empty'
     const label = document.createElement('span')
@@ -1511,6 +1635,7 @@ function renderEnemySlots(board?: Snapshot['you']['board']) {
     slot.classList.toggle('occupied', !!unit)
     slot.classList.toggle('golden', unit?.golden === true)
     if (unit) {
+      setUnitRace(slot, units[unit.unitId])
       const name = document.createElement('span')
       name.textContent = unitName(unit)
       slot.title = [name.textContent, ...unitDetails(unit)].join('\n')
@@ -1533,7 +1658,8 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   const isNew = dom.choice.dataset.choiceId !== choice.id
   if (isNew) {
     dom.choice.dataset.choiceId = choice.id
-    dom.choiceTitle.textContent = choice.kind === 'discover' ? '发现一名随从' : '选择一项进化'
+    dom.choiceTitle.textContent = choice.kind === 'adapt' ? '选择一项进化'
+      : choice.title ?? (choice.kind === 'discover' ? '发现一名随从' : '选择一项')
     dom.choiceOptions.replaceChildren(...choice.options.map(option => {
       const button = document.createElement('button')
       button.type = 'button'
@@ -1556,12 +1682,18 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   if (enabled && !dom.helpDialog.open && (isNew || restoreFocus)) buttons[0]?.focus()
 }
 
-function renderBench(bench: UnitView[], enabled: boolean, models: RecruitModelSlot[]) {
-  dom.benchCount.textContent = `${bench.length} / ${BOARD_SIZE}`
-  dom.benchHint.textContent = bench.length === BOARD_SIZE ? '待命区已满'
+function renderBench(state: Snapshot, enabled: boolean, models: RecruitModelSlot[], targets: ReadonlySet<string>) {
+  const { bench, spells } = state.you
+  const capacity = state.activeRaces ? HAND_SIZE : BOARD_SIZE
+  const count = bench.length + (spells?.length ?? 0)
+  dom.benchCount.textContent = `${count} / ${capacity}`
+  dom.benchCount.setAttribute('aria-label', `手牌 ${count} / ${capacity}`)
+  dom.benchHint.textContent = count === capacity ? '手牌已满'
     : enabled && bench.length ? '拖动或点选随从上阵' : ''
   const focusedId = (document.activeElement as HTMLElement | null)?.dataset.recruitId
-  dom.bench.replaceChildren(...Array.from({ length: BOARD_SIZE }, (_, index) => {
+  dom.bench.toggleAttribute('data-shared-hand', capacity === HAND_SIZE)
+  const minionSlots = Math.max(bench.length, capacity - (spells?.length ?? 0))
+  dom.bench.replaceChildren(...Array.from({ length: minionSlots }, (_, index) => {
     const unit = bench[index]
     if (!unit) {
       const empty = document.createElement('span')
@@ -1570,11 +1702,50 @@ function renderBench(bench: UnitView[], enabled: boolean, models: RecruitModelSl
       empty.append(icon('plus'))
       return empty
     }
-    const button = makeBenchSlot(unit, models)
+    const button = makeBenchSlot(unit, models, placement ? targets.has(unit.id) : undefined)
     setDrag(button, 'bench', unit, enabled && !placement)
     return button
   }))
   restoreUnitFocus(dom.bench, focusedId)
+}
+
+function startSpell(spell: HeldSpell) {
+  const state = gameState()
+  if (!state || !canRecruit() || !spell.canCast) return
+  const alreadySelected = placement?.area === 'spell' && placement.spellId === spell.id
+  clearSelection()
+  powerTarget = undefined
+  if (!alreadySelected && !spell.targetIds.length) {
+    send({ type: 'CastSpell', spellId: spell.id })
+    return
+  }
+  if (!alreadySelected) placement = { area: 'spell', phaseId: state.phaseId, spellId: spell.id }
+  render()
+  if (!alreadySelected) focusPlayTarget()
+}
+
+function renderSpells(spells: readonly HeldSpell[], enabled: boolean) {
+  dom.spellHand.hidden = spells.length === 0
+  const focused = (document.activeElement as HTMLElement | null)?.dataset.spellId
+  dom.spellHand.replaceChildren(...spells.map(spell => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'quiet spell-card'
+    button.dataset.recruitId = button.dataset.spellId = spell.id
+    button.disabled = !enabled || !spell.canCast
+    if (spell.targetIds.length) {
+      button.setAttribute('aria-pressed', String(placement?.area === 'spell' && placement.spellId === spell.id))
+      button.setAttribute('aria-controls', dom.placement.id)
+    }
+    const name = document.createElement('strong')
+    name.textContent = spell.name
+    const text = document.createElement('small')
+    text.textContent = spell.text
+    button.append(name, text)
+    button.addEventListener('click', () => startSpell(spell))
+    return button
+  }))
+  restoreUnitFocus(dom.spellHand, focused)
 }
 
 function syncRecruitModels(slots: readonly RecruitModelSlot[]) {
@@ -1640,7 +1811,7 @@ function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlac
   const definition = units[unit.unitId]
   const { area } = selection
   dom.unitTitle.textContent = unitName(unit)
-  dom.unitMeta.textContent = unitMeta(definition)
+  dom.unitMeta.textContent = unitMeta(definition, unitTier(unit))
   dom.unitStats.replaceChildren(unitStats(unit))
   dom.unitDetails.replaceChildren(...unitDetails(unit).map(text => {
     const line = document.createElement('p')
@@ -1650,7 +1821,7 @@ function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlac
   dom.unitHint.textContent = area === 'bench' && enabled ? dom.placementHint.textContent : ''
   dom.unitAction.hidden = area === 'board'
   dom.unitAction.disabled = !enabled || !canPlace
-  dom.unitSell.textContent = `出售 · ${economy.sell} 金币`
+  dom.unitSell.textContent = `出售 · ${unit.sellValue ?? economy.sell} 金币`
   dom.unitSell.disabled = !enabled
   unitPopoverObserver.disconnect()
   unitPopoverObserver.observe(dom.unitPopover)
@@ -1690,7 +1861,8 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
   const locked = heroDefinition(selection?.selectedId)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroId
   const models: RecruitModelSlot[] = []
-  dom.heroInstructions.textContent = locked ? `你已锁定${locked.name}。` : '从你的 3 名候选中选择一名英雄。'
+  dom.heroInstructions.textContent = locked ? `你已锁定${locked.name}。` : `从你的 ${selection?.offers.length ?? 3} 名候选中选择一名英雄。`
+  renderActiveRaces(dom.draftRaces, state.activeRaces)
   dom.heroCards.replaceChildren(...(selection?.offers ?? []).flatMap(id => {
     const hero = heroDefinition(id)
     if (!hero) return []
@@ -1704,7 +1876,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     name.textContent = hero.name
     const kind = document.createElement('span')
     kind.className = 'hero-card-kind'
-    kind.append(icon(hero.kind === 'active' ? 'spark' : 'shield'), hero.kind === 'active' ? `主动 · ${hero.cost} 金币` : '被动')
+    kind.append(icon(hero.kind === 'active' ? 'spark' : 'shield'), heroPowerLabel(hero))
     const description = document.createElement('span')
     description.className = 'hero-card-description'
     description.textContent = hero.description
@@ -1718,7 +1890,15 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     models.push({ id: `hero-${hero.id}`, unitId: hero.id, golden: false, hero: true, element: model })
     const copy = document.createElement('span')
     copy.className = 'hero-card-copy'
-    copy.append(name, kind, description)
+    copy.append(name)
+    if (hero.health !== undefined) {
+      const vitals = document.createElement('span')
+      vitals.className = 'hero-card-vitals'
+      vitals.append(icon('heart'), `${hero.health} 生命`)
+      if (hero.armor) vitals.append(icon('shield'), `${hero.armor} 护甲`)
+      copy.append(vitals)
+    }
+    copy.append(kind, description)
     const mark = icon('check')
     mark.classList.add('hero-selected')
     card.append(model, copy, mark)
@@ -1754,15 +1934,15 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
 const heroHud = {
   near: {
     panel: dom.heroPower, name: dom.heroPowerName, health: dom.heroPowerHealth, healthNumber: createStatNumber(),
-    skill: dom.heroPowerSkill, description: dom.heroPowerDescription,
+    armor: dom.heroPowerArmor, skill: dom.heroPowerSkill, description: dom.heroPowerDescription,
   },
   far: {
     panel: dom.enemyHero, name: dom.enemyHeroName, health: dom.enemyHeroHealth, healthNumber: createStatNumber(),
-    skill: dom.enemyHeroSkill, description: dom.enemyHeroDescription,
+    armor: dom.enemyHeroArmor, skill: dom.enemyHeroSkill, description: dom.enemyHeroDescription,
   },
 }
 
-function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof heroHud) {
+function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof heroHud, power?: Snapshot['you']['heroPower']) {
   const hud = heroHud[domSide]
   hud.panel.hidden = !view
   if (!view) return
@@ -1779,29 +1959,44 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   hud.health.setAttribute('role', 'group')
   hud.health.setAttribute('aria-label', view.ghost ? '幻影' : `${health.value} 生命`)
   setStatChange(hud.health, view.ghost ? undefined : health.change)
-  hud.skill.textContent = hero.kind === 'active' ? `主动技能 · ${hero.cost} 金币` : '被动技能'
-  hud.description.textContent = hero.description
+  const impact = !view.ghost && playerImpact?.seat === view.seat ? playerImpact : undefined
+  renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
+  hud.skill.textContent = heroPowerLabel(hero, power?.name, power?.cost)
+  hud.description.textContent = power?.description ?? hero.description
 }
 
-function renderHeroPower(state: Snapshot | undefined, figures = state ? heroesOnBoard(state) : {}) {
-  renderHeroIdentity(figures.near, 'near')
+function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoard>) {
+  const power = state.phase === 'recruit' ? state.you.heroPower : undefined
+  renderHeroIdentity(figures.near, 'near', power)
   renderHeroIdentity(figures.far, 'far')
   const hero = figures.near && heroes[figures.near.id]
-  const power = state?.you.heroPower
-  const available = !!power?.canUse && canRecruit()
-  if (!available) choosingPowerTarget = false
-  if (!hero || !state) return
-
-  dom.useHeroPower.hidden = state.phase !== 'recruit' || !power || hero.kind === 'passive'
-  if (hero.kind === 'active') {
-    dom.useHeroPower.textContent = power?.used ? '本回合技能已用' : choosingPowerTarget ? '取消选择目标' : `使用技能 · ${hero.cost} 金币`
+  const available = !!power?.canUse && canRecruit() && !placement
+  if (!available || !power?.targetIds.length) powerTarget = undefined
+  if (powerTarget?.first && (power?.maxTargets !== 2 || !power.targetIds.includes(powerTarget.first))) powerTarget = {}
+  dom.useHeroPower.hidden = !hero || !power || !!power.passive
+  if (hero && power && !power.passive) {
+    const cost = power.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
+    const label = cost === undefined ? '使用技能' : `使用技能 · ${cost} 金币`
+    dom.useHeroPower.textContent = power.used ? '技能已用' : powerTarget ? '取消选择目标' : label
     dom.useHeroPower.disabled = !available
-    if (hero.target === 'none') dom.useHeroPower.removeAttribute('aria-expanded')
-    else dom.useHeroPower.setAttribute('aria-expanded', String(choosingPowerTarget))
+    if (power.targetIds.length) dom.useHeroPower.setAttribute('aria-expanded', String(!!powerTarget))
+    else dom.useHeroPower.removeAttribute('aria-expanded')
   }
-  dom.heroPowerTargets.hidden = !choosingPowerTarget
-  if (!choosingPowerTarget || !power) {
-    dom.heroPowerTargets.replaceChildren()
+  const quests = state.phase === 'recruit' ? state.you.quests ?? [] : []
+  const secrets = state.phase === 'recruit' ? state.you.secrets ?? [] : []
+  dom.questControl.hidden = !quests.length
+  dom.secretControl.hidden = !secrets.length
+  if (quests.length) {
+    dom.questSummary.textContent = quests.length === 1 ? `任务 ${quests[0].progress}/${quests[0].goal}` : `任务 ×${quests.length}`
+    dom.questDescription.textContent = quests.map(quest => `${quest.name} ${quest.progress}/${quest.goal}\n${quest.text}\n${quest.reward} · ${quest.rewardText}`).join('\n\n')
+  } else dom.questControl.open = false
+  if (secrets.length) {
+    dom.secretSummary.textContent = `奥秘 ×${secrets.length}`
+    dom.secretDescription.textContent = secrets.map(secret => `${secret.name} · ${secret.text}`).join('\n\n')
+  } else dom.secretControl.open = false
+  dom.heroPowerTargets.hidden = !powerTarget
+  if (!powerTarget || !power) {
+    dom.heroTargetOptions.replaceChildren()
     return
   }
 
@@ -1812,22 +2007,51 @@ function renderHeroPower(state: Snapshot | undefined, figures = state ? heroesOn
   state.you.board.forEach((unit, slot) => addTarget(unit, slot, '站位'))
   state.you.bench.forEach((unit, slot) => addTarget(unit, slot, '待命'))
   state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '酒馆'))
+  const first = powerTarget.first
+  const needsTwo = power.maxTargets === 2
+  dom.heroTargetPrompt.textContent = !needsTwo ? '' : first
+    ? `已选${targets.get(first)?.label ?? '第一个目标'}，请选择第二个目标。` : '请选择第一个目标。'
+  dom.heroTargetPrompt.hidden = !needsTwo
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroTarget
-  dom.heroPowerTargets.replaceChildren(...power.targetIds.map(id => {
+  dom.heroTargetOptions.replaceChildren(...power.targetIds.map(id => {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'quiet'
     button.dataset.heroTarget = id
+    button.disabled = id === first
     const target = targets.get(id)
     if (target) {
       const { unit, label } = target
       button.append(label, ' ', unitStats(unit))
       button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
     } else button.textContent = '选择目标'
-    button.addEventListener('click', () => send({ type: 'UseHeroPower', targetId: id }))
+    button.addEventListener('click', () => {
+      if (!powerTarget) return
+      if (needsTwo && !first) {
+        powerTarget.first = id
+        renderHeroPower(state, figures)
+        dom.heroTargetOptions.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+      } else {
+        send({ type: 'UseHeroPower', targetId: first ?? id, ...(first && { secondTargetId: id }) })
+      }
+    })
     return button
   }))
-  if (focused) dom.heroPowerTargets.querySelector<HTMLButtonElement>(`[data-hero-target="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true })
+  if (focused) dom.heroTargetOptions.querySelector<HTMLButtonElement>(`[data-hero-target="${CSS.escape(focused)}"]:enabled`)?.focus({ preventScroll: true })
+}
+
+function renderBuddy(state: Snapshot, enabled: boolean) {
+  const buddy = state.phase === 'recruit' ? state.you.buddy : undefined
+  const unit = buddy && units[buddy.unitId]
+  dom.buddyControl.hidden = !buddy || !unit
+  if (!buddy || !unit) return
+  const taken = buddy.count >= 2
+  const count = buddy.count + 1
+  dom.buddyName.textContent = unit.name
+  dom.buddyDescription.textContent = [unitMeta(unit), `${unit.attack} 攻击 / ${unit.health} 生命`, unit.text].filter(Boolean).join('\n')
+  dom.buyBuddy.disabled = taken || !enabled || !buddy.canBuy || !!placement
+  dom.buyBuddy.textContent = taken ? '伙伴已领取' : `购买伙伴${count === 2 ? ' ×2' : ''} · ${buddy.cost} 金币`
+  dom.buyBuddy.setAttribute('aria-label', taken ? `${unit.name} · 伙伴已领取` : `购买${unit.name} ×${count} · ${buddy.cost} 金币`)
 }
 
 function renderTurn(state: Snapshot) {
@@ -1848,7 +2072,7 @@ function renderTurn(state: Snapshot) {
   else if (state.phase === 'combat') hint = player?.rank ? '你已淘汰，仍可观看余下战斗。' : '战斗结束后自动进入下一回合。'
   else if (canAdvance) hint = '场上只剩 AI，你可以开始下一场战斗。'
   else if (!stillIn) hint = '你已淘汰，仍可观看余下战斗。'
-  else if (state.you.choice) hint = '请先完成发现或进化，再继续招募。'
+  else if (state.you.choice) hint = '请完成当前选择，再继续招募。'
   else if (player.ready) hint = waiting ? `阵容已锁定，等待其余 ${waiting} 位真人结束招募。` : '阵容已锁定，等待开战。'
   else hint = ''
   if (dom.hint.textContent !== hint) dom.hint.textContent = hint
@@ -1872,7 +2096,7 @@ function renderBattle(state: Snapshot) {
   const figures = heroesOnBoard(state)
   const theme = arenaForRound(state.round)
   const sides = battle ? battleSides(battle, state.you.seat) : undefined
-  const board = battle && sides ? battle[sides.near] : state.you.board
+  const board = battle && sides ? (flatBattleBoards ?? battle)[sides.near] : state.you.board
   const bench = state.you.bench
   const id = selection?.id
   const benchUnit = selection?.area === 'bench' ? bench.find(unit => unit.id === id) : undefined
@@ -1881,11 +2105,14 @@ function renderBattle(state: Snapshot) {
   if (selection && !selected) clearSelection()
   const held = enabled ? benchUnit : undefined
   const shopChoice = enabled && placement?.area === 'shop' ? shopPlay(state, placement) : undefined
-  const chosenTargets = shopChoice ? shopTargets(shopChoice, board) : placement && held ? battlecryTargets(held, board) : []
+  const spellId = placement?.area === 'spell' ? placement.spellId : undefined
+  const spell = enabled ? state.you.spells?.find(spell => spell.id === spellId && spell.canCast) : undefined
+  const chosenTargets = shopChoice?.kind === 'magnetic' ? shopChoice.slots.flatMap(slot => board[slot]?.id ?? [])
+    : shopChoice?.targetIds ?? spell?.targetIds ?? (placement?.area === 'bench' && held ? benchBattlecryTargets(state, held) : [])
   if (placement && (placement.phaseId !== state.phaseId || !chosenTargets.length ||
       (placement.area === 'bench' && board[placement.slot]))) placement = undefined
-  const magneticTargets = held ? board.flatMap((unit, slot) => canAttachMagnetic(held, unit) ? [slot] : []) : []
-  const targets = placement ? chosenTargets : magneticTargets
+  const magneticTargets = held ? board.flatMap(unit => unit && canAttachMagnetic(state, held, unit) ? [unit.id] : []) : []
+  const targets = new Set(placement ? chosenTargets : magneticTargets)
   const destination = placement?.area === 'bench' ? placement.slot : placement && shopChoice?.kind === 'deploy' ? shopChoice.slot : undefined
   scene?.setTheme(theme)
   dom.boardFrame.dataset.arena = theme.id
@@ -1898,7 +2125,7 @@ function renderBattle(state: Snapshot) {
   dom.recruitHero.hidden = !recruiting || !figures.near
   const heroHost = recruiting ? dom.recruitHero : dom.stage
   if (dom.heroPower.parentElement !== heroHost) {
-    dom.heroPower.querySelector('details')!.open = false
+    dom.heroPower.querySelectorAll('details').forEach(details => { details.open = false })
     heroHost.append(dom.heroPower)
   }
 
@@ -1919,21 +2146,25 @@ function renderBattle(state: Snapshot) {
   renderPlayers(state)
   renderTurn(state)
   renderHeroPower(state, figures)
+  renderBuddy(state, enabled)
+  renderActiveRaces(dom.matchRaces, state.activeRaces)
   dom.playback.hidden = !battle || !scene || !pendingReport
   dom.download.hidden = !replayAvailable && state.round <= 1 && !finished
-  renderPlacement(state, held, board, targets, shopChoice)
+  renderPlacement(state, held, board, targets, shopChoice, spell)
   const models: RecruitModelSlot[] = []
-  renderShop(state, enabled, models)
-  renderSlots(board, enabled, held, targets, destination, placement ? shopChoice?.kind === 'magnetic' : true, models)
-  renderEnemySlots(!scene && battle && sides ? battle[sides.far] : undefined)
-  dom.reserves.hidden = !recruiting && !bench.length
-  renderBench(bench, enabled, models)
+  renderShop(state, enabled, models, targets)
+  renderSlots(board, enabled, held, targets, destination, !placement || shopChoice?.kind === 'magnetic', models)
+  renderEnemySlots(!scene && battle && sides ? (flatBattleBoards ?? battle)[sides.far] : undefined)
+  const spells = state.you.spells ?? []
+  dom.reserves.hidden = !recruiting && !bench.length && !spells.length
+  renderBench(state, enabled, models, targets)
+  renderSpells(spells, enabled)
   syncRecruitModels(models)
   highlightBoard()
   renderChoice(recruiting ? state.you.choice : undefined)
   if (recruitMarks.size) renderRecruitMarks()
   updateTimer()
-  renderUnitPopover(selected, enabled, board.includes(null) || targets.length > 0)
+  renderUnitPopover(selected, enabled, board.includes(null) || targets.size > 0)
   if (enteringPhase && (document.activeElement === document.body || finished)) {
     const heading = compactToolbar ? element('shop-title') : dom.phase
     heading.focus({ preventScroll: true })
@@ -2057,10 +2288,16 @@ dom.useHeroPower.addEventListener('click', () => {
     send({ type: 'UseHeroPower' })
     return
   }
-  if (!choosingPowerTarget && (selection || placement)) cancelSelection(false)
-  choosingPowerTarget = !choosingPowerTarget
-  renderHeroPower(state)
-  if (choosingPowerTarget) dom.heroPowerTargets.querySelector('button')?.focus()
+  clearSelection()
+  powerTarget = powerTarget ? undefined : {}
+  if (powerTarget) dom.heroPower.querySelectorAll('details').forEach(details => { details.open = false })
+  render()
+  if (powerTarget) dom.heroTargetOptions.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+})
+dom.buyBuddy.addEventListener('click', () => {
+  clearSelection()
+  powerTarget = undefined
+  send({ type: 'BuyBuddy' })
 })
 element('dismiss-error').addEventListener('click', () => showRoomError())
 dom.ready.addEventListener('click', () => send({ type: 'Ready' }))
@@ -2104,10 +2341,10 @@ dom.download.addEventListener('click', async () => {
 dom.help.addEventListener('click', () => dom.helpDialog.showModal())
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || dom.helpDialog.open || dom.preview.open) return
-  if (choosingPowerTarget) {
+  if (powerTarget) {
     event.preventDefault()
-    choosingPowerTarget = false
-    renderHeroPower(gameState())
+    powerTarget = undefined
+    render()
     dom.useHeroPower.focus()
     return
   }
@@ -2119,7 +2356,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('click', event => {
   if ((!selection && !placement) || event.target === dom.useHeroPower) return
   if (event.composedPath().some(node => node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
-      node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
+      node === dom.spellHand || node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
 })
 window.addEventListener('scroll', positionUnitPopover, { passive: true })

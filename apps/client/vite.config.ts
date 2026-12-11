@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
         output: {
           codeSplitting: {
             groups: [
+              { name: 'game-content', test: /[\\/]packages[\\/]content[\\/]src[\\/]/, priority: 3 },
+              { name: 'hero-archetypes', test: /[\\/]scene[\\/]hero-archetypes\.ts$/, priority: 3 },
               { name: 'three-core', test: /[\\/]three[\\/]build[\\/]three\.core\.js$/, priority: 2 },
               { name: 'three-renderer', test: /[\\/]three[\\/]build[\\/]/, priority: 1 },
               { name: 'character-models', test: /[\\/]scene[\\/](?:models[\\/]|hero-(?:models|heads|tailoring)\.ts$)/ },

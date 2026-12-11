@@ -2,7 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import type { UnitEffect } from '@autobattler/protocol'
 import { effectGainNodes, effectLook, effectTargetLook } from '../unit-effects'
 import type { EffectLook } from '../unit-effects'
-import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation'
+import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, impactLoss } from './battle-presentation'
 import type { PlayerImpact } from './battle-presentation'
 import { drawHeroEffects } from './hero-effects'
 import type { HeroAttack } from './hero-models'
@@ -215,7 +215,7 @@ export class EffectLayer {
     })
     if (!source && !targets.length) return
     let flash = this.flashes.findLast(value => value.clock === clock && Math.abs(value.at - at) < 100
-      && value.effect.sourceId === effect.sourceId && value.effect.unitId === effect.unitId
+      && value.effect.sourceId === effect.sourceId && value.effect.unitId === effect.unitId && value.effect.heroId === effect.heroId
       && value.effect.golden === effect.golden && value.effect.trigger === effect.trigger && value.effect.outcome === effect.outcome)
     if (!flash) {
       const look = effectLook(effect)
@@ -306,7 +306,7 @@ export class EffectLayer {
   }
 
   drawPlayerImpact(source: Point, target: Point, foot: Point, scale: number,
-    progress: number, name: string, amount: number): void {
+    progress: number, impact: PlayerImpact): void {
     const ctx = this.context
     const radius = MathUtils.clamp(scale * 0.86, 14, 54)
     if (progress < 0) {
@@ -331,7 +331,7 @@ export class EffectLayer {
       this.painted = true
     }
 
-    this.positionImpact(target, progress, name, amount)
+    this.positionImpact(target, progress, impact)
   }
 
   drawHeroStrike(source: Point, target: Point, attack: HeroAttack, elapsed: number, scale: number, impact: PlayerImpact): void {
@@ -341,20 +341,19 @@ export class EffectLayer {
       drawHeroEffects(this.context, source, target, attack, elapsed, size, !!impact.ghost)
       this.painted = true
     }
-    if (elapsed >= 0) this.positionImpact({ x: target.x, y: target.y - size * 1.22 }, elapsed / HERO_RECOVERY_MS,
-      impact.name, impact.amount, impact)
+    if (elapsed >= 0) this.positionImpact({ x: target.x, y: target.y - size * 1.22 }, elapsed / HERO_RECOVERY_MS, impact, true)
   }
 
-  private positionImpact(target: Point, progress: number, name: string, amount: number, hero?: PlayerImpact) {
+  private positionImpact(target: Point, progress: number, impact: PlayerImpact, hero = false) {
     if (!this.impactLabel) {
       const label = this.makeLabel('', '#ffbdad')
       label.classList.add('player-impact-tag')
       if (hero) label.classList.add('hero-impact-tag')
-      if (hero?.ghost) label.textContent = '幻影消散'
+      if (impact.ghost) label.textContent = '幻影消散'
       else {
         const damage = document.createElement('strong')
-        damage.textContent = `−${amount}`
-        label.append(damage, `${name}受到伤害`)
+        damage.textContent = impactLoss(impact)
+        label.append(damage, `${impact.name}受到伤害`)
       }
       label.hidden = false
       this.impactLabel = label
