@@ -469,6 +469,7 @@ export class BattleScene {
     this.camera.bottom = -halfHeight + 0.48
     this.camera.updateProjectionMatrix()
     const slotWidth = (SLOT_SPACING - 0.13) * width / (this.camera.right - this.camera.left)
+    this.labels.toggleAttribute('data-stacked-stats', slotWidth < 49)
     this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
     this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, 15)}px`)
   }
@@ -632,8 +633,7 @@ export class BattleScene {
           this.addArenaEffect(cue.event.effect, cue.time, duration, 'combat', !react)
         }
       } else {
-        const current = cue.time + 300 >= elapsed
-        this.apply(cue, cue.event, playback.ownSide, animateStats && current, react && current)
+        this.apply(cue, cue.event, playback.ownSide, animateStats, react && cue.time + 300 >= elapsed)
       }
     }
     this.clearRetiring(elapsed)
@@ -948,7 +948,7 @@ export class BattleScene {
       // Keep both rows' stats readable while a model crosses the board to attack.
       const { x, y } = this.project(actor.home, 0.06, 0.81)
       actor.label.toggleAttribute('data-attacking', !!target)
-      actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-25%)`
+      actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,var(--battle-stat-offset, -25%))`
     }
   }
 

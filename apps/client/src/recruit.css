@@ -65,6 +65,7 @@
   height: var(--shop-cover-height);
   border: 0;
   border-radius: 5px 5px 0 0;
+  background-position: center 22%;
 }
 .shop-card-identity { display: grid; gap: 4px; min-width: 0; }
 .shop-card-identity h3 { color: #fff4df; font-size: clamp(13px, 1.45vw, 17px); line-height: 1.26; overflow-wrap: anywhere; }

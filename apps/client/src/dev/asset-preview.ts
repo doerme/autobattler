@@ -265,7 +265,7 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   const unit = asset.type === 'unit'
   const blueprint = unit ? unitBlueprint(asset.id) : heroBlueprint(asset.id)
   const portrait = unit ? unitPortrait(asset.id) : heroIllustration(asset.id)
-  dom.detail.textContent = portrait ? '像素立绘' : blueprint ? motions[blueprint.motion] : '未绑定'
+  dom.detail.textContent = portrait ? '手绘立绘' : blueprint ? motions[blueprint.motion] : '未绑定'
   const keywords = unit ? unitKeywords(asset, isGolden).map(keyword => keywordNames[keyword]) : []
   dom.keywordRow.hidden = !keywords.length
   dom.keywords.textContent = keywords.join('、')

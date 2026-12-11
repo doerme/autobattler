@@ -646,6 +646,22 @@ button:disabled { cursor: default; }
 .battle-scene-label[data-race] { border-top-color: var(--race-ink); border-bottom-color: var(--race-second, var(--unit-border)); }
 .battle-scene-label[data-golden] { --unit-border: #d6a660; }
 .battle-scene-label[data-attacking] { outline: 1px solid var(--unit-border); box-shadow: 0 0 9px var(--unit-border); }
+.battle-scene-labels[data-stacked-stats] .battle-scene-label { padding: 1px 0; }
+.battle-scene-labels[data-stacked-stats] .battle-scene-label[data-side='enemy'] { --battle-stat-offset: -75%; }
+.battle-scene-labels[data-stacked-stats] .card-stats[data-stat-layout='compact'] {
+  --stat-block-start: 1px;
+  --stat-icon-gap: 0px;
+  --stat-tip: 2px;
+  flex-flow: column nowrap;
+  align-items: center;
+}
+.battle-scene-labels[data-stacked-stats] .unit-passives[data-compact] {
+  --passive-gap: 1px;
+  --passive-size: 9px;
+  --passive-padding: 0px;
+  --passive-secondary: none;
+  --passive-overflow: inline;
+}
 @media (max-width: 480px) {
   .unit-passives[data-compact] {
     --passive-gap: 1px;

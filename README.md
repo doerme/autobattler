@@ -75,7 +75,7 @@ ssh -N -L 3001:127.0.0.1:3001 -i "$HOME/.ssh/autobattler-deploy" deploy@game.exa
 
 「模型信息」可查看当前角色的模型源码、特效源码和内容数据。资源修改仍通过仓库中的文件完成。此页面仅随本地 Vite 开发服务提供。
 
-英雄头像和选将卡的静态图取自同一批 3D 模型。更新英雄造型后，可在本地开发服务打开 `/hero-portraits.html`，下载图集并替换 `apps/client/src/assets/hero-portraits.webp`。英雄名单变更时，将页面画布的 `data-index` 同步到同目录的 `hero-portraits.json`。
+游戏与资源预览按角色 ID 使用手绘立绘。英雄图在 `apps/client/src/assets/harbor/heroes/`，队员图在 `design/star-harbor-cards/portraits/`，队员图鉴也使用后者。缺少英雄插画时，界面可使用 3D 模型生成的备用头像图集。可在本地开发服务打开 `/hero-portraits.html` 重新导出 `hero-portraits.webp`，并将画布的 `data-index` 同步到 `hero-portraits.json`。
 
 ## 仓库结构
 

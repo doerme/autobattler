@@ -1,8 +1,8 @@
-import { Box3, CanvasTexture, Group, NearestFilter, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
+import { Box3, CanvasTexture, Group, LinearFilter, LinearMipmapLinearFilter, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three'
 import type { Pose } from './characters'
 
-const width = 112
-const height = 140
+const width = 256
+const height = 320
 const textures = new Map<string, { texture: CanvasTexture; users: number }>()
 
 function acquire(url: string) {
@@ -15,11 +15,14 @@ function acquire(url: string) {
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d')!
-  const edge = new Path2D('M 17 2 H 95 V 7 H 103 V 15 H 109 V 125 H 103 V 133 H 95 V 138 H 17 V 133 H 9 V 125 H 3 V 15 H 9 V 7 H 17 Z')
+  const edge = new Path2D()
+  edge.roundRect(7, 5, width - 14, height - 10, 24)
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
-  texture.magFilter = texture.minFilter = NearestFilter
-  texture.generateMipmaps = false
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
 
   const paint = (image?: HTMLImageElement) => {
     ctx.clearRect(0, 0, width, height)
@@ -28,19 +31,23 @@ function acquire(url: string) {
     ctx.fillStyle = '#242d45'
     ctx.fillRect(0, 0, width, height)
     if (image) {
-      ctx.imageSmoothingEnabled = false
       ctx.drawImage(image, 0, 0, width, height)
     } else {
       ctx.fillStyle = '#b99165'
-      ctx.fillRect(52, 51, 8, 37)
-      ctx.fillRect(38, 65, 36, 8)
+      ctx.beginPath()
+      ctx.moveTo(128, 119)
+      ctx.quadraticCurveTo(132, 155, 169, 160)
+      ctx.quadraticCurveTo(132, 165, 128, 201)
+      ctx.quadraticCurveTo(124, 165, 87, 160)
+      ctx.quadraticCurveTo(124, 155, 128, 119)
+      ctx.fill()
     }
     ctx.restore()
     ctx.strokeStyle = '#151b31'
-    ctx.lineWidth = 4
+    ctx.lineWidth = 8
     ctx.stroke(edge)
     ctx.strokeStyle = '#eac990'
-    ctx.lineWidth = 1
+    ctx.lineWidth = 2
     ctx.stroke(edge)
     texture.needsUpdate = true
   }

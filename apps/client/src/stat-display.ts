@@ -127,6 +127,7 @@ function renderStatBadge(badge: StatBadge, stat: DisplayStat, animate: boolean):
   delta.textContent = `${stat.delta > 0 ? '+' : '−'}${Math.abs(stat.delta)}`
   delta.setAttribute('aria-hidden', 'true')
   const removeDelta = () => {
+    clearMotion()
     delta.remove()
     if (badge.delta === delta) badge.delta = undefined
   }

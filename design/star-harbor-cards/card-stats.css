@@ -47,7 +47,7 @@
   justify-items: center;
   gap: var(--stat-icon-gap, 3px);
   margin: 0;
-  padding: 2px var(--stat-padding, 9px) var(--stat-tip, 7px);
+  padding: var(--stat-block-start, 2px) var(--stat-padding, 9px) var(--stat-tip, 7px);
   color: var(--stat-ink);
 }
 .card-stat-badge::before,
@@ -124,12 +124,12 @@
 }
 .card-stats[data-stat-layout="compact"] .card-stat-delta {
   --delta-travel: 0px;
-  inset-block: 2px auto;
+  inset-block: var(--stat-block-start, 2px) auto;
   padding: 0;
   border: 0;
   background: none;
   font-size: .7em;
-  line-height: var(--stat-icon-size);
+  line-height: 1.15;
 }
 @keyframes card-stat-rise {
   25% { transform: translateY(var(--stat-rise, -4px)) scale(var(--stat-grow, 1.10)); color: #baffd0; text-shadow: 0 0 9px #89f3a57a; }
