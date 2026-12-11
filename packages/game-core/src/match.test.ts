@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { economy, units } from '@autobattler/content'
-import { BOARD_SIZE, HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
+import { BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import type { UnitView } from '@autobattler/protocol'
-import { advanceMatch, applyCommand, battleFor, simulateBattle, snapshotFor } from './index.ts'
+import { advanceMatch, applyCommand, battleFor, createMatch as createGame, simulateBattle, snapshotFor } from './index.ts'
 import { battleSeed } from './random.ts'
+import { createOffer, returnShop } from './recruit.ts'
 import { assertInventory, createRecruitFixture as createMatch } from './test-support.ts'
 
 const allSeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat)
@@ -19,8 +20,8 @@ function row(...crew: UnitView[]): (UnitView | null)[] {
 }
 
 test('a fixed seed reproduces shields and damage', () => {
-  const left = row(unit('ICC_038', 'guard'), unit('EX1_556', 'golem'))
-  const right = row({ ...unit('EX1_534', 'hunter'), health: 4 })
+  const left = row({ ...unit('BG21_022', 'guard'), keywords: ['taunt', 'shield'] }, unit('BG_EX1_556', 'golem'))
+  const right = row({ ...unit('BG23_352', 'hunter'), health: 4 })
   const first = simulateBattle(left, right, 0, 1, null, 1, 1, 172)
   assert.deepEqual(first, simulateBattle(left, right, 0, 1, null, 1, 1, 172))
   assert.deepEqual(first.events[0], { type: 'Attack', attackerId: 'guard', targetId: 'hunter' })
@@ -36,7 +37,7 @@ test('freezing preserves offers and stale offer IDs cannot purchase a replacemen
   assert.equal(applyCommand(match, 0, { type: 'SetShopFrozen', frozen: true }, 1), null)
   assert.ok(advanceMatch(match, match.deadline!))
   assert.ok(advanceMatch(match, match.deadline!))
-  assert.deepEqual(match.players[0].shop, shop)
+  assert.deepEqual(match.players[0].shop.map(offer => offer && { id: offer.id, unitId: offer.unitId }), shop)
   assert.equal(match.players[0].frozen, false)
   assert.equal(applyCommand(match, 0, { type: 'RerollShop' }, match.deadline! - 1), null)
   const gold = match.players[0].gold
@@ -48,20 +49,20 @@ test('freezing preserves offers and stale offer IDs cannot purchase a replacemen
 test('three copies merge and selling the golden unit returns all three to the pool', () => {
   const match = createMatch(13, 0)
   const player = match.players[0]
-  for (const offer of player.shop) if (offer) match.pool[offer.unitId] += 1
-  const unitId = 'BGS_027'
-  player.shop = Array.from({ length: 3 }, (_, i) => ({ id: `fixture-${i}`, unitId }))
-  match.pool[unitId] -= 3
+  returnShop(match, player)
+  const unitId = 'BG21_022'
+  const offers = Array.from({ length: 3 }, () => createOffer(match, player, unitId)!)
   player.gold = 9
-  for (let i = 0; i < 3; i += 1) {
-    assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot: i, offerId: `fixture-${i}` }, 1), null)
+  for (const [slot, offer] of offers.entries()) {
+    assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot, offerId: offer.id }, 1), null)
   }
   assert.equal(player.bench.length, 1)
   const [golden] = player.bench
   assert.ok(golden.golden)
   assert.equal(golden.copies, 3)
-  assert.equal(golden.health, 4)
+  assert.equal(golden.health, units[unitId].goldenHealth)
   assertInventory(match)
+  assert.equal(applyCommand(match, 0, { type: 'PlayUnit', unitId: golden.id, slot: 0 }, 2), null)
   assert.equal(applyCommand(match, 0, { type: 'SellUnit', unitId: golden.id }, 2), null)
   assertInventory(match)
 })
@@ -70,7 +71,7 @@ test('upgrading and refreshing the tavern unlocks tier five and six offers', () 
   const match = createMatch(172, 0)
   const player = match.players[0]
   for (let tier = 2; tier <= 6; tier += 1) {
-    player.gold = economy.goldCap
+    player.gold = player.upgradeCost!
     assert.equal(applyCommand(match, 0, { type: 'UpgradeTavern' }, 1), null)
     assert.equal(player.tier, tier)
 
@@ -120,7 +121,7 @@ test('real players ready independently and only bots recruit automatically', () 
   const combat = snapshotFor(match, guestSeat, 3)
   assert.equal(combat.phase, 'combat')
   assert.equal(combat.battleStartedAt, 3)
-  assert.deepEqual(combat.you.shop, initial.you.shop)
+  assert.deepEqual(combat.you.shop, initial.you.shop.map(offer => offer && { ...offer, frozen: true }))
   assert.equal(combat.you.gold, economy.startingGold)
   assert.ok(match.players[1].board.some(unit => unit !== null))
   assert.ok(advanceMatch(match, match.deadline!))
@@ -147,8 +148,8 @@ test('the eliminated host can start combat once only bots remain', () => {
   const host = match.players[HOST_SEAT]
   const guest = match.players[guestSeat]
   host.health = 1
-  host.board[0] = { ...unit('BGS_027', 'host'), copies: 0 }
-  match.players[1].board[0] = { ...unit('BGS_027', 'bot'), attack: 100, health: 100, copies: 0 }
+  host.board[0] = { ...unit('BG21_022', 'host'), copies: 0 }
+  match.players[1].board[0] = { ...unit('BG21_022', 'bot'), attack: 100, health: 100, copies: 0 }
 
   assert.ok(advanceMatch(match, match.deadline!))
   assert.ok(advanceMatch(match, match.deadline!))
@@ -200,10 +201,10 @@ test('seven survivors rotate through combat against the latest eliminated board'
   const match = createMatch(172, 0, allSeats)
   const defeatedSeat = MAX_PLAYERS - 1
   const defeated = match.players[defeatedSeat]
-  const ghostUnit = unit('BGS_027', 'ghost')
+  const ghostUnit = unit('BG21_022', 'ghost')
   const survivors = match.players.slice(0, -1)
   for (const player of survivors) {
-    player.board[0] = { ...unit('BGS_027', `fighter-${player.seat}`), attack: 100, health: 100, copies: 0 }
+    player.board[0] = { ...unit('BG21_022', `fighter-${player.seat}`), attack: 100, health: 100, copies: 0 }
   }
   defeated.board[0] = { ...ghostUnit, copies: 0 }
   defeated.health = 1
@@ -237,32 +238,8 @@ test('seven survivors rotate through combat against the latest eliminated board'
   assert.deepEqual(ghostOpponents.sort((a, b) => a - b), survivorSeats)
 })
 
-test('migrated four-seat matches keep the original battle order and random streams', () => {
-  const match = createMatch(172, 0, allSeats)
-  for (const player of match.players.splice(LEGACY_PLAYER_COUNT)) {
-    for (const offer of player.shop) if (offer) match.pool[offer.unitId] += 1
-  }
-  const boards = match.players.map(({ seat }) => row(unit('ICC_038', `${seat}-0`), unit('EX1_556', `${seat}-1`)))
-  for (const player of match.players) {
-    player.board = boards[player.seat].map(unit => unit && { ...unit, copies: 0 })
-  }
-  const rounds = [
-    [[0, 1, 3516837703], [2, 3, 1137475329]],
-    [[0, 2, 1259352649], [1, 3, 46770854]],
-    [[0, 3, 1173733643], [1, 2, 3430155140]],
-  ]
-  for (const pairs of rounds) {
-    assert.ok(advanceMatch(match, match.deadline!))
-    assert.deepEqual(match.battles, pairs.map(([left, right, seed]) =>
-      simulateBattle(boards[left], boards[right], left, right, null, 1, 1, seed)))
-    assert.equal(snapshotSchema.parse(snapshotFor(match, HOST_SEAT, match.battleStartedAt!)).players.length, LEGACY_PLAYER_COUNT)
-    assert.ok(advanceMatch(match, match.deadline!))
-    assertInventory(match)
-  }
-})
-
 test('battle views prefer a seat’s live combat and fall back for spectators', () => {
-  const left = row(unit('EX1_556', 'golem'))
+  const left = row(unit('BG_EX1_556', 'golem'))
   const right = row()
   const ghost = simulateBattle(left, right, 0, 1, 1, 1, 1, 0)
   const first = simulateBattle(left, right, 2, 3, null, 1, 1, 0)
@@ -275,8 +252,8 @@ test('battle views prefer a seat’s live combat and fall back for spectators', 
 
 test('eight-seat training rounds finish with unique ranks and preserve total shop inventory', () => {
   for (const seed of [1, 13, 23, 77, 195]) {
-    const match = createMatch(seed, 0)
-    for (let phase = 0; phase < economy.maxRounds * 2 && match.phase !== 'finished'; phase += 1) {
+    const match = createGame(seed, 0)
+    for (let phase = 0; phase <= economy.maxRounds * 2 && match.phase !== 'finished'; phase += 1) {
       assert.ok(advanceMatch(match, match.deadline!))
       assertInventory(match)
       snapshotSchema.parse(snapshotFor(match, 0, 1))

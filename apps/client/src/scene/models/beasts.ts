@@ -1,6 +1,6 @@
-import { Vector3 } from 'three'
+import { CatmullRomCurve3, CubicInterpolant, Vector3 } from 'three'
 import type { Group } from 'three'
-import type { Blueprint, Point, Sculpt } from '../sculpt'
+import type { Blueprint, Finish, Point, Sculpt } from '../sculpt'
 
 const sides = [-1, 1] as const
 const ivory = 0xffe4b2
@@ -25,7 +25,8 @@ function eye(s: Sculpt, parent: Group, at: Point, size: number, iris: number, ya
   s.facet(socket, 0xfff5db, [-size * 0.25, height * 0.29, size * 0.55], [size * 0.17, size * 0.15, size * 0.08])
 }
 
-function furLock(s: Sculpt, parent: Group, color: number, base: Point, tip: Point, width: number, outward: Point = [0, 0, 1]): void {
+function furLock(s: Sculpt, parent: Group, color: number, base: Point, tip: Point, width: number,
+  outward: Point = [0, 0, 1], finish: Finish = 'matte'): void {
   const start = new Vector3(...base)
   const length = new Vector3(...tip).sub(start)
   const across = new Vector3(...outward).cross(length).normalize()
@@ -39,7 +40,7 @@ function furLock(s: Sculpt, parent: Group, color: number, base: Point, tip: Poin
       .addScaledVector(normal, (crest * rise - 0.09 * Math.abs(side)) * width)
     return [point.x, point.y, point.z]
   }))
-  s.ribbon(parent, color, rows, 'matte', width * 0.56)
+  s.ribbon(parent, color, rows, finish, width * 0.56)
 }
 
 function scute(s: Sculpt, parent: Group, color: number, at: Point, size: Point, rotation: Point): void {
@@ -107,6 +108,160 @@ function tigerTail(s: Sculpt, tail: Group, path: readonly Point[], radii: readon
     s.disc(tail, stripe, path[i], [radius, radius, radius * 0.79], tilt)
   }
   s.ellipsoid(tail, stripe, path[path.length - 1], [0.064, 0.074, 0.10])
+}
+
+type CoatSection = readonly [axis: number, x: number, center: number, halfWidth: number, halfDepth: number]
+type CoatSurface = (axis: number, angle: number, lift?: number) => Point
+
+function sculptCoat(s: Sculpt, parent: Group, color: number, sections: readonly CoatSection[], vertical = false): CoatSurface {
+  const profile = new CubicInterpolant(Float32Array.from(sections.map(([axis]) => axis)),
+    Float32Array.from(sections.flatMap(([, x, center, width, depth]) => [x, center, width, depth])), 4)
+  const surface: CoatSurface = (axis, angle, lift = 0) => {
+    const [x, center, width, depth] = profile.evaluate(axis)
+    const across = x + Math.sin(angle) * (width + lift)
+    const along = center + Math.cos(angle) * (depth + lift)
+    return vertical ? [across, axis, along] : [across, along, axis]
+  }
+  const axes = sections.flatMap(([axis], index) => {
+    if (index === sections.length - 1) return [axis]
+    const step = (sections[index + 1][0] - axis) / 3
+    return [axis, axis + step, axis + step * 2]
+  })
+  s.ribbon(parent, color, axes.map(axis => Array.from({ length: 33 }, (_, i) =>
+    surface(axis, (i / 16 - 1) * Math.PI))), 'hide', 0.012)
+  return surface
+}
+
+function coatStripe(s: Sculpt, parent: Group, surface: CoatSurface, color: number,
+  axis: number, angle: number, reach: number, width: number, sweep: number, lean = 0): void {
+  const rows = Array.from({ length: 25 }, (_, i) => {
+    const t = i / 12 - 1
+    const arc = Math.abs(t)
+    const halfWidth = width * (0.045 + 0.955 * (1 - arc ** 1.45)) * (0.9 - 0.1 * Math.cos(t * 11))
+    const center = axis + sweep * (arc ** 1.3 - 0.21 * Math.sin(arc * Math.PI * 2)) + t * lean
+    return [-1, -0.5, 0, 0.5, 1].map(edge => surface(center + edge * halfWidth, angle + t * reach, 0.012))
+  })
+  s.ribbon(parent, color, rows, 'hide', 0.009)
+}
+
+function alleycatLeg(s: Sculpt, side: number, hip: Point, foot: Point, coat: number, pale: number, stripe: number, rear: boolean): void {
+  const leg = s.joint(s.root, 'leg', hip, side)
+  const [x, y, z] = offset(foot, hip)
+  const ankle: CoatSection = [y + 0.072, x, z, 0.095, 0.106]
+  const sections: readonly CoatSection[] = rear ? [
+    [y + 0.015, x, z, 0.081, 0.086], ankle,
+    [y * 0.72, x * 0.80, z - 0.14, 0.115, 0.116],
+    [y * 0.45, x * 0.54, z + 0.126, 0.154, 0.182],
+    [y * 0.18, side * 0.028, z * 0.12 + 0.089, 0.226, 0.270],
+    [0.10, -side * 0.033, 0.048, 0.201, 0.232],
+    [0.27, -side * 0.10, -0.013, 0.034, 0.064],
+  ] : [
+    [y + 0.015, x, z, 0.082, 0.084], ankle,
+    [y * 0.73, x * 0.91, z * 0.72, 0.109, 0.124],
+    [y * 0.52, x * 0.79, z * 0.43 - 0.075, 0.142, 0.153],
+    [y * 0.25, side * 0.043, z * 0.20 - 0.063, 0.189, 0.201],
+    [0.003, side * 0.016, -0.036, 0.227, 0.247],
+    [0.17, -side * 0.039, -0.065, 0.187, 0.218],
+    [0.31, -side * 0.14, -0.073, 0.032, 0.063],
+  ]
+  const surface = sculptCoat(s, leg, coat, sections, true)
+  coatStripe(s, leg, surface, stripe, y * (rear ? 0.19 : 0.24), side * 0.85, 1.40, 0.045, -0.079, side * 0.037)
+  coatStripe(s, leg, surface, stripe, y * 0.49, side * 0.76, 1.47, 0.037, 0.067, -side * 0.027)
+
+  const pawColor = rear ? coat : pale
+  s.ellipsoid(leg, pawColor, [x, y - 0.006, z + 0.057], [rear ? 0.178 : 0.188, 0.102, 0.198], undefined, 'hide')
+  for (const toe of [-1, 0, 1]) {
+    const front = z + 0.193 - Math.abs(toe) * 0.029
+    s.ellipsoid(leg, pawColor, [x + toe * 0.103, y - 0.028, front], [0.065, 0.067, 0.082],
+      [0.16, toe * 0.16, 0], 'hide')
+  }
+}
+
+function alleycatTail(s: Sculpt, tail: Group, coat: number, stripe: number): void {
+  const path: readonly Point[] = [[0, 0, 0], [0.068, 0.036, -0.240], [0.177, 0.149, -0.447], [0.33, 0.357, -0.563],
+    [0.437, 0.594, -0.590], [0.513, 0.757, -0.540], [0.561, 0.819, -0.427], [0.581, 0.885, -0.357]]
+  const curve = new CatmullRomCurve3(path.map(point => new Vector3(...point)))
+  const radii = new CubicInterpolant(Float32Array.from(path, (_, i) => i / (path.length - 1)),
+    new Float32Array([0.126, 0.111, 0.094, 0.080, 0.072, 0.066, 0.059, 0.005]), 1)
+  const lateral = new Vector3(1, 0, 0)
+  const ring = (t: number, lift: number): Point[] => {
+    const center = curve.getPoint(t)
+    const tangent = curve.getTangent(t)
+    const up = tangent.clone().cross(lateral).normalize()
+    const across = up.clone().cross(tangent)
+    const r = radii.evaluate(t)[0] + lift
+    return Array.from({ length: 25 }, (_, i): Point => {
+      const angle = i * Math.PI / 12
+      const point = center.clone().addScaledVector(across, Math.cos(angle) * r).addScaledVector(up, Math.sin(angle) * r)
+      return [point.x, point.y, point.z]
+    })
+  }
+  s.ribbon(tail, coat, Array.from({ length: 36 }, (_, i) => ring(i / 35, 0)), 'hide', 0.010)
+  for (const [start, end] of [[0.158, 0.218], [0.324, 0.381], [0.478, 0.532], [0.623, 0.677], [0.755, 0.807], [0.89, 1]]) {
+    s.ribbon(tail, stripe, Array.from({ length: 7 }, (_, i) => ring(start + (end - start) * i / 6, 0.007)), 'hide', 0.008)
+  }
+}
+
+function tigerFace(s: Sculpt, head: Group, coat: number, light: number, stripe: number): void {
+  const skull = sculptCoat(s, head, coat, [
+    [-0.274, 0, 0.057, 0.055, 0.084], [-0.184, 0, 0.054, 0.250, 0.220],
+    [-0.026, 0, 0.060, 0.359, 0.278], [0.129, 0, 0.057, 0.351, 0.263],
+    [0.259, 0, 0.056, 0.293, 0.215], [0.351, 0, 0.020, 0.228, 0.156],
+    [0.454, 0, -0.023, 0.163, 0.106], [0.532, 0, -0.048, 0.068, 0.065],
+    [0.554, 0, -0.053, 0.016, 0.021],
+  ])
+  coatStripe(s, head, skull, stripe, 0.045, -0.02, 1.32, 0.027, -0.093)
+  coatStripe(s, head, skull, stripe, 0.169, 0.05, 1.41, 0.033, -0.12)
+  coatStripe(s, head, skull, stripe, 0.269, -0.04, 0.91, 0.024, -0.086)
+
+  s.ellipsoid(head, 0xc58f61, [0, -0.161, 0.273], [0.233, 0.090, 0.222], [-0.09, 0, 0], 'hide')
+  s.ellipsoid(head, light, [0, -0.169, 0.381], [0.158, 0.071, 0.137], [-0.09, 0, 0], 'hide')
+  s.ribbon(head, 0x543038, [[0.041, 0.103, 0.526, 0.553], [0.009, 0.124, 0.530, 0.572],
+    [-0.041, 0.084, 0.540, 0.574], [-0.078, 0.027, 0.544, 0.558]].map(([y, width, edge, bridge]) =>
+    [-1, -0.53, 0, 0.53, 1].map((x): Point => [x * width, y - Math.abs(x) * 0.014, bridge + (edge - bridge) * x * x])), 'hide', 0.033)
+
+  for (const side of sides) {
+    s.ellipsoid(head, light, [side * 0.103, -0.078, 0.395], [0.147, 0.090, 0.154], [0.04, side * 0.14, side * -0.13], 'hide')
+    s.ribbon(head, 0x563633, [
+      [[0, -0.065, 0.555], [0, -0.126, 0.539]],
+      [[side * 0.074, -0.143, 0.531], [side * 0.074, -0.156, 0.526]],
+      [[side * 0.157, -0.149, 0.499], [side * 0.154, -0.169, 0.495]],
+      [[side * 0.224, -0.131, 0.423], [side * 0.222, -0.154, 0.426]],
+      [[side * 0.250, -0.112, 0.331], [side * 0.248, -0.126, 0.334]],
+    ], 'hide', 0.018)
+    s.ellipsoid(head, 0x311f27, [side * 0.071, -0.022, 0.568], [0.035, 0.016, 0.010], [0, side * 0.37, side * 0.30])
+    s.tube(head, ivory, [[side * 0.173, -0.124, 0.468], [side * 0.177, -0.165, 0.467],
+      [side * 0.162, -0.194, 0.447]], [0.032, 0.021, 0.003], 'hide')
+
+    const ear = s.group(head, [side * 0.264, 0.301, 0.017], [0.11, side * 0.28, -side * 0.28])
+    s.ellipsoid(ear, 0x754731, [0, 0.014, 0], [0.138, 0.151, 0.080], undefined, 'hide')
+    s.ribbon(ear, 0xb47958, [[0.124, 0.034, 0.052], [0.093, 0.069, 0.070], [0.035, 0.090, 0.083],
+      [-0.025, 0.074, 0.082], [-0.074, 0.039, 0.068]].map(([y, width, rim]) =>
+      [-1, -0.5, 0, 0.5, 1].map((x): Point => [x * width, y - x * x * 0.012, rim - (1 - x * x) * 0.013])), 'hide', 0.019)
+
+    furLock(s, head, 0xd59557, [side * 0.246, 0.092, 0.208], [side * 0.447, -0.091, 0.046],
+      0.131, [side * 0.55, 0.08, 0.84], 'hide')
+    furLock(s, head, light, [side * 0.209, -0.051, 0.291], [side * 0.401, -0.204, 0.127],
+      0.115, [side * 0.48, -0.09, 0.86], 'hide')
+    coatStripe(s, head, skull, stripe, 0.207, side * 1.63, 0.51, 0.032, -0.031, -side * 0.025)
+
+    const orbit = s.group(head, [side * 0.179, 0.107, 0.338], [-0.14, side * 0.48, side * 0.16])
+    s.ellipsoid(orbit, 0x392923, [0, 0, 0.017], [0.094, 0.055, 0.042])
+    s.ellipsoid(orbit, 0xe3b75e, [0, -0.005, 0.049], [0.067, 0.037, 0.019])
+    s.ellipsoid(orbit, ink, [-side * 0.008, -0.006, 0.065], [0.024, 0.028, 0.009])
+    s.ellipsoid(orbit, 0xf8e8ba, [-side * 0.019, 0.009, 0.072], [0.009, 0.008, 0.004])
+    const lidSamples = [-1, -0.58, 0, 0.58, 1]
+    s.ribbon(orbit, 0xc4844a, [1, 0.52, 0].map(row => lidSamples.map((u): Point => {
+      const arc = 1 - u * u
+      return [u * 0.110, 0.014 + side * u * 0.022 + arc * 0.022 + row * (0.037 + arc * 0.027),
+        0.010 + arc * 0.057 - row * 0.031]
+    })), 'hide', 0.026)
+    s.ribbon(orbit, 0xdfb477, [0, 1].map(row => lidSamples.map((u): Point => {
+      const arc = 1 - u * u
+      return [u * 0.100, -0.020 + side * u * 0.015 - arc * (0.023 + row * 0.022),
+        0.009 + arc * (0.046 - row * 0.031)]
+    })), 'hide', 0.020)
+  }
 }
 
 function catMuzzle(s: Sculpt, head: Group, light: number, width: number, noseColor: number): void {
@@ -432,39 +587,38 @@ export const beasts: Record<string, Blueprint> = {
   CFM_315: {
     height: 1.79, span: 1.95, motion: 'prowl',
     build(s) {
-      const coat = 0xce7638
-      const dark = 0x442b31
-      const light = 0xffdaa1
-      const ribs: Point = [0, 0.926, -0.247]
-      const ribSize: Point = [0.442, 0.406, 0.722]
-      s.ellipsoid(s.root, coat, ribs, ribSize)
-      s.ellipsoid(s.root, light, [0, 0.751, 0.018], [0.362, 0.309, 0.656])
-      s.ellipsoid(s.root, 0xe89245, [0, 1.084, 0.347], [0.439, 0.433, 0.425], [-0.22, 0, 0])
-      tigerStripes(s, ribs, ribSize, [-0.492, -0.209, 0.039, 0.275], dark)
+      const coat = 0xcb7c3e
+      const dark = 0x453033
+      const light = 0xe9c898
+      const torso = sculptCoat(s, s.root, coat, [
+        [-0.979, 0, 0.929, 0.053, 0.083], [-0.860, 0, 0.916, 0.226, 0.248],
+        [-0.664, 0, 0.901, 0.373, 0.353], [-0.442, 0, 0.926, 0.327, 0.325],
+        [-0.220, 0, 0.954, 0.363, 0.369], [0.039, 0, 0.979, 0.434, 0.436],
+        [0.292, 0, 1.037, 0.440, 0.489], [0.521, 0, 1.101, 0.371, 0.407],
+        [0.677, 0, 1.255, 0.281, 0.289], [0.751, 0, 1.326, 0.177, 0.178],
+        [0.797, 0, 1.352, 0.087, 0.102],
+      ])
+      const underside = [[-0.889, 0.04], [-0.717, 0.27], [-0.560, 0.46], [-0.447, 0.49], [-0.340, 0.53],
+        [-0.200, 0.56], [-0.05, 0.59], [0.10, 0.66], [0.229, 0.73], [0.338, 0.76], [0.443, 0.75],
+        [0.541, 0.66], [0.611, 0.59], [0.677, 0.48], [0.738, 0.29], [0.774, 0.05]]
+      s.ribbon(s.root, 0xd7ac7b, underside.map(([z, width], i) =>
+        Array.from({ length: 17 }, (_, j) => torso(z, Math.PI + (j / 8 - 1) * width, 0.014 + 0.003 * Math.cos(i * 2)))),
+      'hide', 0.012)
+      coatStripe(s, s.root, torso, dark, -0.707, -0.03, 1.56, 0.058, 0.120, 0.020)
+      coatStripe(s, s.root, torso, dark, -0.418, 0.04, 1.92, 0.069, -0.135, 0.029)
+      coatStripe(s, s.root, torso, dark, -0.111, -0.03, 1.88, 0.071, -0.102, -0.025)
+      coatStripe(s, s.root, torso, dark, 0.177, 0.05, 1.58, 0.065, -0.112)
+      coatStripe(s, s.root, torso, dark, 0.407, 0.07, 1.25, 0.044, 0.102, 0.016)
       for (const side of sides) {
-        const fore = pawLeg(s, side, [side * 0.324, 1.039, 0.383], [side * 0.384, 0.110, 0.579 + side * 0.113], 0.206, coat, light, -0.095)
-        const hind = pawLeg(s, side, [side * 0.303, 0.89, -0.650], [side * 0.365, 0.104, -0.658 - side * 0.08], 0.196, coat, coat, 0.164)
-        s.tube(fore, dark, [[side * 0.183, -0.23, 0.09], [side * 0.162, -0.285, 0.182], [side * 0.03, -0.30, 0.215]], [0.020, 0.038, 0.009])
-        s.tube(hind, dark, [[side * 0.18, -0.08, 0.122], [side * 0.201, -0.20, 0.143], [side * 0.156, -0.30, 0.193]], [0.016, 0.041, 0.008])
-        furLock(s, s.root, light, [side * 0.294, 1.173, 0.520], [side * 0.377, 0.896, 0.579], 0.106)
+        alleycatLeg(s, side, [side * 0.324, 1.039, 0.383], [side * 0.384, 0.110, 0.579 + side * 0.113], coat, light, dark, false)
+        alleycatLeg(s, side, [side * 0.303, 0.89, -0.650], [side * 0.365, 0.104, -0.658 - side * 0.08], coat, light, dark, true)
+        furLock(s, s.root, 0xe0a971, [side * 0.160, 1.284, 0.684], [side * 0.267, 0.907, 0.665], 0.129,
+          [side * 0.40, 0, 0.91], 'hide')
       }
       const tail = s.joint(s.root, 'tail', [0, 0.97, -0.835])
-      tigerTail(s, tail, [[0, 0, 0], [0.068, 0.036, -0.240], [0.177, 0.149, -0.447], [0.33, 0.357, -0.563], [0.437, 0.594, -0.590], [0.513, 0.757, -0.540], [0.561, 0.819, -0.427]],
-        [0.124, 0.109, 0.093, 0.081, 0.070, 0.066, 0.059], coat, dark)
+      alleycatTail(s, tail, coat, dark)
       const head = s.joint(s.root, 'head', [0, 1.387, 0.563], 0, [0.03, -0.12, 0])
-      s.ellipsoid(head, coat, [0, 0.063, 0.043], [0.367, 0.285, 0.326])
-      s.ellipsoid(head, 0xf5a44c, [0, 0.091, 0.205], [0.312, 0.240, 0.215])
-      catMuzzle(s, head, light, 0.233, 0x64313c)
-      for (const side of sides) {
-        s.ellipsoid(head, dark, [side * 0.267, 0.315, 0.016], [0.136, 0.151, 0.076], [0, side * 0.23, -side * 0.26])
-        s.ellipsoid(head, 0xd69064, [side * 0.271, 0.328, 0.073], [0.088, 0.109, 0.041], [0, side * 0.23, -side * 0.26])
-        eye(s, head, [side * 0.180, 0.100, 0.373], 0.081, 0xf9cd60, side * 0.37, 'slit')
-        furLock(s, head, light, [side * 0.230, 0.013, 0.298], [side * 0.417, -0.153, 0.248], 0.119)
-        s.tube(head, dark, [[side * 0.303, 0.210, 0.192], [side * 0.216, 0.215, 0.347], [side * 0.105, 0.174, 0.394]], [0.013, 0.050, 0.010])
-        s.tube(head, dark, [[side * 0.353, 0.070, 0.147], [side * 0.341, 0.031, 0.275], [side * 0.247, 0.027, 0.383]], [0.013, 0.041, 0.009])
-        s.tube(head, ivory, [[side * 0.171, -0.119, 0.439], [side * 0.172, -0.165, 0.439], [side * 0.163, -0.197, 0.422]], [0.033, 0.025, 0.005])
-      }
-      s.tube(head, dark, [[0, 0.327, 0.113], [0.015, 0.294, 0.241], [0, 0.212, 0.366]], [0.015, 0.043, 0.009])
+      tigerFace(s, head, coat, light, dark)
       s.torus(head, brass, [0.354, 0.279, 0.058], 0.071, 0.017, [0, Math.PI * 0.40, -0.21], 'trim')
     },
   },

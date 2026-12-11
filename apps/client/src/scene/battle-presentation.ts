@@ -27,8 +27,6 @@ export const HERO_WINDUP_MS = 280
 export const HERO_TRAVEL_MS = 270
 export const HERO_RECOVERY_MS = 520
 export const HERO_FOLLOW_THROUGH_MS = 190
-export const LEGACY_TRAVEL_MS = 260
-export const LEGACY_HOLD_MS = 720
 
 export function battleSides(battle: BattleView, seat: number) {
   const near = seat === battle.rightSeat && seat !== battle.ghostSeat ? 'right' : 'left'
@@ -78,18 +76,16 @@ export function heroesOnBoard(state: Snapshot): HeroSides {
   return { near: getHero(nearSeat, nearSeat === battle.ghostSeat), far: getHero(farSeat, farSeat === battle.ghostSeat) }
 }
 
-export function battleImpact(state: Snapshot, battle: BattleView, figures: HeroSides): PlayerImpact | undefined {
+export function battleImpact(state: Snapshot, battle: BattleView): PlayerImpact | undefined {
   if (battle.winner === 'draw' || !battle.playerDamage) return undefined
   const side = battle.winner === 'left' ? 'right' : 'left'
   const seat = side === 'left' ? battle.leftSeat : battle.rightSeat
-  const loser = state.players.find(player => player.seat === seat)
-  if (!loser) return undefined
   const near = side === battleSides(battle, state.you.seat).near
   if (seat === battle.ghostSeat) {
-    if (figures.near && figures.far) return { near, seat, amount: 0, health: 0, ghost: true, name: '幻影' }
-    return undefined
+    return { near, seat, amount: 0, health: 0, ghost: true, name: '幻影' }
   }
-  if (!loser.health) return undefined
+  const loser = state.players.find(player => player.seat === seat)
+  if (!loser?.health) return undefined
   const armorLost = Math.min(loser.armor ?? 0, battle.playerDamage)
   const amount = Math.min(loser.health, battle.playerDamage - armorLost)
   return {
@@ -102,11 +98,11 @@ export function impactLoss({ amount, armorLost }: PlayerImpact): string {
   return [armorLost ? `−${armorLost} 护甲` : '', amount ? `−${amount}${armorLost ? ' 生命' : ''}` : ''].filter(Boolean).join(' · ')
 }
 
-export function battleTiming(beats: number, windowMs: number, finish: 'hero' | 'legacy' | 'none') {
+export function battleTiming(beats: number, windowMs: number, hasImpact: boolean) {
   const window = Math.min(economy.maxBattleMs, windowMs > 0 ? windowMs : economy.maxBattleMs)
-  const outro = finish === 'hero' ? 240 : 520
-  const approach = finish === 'hero' ? HERO_WINDUP_MS + HERO_TRAVEL_MS : finish === 'legacy' ? LEGACY_TRAVEL_MS : 0
-  const recovery = finish === 'hero' ? HERO_RECOVERY_MS : finish === 'legacy' ? LEGACY_HOLD_MS : 0
+  const outro = hasImpact ? 240 : 520
+  const approach = hasImpact ? HERO_WINDUP_MS + HERO_TRAVEL_MS : 0
+  const recovery = hasImpact ? HERO_RECOVERY_MS : 0
   const overhead = INTRO_MS + outro + approach + recovery
   const slack = Math.min(70, window * 0.04)
   const intro = Math.min(INTRO_MS, window * 0.22)

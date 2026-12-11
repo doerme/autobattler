@@ -59,8 +59,8 @@ corepack pnpm start
 
 26.0.4 常规池包含 192 名商店随从和 92 名英雄，覆盖 1–6 阶随从及伙伴。纳迦的塑造法术、鲜血宝石和铸币放在待命区，与未上场随从共用 10 个手牌位置。战斗和招募按服务器规则结算，随从详情可查看普通和金色文本、当前关键词及附加亡语。
 
-需要指定目标的战吼可在安排站位后选择目标。磁力随从可直接放到合适的友方随从上，满场时也可以合体。招募倒计时结束后系统会处理尚未完成的发现。15 点战斗伤害上限在第 8 回合起且已有玩家出局时解除。
+需要指定目标的战吼可在安排站位后选择目标。普通磁力随从需要一个空位才能合体。机甲加拉克苏斯生成的机械恶魔满场时也可以合体。招募倒计时结束后系统会处理尚未完成的发现。15 点战斗伤害上限在第 8 回合起且已有玩家出局时解除。
 
 修改源卡牌或效果配置后，运行 `corepack pnpm content:import` 生成运行数据，再运行 `corepack pnpm test` 校验。 [中文快照及来源](packages/content/source/battlegrounds-173781-zhCN.json) · [招募效果](packages/content/source/recruit-173781.mjs) · [战斗效果](packages/content/source/combat-173781.mjs)
 
-已保存的旧版房间使用创建时的卡池和英雄。新版卡牌可在资源预览里查看。新增角色按种族和体型复用现有 3D 模型，已有专属造型按卡牌 ID 绑定。 [模型定义](apps/client/src/scene/models) · [模型来源](apps/client/public/models/CREDITS.md)
+服务重启时只加载当前内容、规则和协议版本的房间。升级后请创建新房间。卡牌可在资源预览里查看，角色按种族和体型复用现有 3D 模型，已有专属造型按卡牌 ID 绑定。 [模型定义](apps/client/src/scene/models) · [模型来源](apps/client/public/models/CREDITS.md)

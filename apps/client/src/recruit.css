@@ -59,11 +59,11 @@
 .shop-card-actions button:focus-visible, .slot:focus-visible, .recruit-unit:focus-visible { outline-offset: -2px; }
 
 .board-frame[data-recruit] {
-  background: linear-gradient(0deg, #10202ac9, #121b25f5 90%), var(--arena-art) 50% 65% / cover;
+  background: linear-gradient(0deg, #111d27bd, #111d276e), var(--arena-art) 50% 47% / cover, var(--arena-haze);
   border-radius: 0 0 11px 11px;
 }
 :where(.board-seats, .enemy-slots, .bench-items) { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; padding: 0 10px 10px; }
-.bench-items[data-shared-hand] { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.bench-items { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 .bench-items:empty { display: none; }
 .spell-hand { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 10px; }
 .spell-card.quiet { display: grid; justify-items: start; gap: 2px; flex: 0 1 max-content; max-width: min(100%, 230px); padding: 5px 8px; text-align: left; white-space: normal; }
@@ -91,6 +91,9 @@
 }
 .slot:not(:has(.unit-model[data-model])), .recruit-unit:not(:has(.unit-model[data-model])) { grid-template-rows: auto auto; }
 .slot:not(.occupied), .empty-recruit-unit { border-style: dashed; border-color: #4b5d66; background: #101a22c9; color: var(--muted); }
+.board-frame[data-recruit] .slot:not(.occupied, .placement-open, .placement-chosen, .play-target, .drop-target) {
+  border-color: color-mix(in srgb, var(--arena-ink) 45%, #4b5d66);
+}
 .slot:not(.occupied) > .icon, .empty-recruit-unit > .icon { --icon-size: 16px; color: #8296a0; }
 .empty-recruit-unit { align-content: center; }
 .slot.golden, .recruit-unit.golden { border-color: #c99b5c; background: radial-gradient(ellipse at 50% 48%, #594430, #1c242b 78%); color: var(--gold-bright); }
@@ -110,7 +113,7 @@
 .recruit-hero .hero-hud[data-side='near'] { position: static; display: flex; flex-wrap: wrap; align-items: center; width: auto; max-width: none; padding: 3px 6px; box-shadow: none; }
 .recruit-hero :is(.hero-identity, .hero-abilities, .buddy-control) { display: flex; align-items: center; gap: 6px; }
 .buddy-control { flex-wrap: wrap; }
-:is(#buddy-description, #quest-description, #secret-description, .adapt-option) { white-space: pre-line; }
+:is(#buddy-description, #quest-description, #secret-description, .choice-option) { white-space: pre-line; }
 .recruit-hero .hero-identity .hero-portrait { width: 24px; height: 24px; }
 .recruit-hero .hero-health { font-size: 13px; }
 .recruit-hero .hero-skill { position: relative; }
@@ -133,10 +136,10 @@
 .offer-effect { color: #cfd8df; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .offer:hover:enabled { border-color: var(--race-ink); }
 .offer:disabled { opacity: .74; }
-.choice-options .adapt-option { min-height: 43px; white-space: normal; }
+.choice-options .choice-option { min-height: 43px; white-space: normal; }
 
 @media (max-width: 650px) {
-  .bench-items[data-shared-hand] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .bench-items { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .shop-bar { gap: 4px 8px; padding-block: 7px; }
   .shop-bar .panel-heading { flex: 1 0 auto; }
   .shop-bar .tavern-controls { gap: 4px; }

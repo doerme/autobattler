@@ -1,7 +1,8 @@
 import { hasRace, unitRaces, units } from '@autobattler/content'
-import type { HeroDefinition, HeroId, Race, UnitDefinition } from '@autobattler/content'
+import type { HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
 import { heroArchetype } from './scene/hero-archetypes.ts'
+import type { HeroModelId } from './scene/hero-models.ts'
 
 export const raceNames: Record<Race, string> = {
   NONE: '中立', BEAST: '野兽', DEMON: '恶魔', DRAGON: '龙', ELEMENTAL: '元素', MECHANICAL: '机械',
@@ -34,7 +35,7 @@ export function unitName(unit: Pick<UnitView, 'unitId' | 'golden'>): string {
 }
 
 export function unitCardText({ unitId, creation, golden }: UnitView): string[] {
-  const ids = creation ? [units[creation.primary] ? creation.primary : unitId, creation.secondary] : [unitId]
+  const ids = creation ? [creation.primary, creation.secondary] : [unitId]
   return ids.map(id => {
     const unit = units[id]
     return golden ? unit?.goldenText ?? unit?.text : unit?.text
@@ -42,23 +43,23 @@ export function unitCardText({ unitId, creation, golden }: UnitView): string[] {
 }
 
 export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost = hero.kind === 'active' ? hero.cost : undefined): string {
-  return [name ?? (cost === undefined ? '被动技能' : '主动技能'), cost === undefined ? undefined : `${cost} 金币`]
-    .filter(Boolean).join(' · ')
+  return cost === undefined ? name : `${name} · ${cost} 金币`
 }
 
 const portraitColumns = 6
 const portraitRows = 4
 // Sprite cells in row order in assets/hero-portraits.webp.
-const portraits: readonly HeroId[] = [
+const portraits: readonly HeroModelId[] = [
   'forgeForeman', 'mossTracker', 'shoalDispatcher', 'ashBinder', 'starSmith', 'towerGuard',
   'shieldWeaver', 'warehouseBroker', 'fogGuide', 'copperAppraiser', 'alleyKeeper', 'wellProspector',
   'stoneMayor', 'emberAccountant', 'bellOverseer', 'greenApprentice', 'granaryClerk', 'frostPainter',
   'rampartWarden', 'dragonScribe', 'duskTamer', 'sparkSalvager', 'twinRingSmith', 'rainMerchant',
 ]
-const portraitIndex = new Map<string, number>(portraits.map((id, index) => [id, index]))
+const portraitIndex = new Map<HeroModelId, number>(portraits.map((id, index) => [id, index]))
 
 export function setHeroPortrait(element: HTMLElement, id?: string): void {
-  const index = id ? portraitIndex.get(heroArchetype(id) ?? id) : undefined
+  const model = id && heroArchetype(id)
+  const index = model ? portraitIndex.get(model) : undefined
   element.toggleAttribute('data-portrait', index !== undefined)
   if (index === undefined) return
   const x = (index % portraitColumns) / (portraitColumns - 1)

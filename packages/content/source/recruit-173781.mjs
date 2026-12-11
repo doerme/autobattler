@@ -102,6 +102,7 @@ export const recruitEffects = {
   BG_GVG_048: { battlecry: buff({ race: 'MECHANICAL', all: true, others: true }, [2, 4], 0) },
   BG_ICC_807: { battlecry: buff({ keyword: 'taunt', all: true }, [2, 4], [2, 4]) },
   BG_ULD_217: { turnEnd: buff({ others: true }, [1, 2], 0) },
+  BG_LOE_077: { battlecryMultiplier: [2, 3] },
   BG_UNG_073: { target: board('MURLOC'), battlecry: target([1, 2], [1, 2]) },
   BGS_004: { triggers: [onPlay([{ kind: 'heroDamage', value: 1 }, self([2, 4], [2, 4])], { race: 'DEMON' })] },
   BGS_009: { turnEnd: menagerie(10, [2, 4], [2, 4]) },
@@ -211,6 +212,7 @@ export const recruitEffects = {
   BG_EX1_059: { target: either(), battlecry: { kind: 'swapStats' } },
   BG_ICC_094: { target: board(), battlecry: target(1, 1) },
   BG_RLK_958: { target: board('UNDEAD'), battlecry: target(2, 0) },
+  BG_SCH_149: { battlecry: { kind: 'matchHighestStats', multiplier: [1, 2] } },
 }
 
 const craft = (target, action) => ({ spellcraft: true, ...(target && { target }), action })
@@ -219,6 +221,7 @@ const prize = (id, target) => ({ ...(target && { target }), action: { kind: 'pri
 export const spellEffects = {
   BG20_GEM: { target: board(), action: gems(1, 'target') },
   TB_BaconShop_HP_008a: { action: { kind: 'gold', value: 1 } },
+  TB_BaconShop_HP_080t: { action: { kind: 'gold', value: 1 } },
   TB_BaconShop_Triples_01: { action: discover(1, { rewardTier: true }) },
   BG23_000t: craft(either(), target(2, 0, { temporary: true })),
   BG23_000_Gt: craft(either(), target(4, 0, { temporary: true })),

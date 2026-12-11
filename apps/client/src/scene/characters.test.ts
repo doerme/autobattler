@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { season3Units, units } from '@autobattler/content'
-import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
+import { units } from '@autobattler/content'
+import { Mesh, MeshBasicMaterial, MeshStandardMaterial, Raycaster, Vector3 } from 'three'
 import { CharacterLibrary } from './characters.ts'
-import { blueprints } from './models/index.ts'
+import { blueprints, unitBlueprint } from './models/index.ts'
 import { Sculpt } from './sculpt.ts'
 
-test('legacy minions have distinct meshes and every minion fits the board', () => {
-  const seasonal = new Set(Object.values(season3Units).map(unit => unit.id))
-  assert.deepEqual([...blueprints.keys()].sort(), Object.keys(units).filter(id => !seasonal.has(id)).sort())
+test('custom minion meshes are distinct and every minion fits the board', () => {
   assert.equal(new Set([...blueprints.values()].map(model => model.build)).size, blueprints.size)
+  assert.equal(unitBlueprint('BG_CFM_315'), blueprints.get('CFM_315'))
+  assert.equal(unitBlueprint('BGS_034'), blueprints.get('BGS_034'))
   const library = new CharacterLibrary()
   try {
     for (const unit of Object.values(units)) {
@@ -25,6 +25,10 @@ test('legacy minions have distinct meshes and every minion fits the board', () =
         const { index, attributes } = object.geometry
         assert.ok(attributes.position.array.every(Number.isFinite), `${unit.id} has invalid vertices`)
         assert.ok(attributes.normal.array.every(Number.isFinite), `${unit.id} has invalid normals`)
+        if (object.material instanceof MeshStandardMaterial && object.material.map) {
+          assert.equal(attributes.uv.count, attributes.position.count, `${unit.id} has missing texture coordinates`)
+          assert.ok(attributes.uv.array.every(Number.isFinite), `${unit.id} has invalid texture coordinates`)
+        }
         triangles += (index?.count ?? attributes.position.count) / 3
       })
       assert.ok(triangles >= 2_000, `${unit.id} has only ${triangles} triangles`)
@@ -42,8 +46,8 @@ test('legacy minions have distinct meshes and every minion fits the board', () =
 
 test('normal and golden characters share meshes but have independent poses and finishes', () => {
   const library = new CharacterLibrary()
-  const normal = library.create('BGS_006')
-  const golden = library.create('BGS_006')
+  const normal = library.create('BG21_022')
+  const golden = library.create('BG21_022')
   assert.ok(normal && golden)
   const meshes = (character: typeof normal) => {
     const parts: Mesh[] = []

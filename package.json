@@ -9,8 +9,8 @@
     "build": "pnpm -r build",
     "start": "pnpm --filter @autobattler/server start",
     "typecheck": "pnpm -r typecheck",
-    "test": "node tools/content-import/import.mjs --check && pnpm -r test",
-    "content:import": "node tools/content-import/import.mjs"
+    "test": "node tools/content-import/season3.mjs --check && pnpm -r test",
+    "content:import": "node tools/content-import/season3.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

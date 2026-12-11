@@ -45,7 +45,7 @@
           </div>
         </section>
         <section class="arena-gallery" aria-labelledby="gallery-title">
-          <div class="gallery-heading"><h2 id="gallery-title">战场预览</h2><p>战场随回合轮换</p></div>
+          <div class="gallery-heading"><h2 id="gallery-title">战场预览</h2><p>开局随机抽取，整局使用同一张地图</p></div>
           <div class="arena-gallery-grid" id="arena-gallery"></div>
         </section>
       </div>
@@ -63,10 +63,14 @@
 
       <section class="panel hero-selection" id="hero-selection" aria-labelledby="hero-title" hidden>
         <div class="hero-header">
-          <div><h1 class="display-title" id="hero-title" tabindex="-1">选择英雄</h1><p id="hero-instructions">从你的候选中选择一名英雄。</p></div>
+          <div>
+            <h1 class="display-title" id="hero-title" tabindex="-1">选择英雄</h1>
+            <p id="hero-instructions">从你的候选中选择一名英雄。</p>
+            <p class="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="draft-arena-map"></span></p>
+          </div>
           <div class="hero-clock"><span class="icon" data-icon="clock" aria-hidden="true"></span><span class="timer" id="hero-timer" role="timer" aria-label="剩余选人时间"></span></div>
         </div>
-        <ul class="active-races" id="draft-races" aria-label="本局随从类型" hidden></ul>
+        <ul class="active-races" id="draft-races" aria-label="本局随从类型"></ul>
         <div class="hero-cards" id="hero-cards" role="group" aria-label="你的候选英雄"></div>
         <div class="hero-footer">
           <p id="hero-status" role="status"></p>
@@ -112,7 +116,7 @@
             <div class="choice-options" id="choice-options"></div>
           </section>
 
-          <section class="panel arena" aria-labelledby="arena-title">
+          <section class="panel arena" id="match-arena" aria-labelledby="arena-title">
             <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
               <div class="panel-bar shop-bar" id="shop-bar">
                 <div class="panel-heading"><span class="icon" data-icon="shop" aria-hidden="true"></span><h2 id="shop-title" tabindex="-1">酒馆</h2><span id="tier" class="pill tier"></span></div>
@@ -127,7 +131,7 @@
               </div>
               <div class="shop-items" id="shop-items" role="group" aria-label="酒馆随从"></div>
             </section>
-            <ul class="active-races" id="match-races" aria-label="本局随从类型" hidden></ul>
+            <ul class="active-races" id="match-races" aria-label="本局随从类型"></ul>
             <div class="panel-bar arena-bar">
               <div class="panel-heading"><span class="icon" data-icon="board" aria-hidden="true"></span><h2 id="arena-title">战场</h2><span class="board-count pill" id="board-count" hidden></span></div>
               <div class="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="arena-map"></span></div>
@@ -254,7 +258,7 @@
           <li>需要指定战吼目标时，先选择上场位置，再点高亮的随从。使用「购买并上场」时可直接选目标，选定后才支付费用。可点「取消选择」或按 Esc。</li>
           <li>将带磁力的随从放到高亮的目标站位即可合体。放在空站位则单独上阵。</li>
           <li>伙伴可在英雄旁购买。第 3 赛季的待命随从和法术共用 10 个手牌位置。点选法术后，有目标时再点高亮的随从。</li>
-          <li>触发发现、进化或其他选择时，先选一项再继续招募。重新连接后可继续选择，招募倒计时归零时会自动选择第一项。</li>
+          <li>触发发现或其他选择时，先选一项再继续招募。重新连接后可继续选择，招募倒计时归零时会自动选择第一项。</li>
           <li>选中已上阵的随从，再点击目标站位可以换位。买到三个同名基础随从会自动合为金色随从。</li>
           <li>用金币刷新商店或升阶。冻结可以保留未买的随从到下一回合。</li>
           <li>选择「结束招募」后，本回合阵容锁定。所有仍在场的真人结束招募，或倒计时归零时，随从会自动轮流出手。最后存活者获胜。</li>

@@ -3,14 +3,12 @@ import { on, once } from 'node:events'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import type { WebSocket } from '@fastify/websocket'
-import { CONTENT_VERSION, units } from '@autobattler/content'
-import { RULES_VERSION } from '@autobattler/game-core'
-import { HOST_SEAT, LEGACY_PLAYER_COUNT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
-import type { BattleView, Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot, UnitView } from '@autobattler/protocol'
-import { createRecruitFixture } from '../../../packages/game-core/src/test-support.ts'
+import { CONTENT_VERSION } from '@autobattler/content'
+import { createMatch, RULES_VERSION } from '@autobattler/game-core'
+import { HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
+import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
 import { buildServer } from './server.ts'
-import { hashRoomToken } from './room.ts'
-import type { PersistedRoom, RoomStore } from './room-store.ts'
+import type { RoomStore, StoredRoom } from './room-store.ts'
 
 const versions = { protocolVersion: PROTOCOL_VERSION, contentVersion: CONTENT_VERSION, rulesVersion: RULES_VERSION }
 
@@ -118,7 +116,8 @@ function getReplay(app: ReturnType<typeof buildServer>, { roomId, token }: Sessi
   return app.inject({ url: `/api/rooms/${roomId}/replay`, headers: { authorization: `Bearer ${token}` } })
 }
 
-function testStore(rows = new Map<string, PersistedRoom>()) {
+function testStore() {
+  const rows = new Map<string, StoredRoom>()
   let failures = 0
   let writes = 0
   const store: RoomStore = {
@@ -156,6 +155,13 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   socket.send(JSON.stringify({ type: 'Join', token: badToken.token, protocolVersion: PROTOCOL_VERSION }))
   assert.equal((await rejected).type, 'Error')
   assert.equal((await closed)[0], 4401)
+
+  const oldClient = await connect(session)
+  const rejectedVersion = receive(oldClient)
+  const closedOldClient = once(oldClient, 'close')
+  oldClient.send(JSON.stringify({ type: 'Join', token: session.token, protocolVersion: 7 }))
+  assert.equal((await rejectedVersion).type, 'Error')
+  assert.equal((await closedOldClient)[0], 4003)
 
   const client = await connect(session)
   const lobby = await join(client, session)
@@ -280,6 +286,7 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.equal(combat.phase, 'combat')
   const stored = storage.rows.get(session.roomId)
   assert.ok(stored?.state && 'seats' in stored)
+  assert.equal(stored.state.arenaId, initial.arenaId)
   assert.ok(!JSON.stringify(stored).includes(session.token))
   assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'ready'])
   await original.stop()
@@ -307,6 +314,7 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.equal(next.type, 'Snapshot')
   assert.equal(next.phase, 'recruit')
   assert.equal(next.round, combat.round + 1)
+  assert.equal(next.arenaId, initial.arenaId)
   assert.equal(next.battle, null)
   assert.deepEqual(await sendAndCommit(reconnected, ready), { type: 'Receipt', commandId: 'ready', accepted: true })
   assert.equal(storage.writes, beforeRestore + 2)
@@ -395,6 +403,7 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   const hostSelection = await openHeroSelection(hostSocket, host)
   const guestSelection = await guestStarted
   assert.equal(guestSelection.type, 'Snapshot')
+  assert.equal(guestSelection.arenaId, hostSelection.arenaId)
   const hostOptions = hostSelection.you.heroSelection?.offers ?? []
   const guestOptions = guestSelection.you.heroSelection?.offers ?? []
   assert.equal(hostOptions.length, 3)
@@ -422,6 +431,8 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   const guestMatch = await join(guestSocket, guest)
   assert.equal(guestMatch.type, 'Snapshot')
   assert.equal(guestMatch.phase, 'recruit')
+  assert.equal(hostMatch.arenaId, hostSelection.arenaId)
+  assert.equal(guestMatch.arenaId, hostSelection.arenaId)
   assert.equal(guestMatch.you.seat, guestSeat)
   assert.equal(guestMatch.players[guestSeat].kind, 'human')
   assert.equal(guestMatch.players[guestSeat].heroId, guestOptions[2])
@@ -455,6 +466,8 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   const hostBattle = await join(hostSocket, host)
   assert.equal(guestBattle.type, 'Snapshot')
   assert.equal(hostBattle.type, 'Snapshot')
+  assert.equal(hostBattle.arenaId, hostSelection.arenaId)
+  assert.equal(guestBattle.arenaId, hostSelection.arenaId)
   assert.ok(guestBattle.battle && hostBattle.battle)
   assert.ok([guestBattle.battle.leftSeat, guestBattle.battle.rightSeat].includes(guestSeat))
   assert.ok([hostBattle.battle.leftSeat, hostBattle.battle.rightSeat].includes(HOST_SEAT))
@@ -486,6 +499,7 @@ test('restores an active hero draft and fills its disconnected seat after the de
   const restoredHost = await join(await restored.connect(host), host)
   assert.equal(restoredHost.type, 'Snapshot')
   assert.equal(restoredHost.deadline, selection.deadline)
+  assert.equal(restoredHost.arenaId, selection.arenaId)
   assert.deepEqual(restoredHost.you.heroSelection, { ...selection.you.heroSelection, selectedId: choice })
   const restoredGuest = await join(await restored.connect(guest), guest)
   assert.equal(restoredGuest.type, 'Snapshot')
@@ -500,92 +514,32 @@ test('restores an active hero draft and fills its disconnected seat after the de
   const snapshot = await join(await expired.connect(host), host)
   assert.equal(snapshot.type, 'Snapshot')
   assert.equal(snapshot.phase, 'recruit')
+  assert.equal(snapshot.arenaId, selection.arenaId)
   assert.equal(snapshot.players[0].heroId, choice)
   assert.equal(snapshot.players[1].heroId, fallback)
   assert.ok(snapshot.deadline && snapshot.deadline > snapshot.serverTime)
 })
 
-test('upgrades a saved four-seat match and its receipts without changing its roster', { timeout: 10_000 }, async t => {
-  const session = { roomId: 'b32728d7-7d61-44d5-a25b-f760148c1ddd', token: '1'.repeat(64) }
-  const state = createRecruitFixture(42, Date.now())
-  const players = state.players.slice(0, LEGACY_PLAYER_COUNT).map(({ kind, ready, ...player }) => player)
-  for (const player of state.players.slice(LEGACY_PLAYER_COUNT)) {
-    for (const offer of player.shop) if (offer) state.pool[offer.unitId] += 1
-  }
-  const previousVersions = { protocolVersion: 1, rulesVersion: '0.1.0', contentVersion: '0.3.0' }
-  const receipt = { type: 'Receipt', commandId: 'old-receipt', accepted: true } as const
-  const { attack, health } = units.EX1_509
-  const opponentUnit: UnitView = { id: 'archived-murloc', unitId: 'EX1_509', attack, health, golden: false, keywords: [] }
-  const oldBattle: BattleView = {
-    left: state.players[0].board, right: (state.players[1].board as (UnitView | null)[]).with(0, opponentUnit),
-    leftSeat: 0, rightSeat: 1, ghostSeat: null, winner: 'right', playerDamage: 2, events: [],
-  }
-  const dragon = units.BGS_043
-  players[0].bench.push({
-    id: 'fixture-murozond', unitId: dragon.id, attack: dragon.attack, health: dragon.health, golden: false, keywords: [], copies: 0,
-  })
-  state.round = 2
-  const storage = testStore(new Map([[session.roomId, {
-    roomId: session.roomId, ...previousVersions, seed: 42, tokenHash: hashRoomToken(session.token),
-    state: { ...state, players }, receipts: [receipt],
-    replay: [{ round: 1, battle: oldBattle }],
-  }]]))
-  const restored = startServer(t, storage.store)
-  const socket = await restored.connect(session)
-  const snapshot = await join(socket, session)
-  assert.equal(snapshot.type, 'Snapshot')
-  assert.equal(snapshot.rulesVersion, RULES_VERSION)
-  assert.equal(snapshot.players.length, LEGACY_PLAYER_COUNT)
-  assert.deepEqual(await issue(socket, receipt.commandId, { type: 'Ready' }, snapshot.phaseId), receipt)
-  assert.equal((await issue(socket, 'copy', { type: 'PlayUnit', slot: 0, unitId: 'fixture-murozond' }, snapshot.phaseId)).accepted, true)
-  const afterCopy = await join(socket, session)
-  assert.equal(afterCopy.type, 'Snapshot')
-  assert.equal(afterCopy.you.bench[0]?.unitId, opponentUnit.unitId)
-  assert.equal((await issue(socket, 'ready', { type: 'Ready' }, snapshot.phaseId)).accepted, true)
-  await restored.stop()
+test('skips incompatible saved rooms and their replays at startup', async t => {
+  const storage = testStore()
+  const original = startServer(t, storage.store)
+  const old = await createRoom(original.app)
+  const priorContent = await createRoom(original.app)
+  const current = await createRoom(original.app)
+  await original.stop()
 
-  // Pin the combat deadline to keep this restart test independent of animation time.
-  const migrated = storage.rows.get(session.roomId)
-  assert.ok(migrated?.state)
-  migrated.state.deadline = Date.now() + 60_000
+  const saved = storage.rows.get(old.roomId)!
+  Object.assign(saved, {
+    protocolVersion: 7, rulesVersion: '0.6.0', contentVersion: '26.0.4.173781',
+    state: createMatch(saved.seed, Date.now()),
+  })
+  storage.rows.get(priorContent.roomId)!.contentVersion = '0.5.0'
+  const savedRows = structuredClone(storage.rows)
+  const writes = storage.writes
   const restarted = startServer(t, storage.store)
-  const combat = await join(await restarted.connect(session), session)
-  assert.equal(combat.type, 'Snapshot')
-  assert.equal(combat.phase, 'combat')
-  assert.deepEqual((await getReplay(restarted.app, session)).json(), {
-    seed: 42, ...versions, battles: [
-      { round: 1, versions: previousVersions, battle: oldBattle },
-      { round: combat.round, battle: combat.battle },
-    ],
-  })
-})
-
-const priorProtocolVersions = [
-  ...[3, 4].map(protocolVersion => ({ protocolVersion, rulesVersion: '0.3.0', contentVersion: '0.4.0' })),
-  { protocolVersion: 5, rulesVersion: '0.4.0', contentVersion: '0.5.0' },
-  { protocolVersion: 6, rulesVersion: '0.5.0', contentVersion: '0.5.0' },
-]
-for (const previousVersions of priorProtocolVersions) test(`restores protocol ${previousVersions.protocolVersion} rooms and preserves their combat events and replay version`, async t => {
-  const session = { roomId: '25662e04-90e6-4a69-9b77-7af888dedb69', token: '3'.repeat(64) }
-  const state = createRecruitFixture(13, Date.now())
-  const oldBattle: BattleView = {
-    left: state.players[0].board, right: state.players[1].board,
-    leftSeat: 0, rightSeat: 1, ghostSeat: null, winner: 'draw', playerDamage: 0, events: [],
-  }
-  Object.assign(state, { phase: 'combat', phaseId: 2, battleStartedAt: Date.now(), battles: [oldBattle] })
-  const seats = state.players.map(player => player.seat === HOST_SEAT
-    ? { kind: 'human', tokenHash: hashRoomToken(session.token) } as const : { kind: 'ai' } as const)
-  const storage = testStore(new Map([[session.roomId, {
-    roomId: session.roomId, ...previousVersions, seed: state.seed, seats, state, receipts: [],
-    replay: [{ round: 1, battles: [oldBattle] }],
-  }]]))
-  const server = startServer(t, storage.store)
-  const snapshot = await join(await server.connect(session), session)
-  assert.equal(snapshot.type, 'Snapshot')
-  assert.equal(snapshot.protocolVersion, PROTOCOL_VERSION)
-  assert.equal(snapshot.rulesVersion, RULES_VERSION)
-  assert.deepEqual(snapshot.battle, oldBattle)
-  assert.deepEqual((await getReplay(server.app, session)).json(), {
-    seed: state.seed, ...versions, battles: [{ round: 1, versions: previousVersions, battle: oldBattle }],
-  })
+  assert.equal((await getReplay(restarted.app, old)).statusCode, 404)
+  assert.equal((await getReplay(restarted.app, priorContent)).statusCode, 404)
+  assert.equal((await getReplay(restarted.app, current)).statusCode, 200)
+  assert.equal(storage.writes, writes)
+  assert.deepEqual(storage.rows, savedRows)
 })

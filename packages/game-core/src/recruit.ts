@@ -1,13 +1,13 @@
-import { distinctRaceUnits, economy, effectValue, hasRace, heroes, minionRaces, recruitUnits, season3BuddyDiscovery, season3Economy, season3RecruitUnits, season3UnitId, unitRaces, units, unitTier } from '@autobattler/content'
-import { season3Quests, season3Rewards, season3Spells } from '@autobattler/content'
-import type { BuffEffect, EffectValue, MinionRace, Race, SummonEffect, UnitDefinition, UnitEffects } from '@autobattler/content'
+import { distinctRaceUnits, economy, effectValue, hasRace, heroes, minionRaces, recruitUnits, season3BuddyDiscovery, season3BuddyRules,
+  season3Quests, season3Rewards, season3Spells, units, unitTier } from '@autobattler/content'
+import type { EffectValue, Race, UnitDefinition } from '@autobattler/content'
 import { BOARD_SIZE, HAND_SIZE } from '@autobattler/protocol'
 import type { HeroPowerView, Keyword, PlayerKind, RecruitChoice, RecruitCommand, RecruitEffects, ShopOffer, ShopPlay, Snapshot, UnitEffect, UnitView } from '@autobattler/protocol'
-import { adjacentUnits, auraContributions, copySummon, summonMultipliers } from './effects.ts'
+import { adjacentUnits, auraStats } from './effects.ts'
 import { combatOpponent, recruitsFor } from './index.ts'
 import type { MatchState } from './index.ts'
 import { nextInt } from './random.ts'
-import { creationEffectsFor, hasBattlecry, hasDeathrattle, rawUnitId, recruitEffectsFor, targetMatches } from './season3-recruit.ts'
+import { creationEffectsFor, hasBattlecry, hasDeathrattle, recruitEffectsFor, targetMatches } from './season3-recruit.ts'
 import type { RecruitAction, RecruitActions, RecruitFilter, RecruitSpell, RecruitTarget, RecruitTrigger, SeasonOfferState, SeasonRecruitState, SeasonSpellDefinition, TargetFilter, TemporaryBuff } from './season3-recruit.ts'
 import {
   clearSeasonHeroChoice, finishSeasonHeroChoices, heroProgress, heroSkipsRecruit, resolveSeasonHeroChoice, seasonHeroBoardChanged,
@@ -39,8 +39,7 @@ export interface OwnedUnit extends UnitView {
 
 type EffectSource = Pick<OwnedUnit, 'id' | 'unitId' | 'golden'>
 type EffectTarget = UnitEffect['targets'][number]
-type ChoiceRequest = { kind: 'discover'; race: Race; exclude: string } | { kind: 'adapt'; race: Race }
-  | { kind: 'seasonDiscover'; filter: RecruitFilter; sourceId?: string; tier?: number }
+type ChoiceRequest = { kind: 'seasonDiscover'; filter: RecruitFilter; sourceId?: string; tier?: number }
   | { kind: 'seasonOptions'; options: { id: string; label: string }[]; title: string; action: SeasonOption }
 type SeasonOption = { kind: 'conviction'; value: number } | { kind: 'goldSpent'; value: number; targetId: string }
   | { kind: 'quest'; options: Record<string, QuestProgress> } | { kind: 'questReward'; options: Record<string, QuestReward> }
@@ -50,7 +49,6 @@ type PendingChoice = {
   request: ChoiceRequest
   remaining: number
   source?: EffectSource
-  multiplier?: { source: EffectSource; extraChoices: number }
   reserved?: string[]
 }
 
@@ -71,28 +69,13 @@ export interface Player {
   bench: OwnedUnit[]
   heroId?: string
   heroOffers?: string[]
-  heroPowerUsed?: true
-  heroPurchaseCount?: number
-  heroTurnTriggers?: number
-  pogosPlayed?: number
-  lastCombat?: { won: boolean; opponent: string[]; result?: 'win' | 'tie' | 'loss'; died?: string[]; opponentSeat?: number; warband?: UnitView[] }
+  lastCombat?: { opponent: string[]; result: 'win' | 'tie' | 'loss'; died: string[]; opponentSeat: number; warband: UnitView[] }
   choice?: PendingChoice & { prompt: RecruitChoice }
   effects?: RecruitEffects
   season?: SeasonRecruitState
   seasonHero?: SeasonHeroProgress
   queuedChoices?: PendingChoice[]
 }
-
-const adaptOptions: readonly { id: string; label: string; attack?: number; health?: number; keyword?: Keyword; deathrattle?: string }[] = [
-  { id: 'flamingClaws', label: '烈焰利爪 · +3 攻击力', attack: 3 },
-  { id: 'rockyCarapace', label: '岩质甲壳 · +3 生命值', health: 3 },
-  { id: 'volcanicMight', label: '火山之力 · +1/+1', attack: 1, health: 1 },
-  { id: 'cracklingShield', label: '爆裂护盾 · 圣盾', keyword: 'shield' },
-  { id: 'massive', label: '巨型体态 · 嘲讽', keyword: 'taunt' },
-  { id: 'lightningSpeed', label: '闪电之速 · 风怒', keyword: 'windfury' },
-  { id: 'poisonSpit', label: '毒液喷吐 · 剧毒', keyword: 'poisonous' },
-  { id: 'livingSpores', label: '活性孢子 · 亡语召唤两个 1/1 的植物', deathrattle: 'UNG_999t2' },
-]
 
 export function choose<T>(state: MatchState, options: readonly T[]): T {
   const [index, random] = nextInt(state.random, options.length)
@@ -101,12 +84,11 @@ export function choose<T>(state: MatchState, options: readonly T[]): T {
 }
 
 export const deployed = (player: Player) => player.board.filter(unit => unit !== null)
-const raceOf = (unit: UnitView) => units[unit.unitId].race
 const strength = (unit: UnitView) => unit.attack + unit.health + 1.5 * unit.keywords.length
 const effectSource = ({ id, unitId, golden }: OwnedUnit): EffectSource => ({ id, unitId, golden })
 
 export function startingHealth(player: Player) {
-  return (player.heroId && heroes[player.heroId]?.health) || economy.startingHealth + (player.heroId === 'stoneMayor' ? 6 : 0)
+  return heroes[player.heroId ?? '']?.health ?? economy.startingHealth
 }
 
 export function resetRecruitEffects(player: Player) {
@@ -120,33 +102,12 @@ function recordEffect(player: Player, source: EffectSource, trigger: UnitEffect[
   }
 }
 
-function recordNewAuras(player: Player, before: OwnedUnit[]) {
-  const after = deployed(player)
-  // Moving an existing formation never changes these auras.
-  if (after.length === before.length && after.every(unit => before.includes(unit))) return
-  const targetsBySource = new Map<UnitView, EffectTarget[]>()
-  for (const target of after) {
-    const previous = before.includes(target) ? auraContributions(target, before) : []
-    for (const { source, attack, health } of auraContributions(target, after)) {
-      const prior = previous.find(contribution => contribution.source === source)
-      const attackGain = attack - (prior?.attack ?? 0)
-      const healthGain = health - (prior?.health ?? 0)
-      if (attackGain <= 0 && healthGain <= 0) continue
-      const targets = targetsBySource.get(source) ?? []
-      targets.push({ id: target.id, ...(attackGain > 0 && { attackGain }), ...(healthGain > 0 && { healthGain }) })
-      targetsBySource.set(source, targets)
-    }
-  }
-  for (const [source, targets] of targetsBySource) recordEffect(player, source, 'aura', 'buff', targets)
-}
-
 function statsFor(unitId: string, golden: boolean) {
   const definition = units[unitId]
-  const multiplier = golden ? 2 : 1
-  const nativeGolden = (definition as UnitDefinition & { nativeGolden?: boolean }).nativeGolden
+  const multiplier = definition.nativeGolden ? 1 : 2
   return {
-    attack: golden ? definition.goldenAttack ?? definition.attack * (nativeGolden ? 1 : multiplier) : definition.attack,
-    health: golden ? definition.goldenHealth ?? definition.health * (nativeGolden ? 1 : multiplier) : definition.health,
+    attack: golden ? definition.goldenAttack ?? definition.attack * multiplier : definition.attack,
+    health: golden ? definition.goldenHealth ?? definition.health * multiplier : definition.health,
     keywords: [...(golden ? definition.goldenKeywords ?? definition.keywords ?? [] : definition.keywords ?? [])],
   }
 }
@@ -173,7 +134,6 @@ function matches(player: Player, unitId: string): OwnedUnit[] {
 const seasonProgress = (player: Player) => player.season ??= {}
 const turnProgress = (player: Player) => seasonProgress(player).turn ??= { spent: 0, bought: 0, piratesBought: 0, played: 0, refreshed: 0 }
 const handSize = (player: Player) => player.bench.length + (player.season?.spells?.length ?? 0)
-const handLimit = (player: Player) => player.season ? HAND_SIZE : BOARD_SIZE
 const duplicatesFor = (player: Player, unitId: string, golden = false) => golden ? [] : matches(player, unitId).slice(0, tripleSize(player, unitId) - 1)
 const tripleSize = (player: Player, unitId: string) => hasQuestReward(player, 'BG24_Reward_350') ? 2 : recruitEffectsFor(units[unitId])?.combineCount ?? 3
 const canTriple = (player: Player, unitId: string, duplicates: OwnedUnit[]) => duplicates.length === tripleSize(player, unitId) - 1
@@ -219,7 +179,6 @@ export function applyGains(unit: OwnedUnit, attackGain: number, healthGain: numb
 
 function combine(state: MatchState, player: Player, unit: OwnedUnit, others: OwnedUnit[]) {
   const golden = newUnit(state, unit.unitId, 0, true)
-  if (player.heroId === 'twinRingSmith') applyGains(golden, 1, 2)
   const base = units[unit.unitId]
   const members = [...others, unit]
   for (const member of members) {
@@ -230,25 +189,21 @@ function combine(state: MatchState, player: Player, unit: OwnedUnit, others: Own
     for (const keyword of bonusKeywords(member)) addKeyword(golden, keyword)
     if (member.deathrattles) (golden.deathrattles ??= []).push(...member.deathrattles)
     for (const [unitId, copies] of Object.entries(member.extraCopies ?? {})) addExtraCopies(golden, unitId, copies)
-    if (state.activeRaces) {
-      golden.gemAttack = (golden.gemAttack ?? 0) + (member.gemAttack ?? 0)
-      golden.gemHealth = (golden.gemHealth ?? 0) + (member.gemHealth ?? 0)
-      if (member.temporary) {
-        const temporary = golden.temporary ??= { attack: 0, health: 0, keywords: [] }
-        temporary.attack += member.temporary.attack
-        temporary.health += member.temporary.health
-        for (const keyword of member.temporary.keywords) {
-          if (!temporary.keywords.includes(keyword) && members.every(other => !other.keywords.includes(keyword) || other.temporary?.keywords.includes(keyword))) {
-            temporary.keywords.push(keyword)
-          }
+    golden.gemAttack = (golden.gemAttack ?? 0) + (member.gemAttack ?? 0)
+    golden.gemHealth = (golden.gemHealth ?? 0) + (member.gemHealth ?? 0)
+    if (member.temporary) {
+      const temporary = golden.temporary ??= { attack: 0, health: 0, keywords: [] }
+      temporary.attack += member.temporary.attack
+      temporary.health += member.temporary.health
+      for (const keyword of member.temporary.keywords) {
+        if (!temporary.keywords.includes(keyword) && members.every(other => !other.keywords.includes(keyword) || other.temporary?.keywords.includes(keyword))) {
+          temporary.keywords.push(keyword)
         }
       }
     }
   }
-  if (state.activeRaces) {
-    golden.tripleReward = true
-    syncGlobalStats(player, golden)
-  }
+  golden.tripleReward = true
+  syncGlobalStats(player, golden)
   // Gains from this batch follow the copies that merged into the golden unit.
   if (player.kind === 'human' && player.effects) {
     for (const event of player.effects.events) {
@@ -274,7 +229,7 @@ function combine(state: MatchState, player: Player, unit: OwnedUnit, others: Own
 
 function canReceive(player: Player, copies: OwnedUnit[]) {
   const freed = copies.filter(unit => player.bench.includes(unit)).length
-  return handSize(player) - freed < handLimit(player)
+  return handSize(player) - freed < HAND_SIZE
 }
 
 type OfferBonuses = Pick<ShopOffer, 'attackBonus' | 'healthBonus'>
@@ -289,28 +244,26 @@ export function acquireUnit(state: MatchState, player: Player, unitId: string, c
   const unit = newUnit(state, unitId, copies, golden)
   unit.attack += bonus?.attackBonus ?? 0
   unit.health += bonus?.healthBonus ?? 0
-  if (state.activeRaces) {
-    const holder = offer && player.season?.offers?.[offer.id]
-    if (holder) {
-      const { copies: _copies, attack: _attack, health: _health, ...enchantments } = holder
-      Object.assign(unit, structuredClone(enchantments))
-    }
-    if (offer?.keywords) for (const keyword of offer.keywords) addKeyword(unit, keyword)
-    syncGlobalStats(player, unit)
+  const holder = offer && player.season?.offers?.[offer.id]
+  if (holder) {
+    const { copies: _copies, attack: _attack, health: _health, ...enchantments } = holder
+    Object.assign(unit, structuredClone(enchantments))
   }
+  if (offer?.keywords) for (const keyword of offer.keywords) addKeyword(unit, keyword)
+  syncGlobalStats(player, unit)
   return canTriple(player, unitId, duplicates) ? combine(state, player, unit, duplicates) : unit
 }
 
 export function gainUnit(state: MatchState, player: Player, unitId: string, copies: number, golden = false, bonus?: OfferBonuses,
   offer?: ShopOffer, chain?: Set<string>, combatResolved = false) {
   if (!units[unitId]) return undefined
-  if (state.activeRaces) seasonProgress(player)
+  seasonProgress(player)
   const duplicates = duplicatesFor(player, unitId, golden)
   const tripling = canTriple(player, unitId, duplicates)
   if (!canReceive(player, tripling ? duplicates : [])) return undefined
   const unit = acquireUnit(state, player, unitId, copies, golden, duplicates, bonus, offer)
   player.bench.push(unit)
-  if (state.activeRaces) emitRecruit(state, player, 'onGain', { subject: unit, duplicate: duplicates.length > 0, chain, combatResolved })
+  emitRecruit(state, player, 'onGain', { subject: unit, duplicate: duplicates.length > 0, chain, combatResolved })
   return unit
 }
 
@@ -320,7 +273,7 @@ function combineOwned(state: MatchState, player: Player, unit: OwnedUnit) {
   if (!canTriple(player, unit.unitId, others) || !canReceive(player, [unit, ...others])) return
   const golden = combine(state, player, unit, others)
   player.bench.push(golden)
-  if (state.activeRaces) emitRecruit(state, player, 'onGain', { subject: golden, duplicate: true })
+  emitRecruit(state, player, 'onGain', { subject: golden, duplicate: true })
 }
 
 function combineOnBoard(state: MatchState, player: Player, unit: OwnedUnit) {
@@ -354,7 +307,6 @@ export function returnShop(state: MatchState, player: Player) {
 
 export function returnUnfrozenShop(state: MatchState, player: Player) {
   if (player.frozen) return
-  if (!state.activeRaces) return returnShop(state, player)
   player.shop = player.shop.map(offer => {
     if (offer?.frozen) return offer
     if (offer) releaseOffer(state, player, offer)
@@ -362,14 +314,14 @@ export function returnUnfrozenShop(state: MatchState, player: Player) {
   })
 }
 
-function shopSize(state: MatchState, player: Player) {
+function shopSize(player: Player) {
   const size = economy.shopSize[player.tier - 1]
-  return state.activeRaces ? Math.min(BOARD_SIZE, seasonHeroShopSize(player, size + (player.season?.bonusShopSize ?? 0))) : size
+  return Math.min(BOARD_SIZE, seasonHeroShopSize(player, size + (player.season?.bonusShopSize ?? 0)))
 }
 
 export function fillShop(state: MatchState, player: Player) {
-  const baseSize = shopSize(state, player)
-  const length = state.activeRaces ? Math.max(baseSize, player.shop.findLastIndex(offer => offer !== null) + 1) : baseSize
+  const baseSize = shopSize(player)
+  const length = Math.max(baseSize, player.shop.findLastIndex(offer => offer !== null) + 1)
   const offers: ShopOffer[] = []
   player.shop = Array.from({ length }, (_, slot) => {
     if (player.shop[slot]) return player.shop[slot]
@@ -378,9 +330,7 @@ export function fillShop(state: MatchState, player: Player) {
     if (offer) offers.push(offer)
     return offer
   })
-  if (state.activeRaces) {
-    for (const offer of offers) emitRecruit(state, player, 'onOffer', { subject: offer })
-  }
+  for (const offer of offers) emitRecruit(state, player, 'onOffer', { subject: offer })
 }
 
 function offerState(player: Player, offer: ShopOffer): SeasonOfferState {
@@ -409,10 +359,8 @@ export function createOffer(state: MatchState, player: Player, unitId: string, s
   if (fromPool) state.pool[unitId] -= reserved
   const offer = { ...bonus, id: `offer-${++state.nextId}`, unitId }
   player.shop[nextSlot] = offer
-  if (state.activeRaces) {
-    offerState(player, offer).copies = reserved
-    emitRecruit(state, player, 'onOffer', { subject: offer })
-  }
+  offerState(player, offer).copies = reserved
+  emitRecruit(state, player, 'onOffer', { subject: offer })
   return offer
 }
 
@@ -457,8 +405,7 @@ function priceFor(player: Player, offer: ShopOffer, goldCost?: number): { value:
   return { value, type: recruitEffectsFor(offer)?.cost === 'health' ? 'health' : 'gold' }
 }
 
-export function shopViewsFor(state: MatchState, player: Player): Player['shop'] {
-  if (!state.activeRaces) return player.shop.map(offer => offer && { ...offer })
+export function shopViewsFor(player: Player): Player['shop'] {
   return player.shop.map(offer => {
     if (!offer) return null
     const base = statsFor(offer.unitId, !!offer.golden)
@@ -476,54 +423,38 @@ function canAfford(player: Player, price: ReturnType<typeof priceFor>): boolean 
   return !!player.season?.immuneThisTurn || heroDamageGuard(player) !== undefined || player.health + (player.armor ?? 0) > price.value
 }
 
-function offerForPurchase(state: MatchState, player: Player, slot: number, offerId: string, cost?: number): ShopOffer | string {
+function offerForPurchase(player: Player, slot: number, offerId: string, cost?: number): ShopOffer | string {
   if (!Number.isInteger(slot) || slot < 0 || slot >= player.shop.length) return '该商店位置已更新。'
   const offer = player.shop[slot]
   if (!offer || offer.id !== offerId) return '该商店位置已更新。'
-  if (state.activeRaces) {
-    const price = priceFor(player, offer, cost)
-    if (!canAfford(player, price)) return price.type === 'gold' ? '金币不足。' : '生命值不足。'
-  } else if (player.gold < (cost ?? economy.buy)) return '金币不足。'
+  const price = priceFor(player, offer, cost)
+  if (!canAfford(player, price)) return price.type === 'gold' ? '金币不足。' : '生命值不足。'
   return offer
 }
 
 function purchase(state: MatchState, player: Player, slot: number, offer: ShopOffer, duplicates: OwnedUnit[],
   cost?: number, extraHealth = 0, extraAttack = 0, setStats?: number) {
-  if (state.activeRaces) {
-    const price = priceFor(player, offer, cost)
-    const stats = effectiveOffer(player, offer)
-    const base = statsFor(offer.unitId, !!offer.golden)
-    const heroBonus = seasonHeroBeforeBuy(player)
-    const bonus = {
-      attackBonus: (setStats ?? stats.attack) - base.attack - stats.globalAttack + heroBonus.attackBonus + extraAttack,
-      healthBonus: (setStats ?? stats.health) - base.health - stats.globalHealth + heroBonus.healthBonus + extraHealth,
-    }
-    const unit = acquireUnit(state, player, offer.unitId, offerCopies(state, player, offer), !!offer.golden, duplicates, bonus, offer)
-    unit.purchasedTurn = state.round
-    player.shop[slot] = null
-    if (player.season?.offers) delete player.season.offers[offer.id]
-    if (price.type === 'health') hurtHero(state, player, unit, 'onBuy', price.value)
-    else spendGold(state, player, price.value)
-    const turn = turnProgress(player)
-    turn.bought += 1
-    if (hasRace(units[offer.unitId], 'PIRATE')) turn.piratesBought += 1
-    return unit
+  const price = priceFor(player, offer, cost)
+  const stats = effectiveOffer(player, offer)
+  const base = statsFor(offer.unitId, !!offer.golden)
+  const heroBonus = seasonHeroBeforeBuy(player)
+  const bonus = {
+    attackBonus: (setStats ?? stats.attack) - base.attack - stats.globalAttack + heroBonus.attackBonus + extraAttack,
+    healthBonus: (setStats ?? stats.health) - base.health - stats.globalHealth + heroBonus.healthBonus + extraHealth,
   }
-  const bonus = { ...offer, healthBonus: (offer.healthBonus ?? 0) + extraHealth }
-  const purchaseCount = (player.heroPurchaseCount ?? 0) + 1
-  const firstDragon = player.heroId === 'dragonScribe' && units[offer.unitId].race === 'DRAGON' && !player.heroTurnTriggers
-  if (firstDragon) buffOffer(bonus, 1, 2)
-  if (player.heroId === 'greenApprentice' && purchaseCount % 4 === 0) buffOffer(bonus, 2, 1)
-  const unit = acquireUnit(state, player, offer.unitId, 1, false, duplicates, bonus)
-  if (firstDragon) player.heroTurnTriggers = 1
-  if (player.heroId === 'greenApprentice') player.heroPurchaseCount = purchaseCount
-  player.gold -= cost ?? economy.buy
+  const unit = acquireUnit(state, player, offer.unitId, offerCopies(state, player, offer), !!offer.golden, duplicates, bonus, offer)
+  unit.purchasedTurn = state.round
   player.shop[slot] = null
+  if (player.season?.offers) delete player.season.offers[offer.id]
+  if (price.type === 'health') hurtHero(state, player, unit, 'onBuy', price.value)
+  else spendGold(state, player, price.value)
+  const turn = turnProgress(player)
+  turn.bought += 1
+  if (hasRace(units[offer.unitId], 'PIRATE')) turn.piratesBought += 1
   return unit
 }
 
 function bought(state: MatchState, player: Player, offer: ShopOffer, unit: OwnedUnit, duplicates: OwnedUnit[]) {
-  if (!state.activeRaces) return
   emitRecruit(state, player, 'onGain', { subject: unit, duplicate: duplicates.length > 0 })
   emitRecruit(state, player, 'onBuy', { subject: unit })
   seasonHeroBought(state, player, offer, unit, seasonHeroOps(state, player))
@@ -531,7 +462,7 @@ function bought(state: MatchState, player: Player, offer: ShopOffer, unit: Owned
 
 export function buy(state: MatchState, player: Player, slot: number, offerId: string, cost?: number, extraHealth = 0,
   extraAttack = 0, setStats?: number): string | null {
-  const offer = offerForPurchase(state, player, slot, offerId, cost)
+  const offer = offerForPurchase(player, slot, offerId, cost)
   if (typeof offer === 'string') return offer
   const duplicates = duplicatesFor(player, offer.unitId, !!offer.golden)
   if (!canReceive(player, canTriple(player, offer.unitId, duplicates) ? duplicates : [])) return '待命区已满。'
@@ -541,63 +472,20 @@ export function buy(state: MatchState, player: Player, slot: number, offerId: st
   return null
 }
 
-function applyBuff(state: MatchState, player: Player, source: OwnedUnit, effect: BuffEffect, trigger: UnitEffect['trigger'],
-  subject?: OwnedUnit) {
-  const allies = deployed(player)
-  const others = allies.filter(ally => ally !== source)
-  const target = effect.target
-  let targets: OwnedUnit[]
-  if (target === 'self') targets = [source]
-  else if (target === 'subject') targets = subject ? [subject] : []
-  else if (target === 'adjacent') targets = adjacentUnits(player.board, player.board.indexOf(source))
-  else if (target === 'allAllies') targets = allies
-  else if (target === 'taunts') targets = allies.filter(ally => ally.keywords.includes('taunt'))
-  else if (target === 'randomAlly') targets = others.length ? [choose(state, others)] : []
-  else if ('oneEach' in target) {
-    targets = target.oneEach.flatMap(race => {
-      const eligible = allies.filter(ally => raceOf(ally) === race)
-      return eligible.length ? [choose(state, eligible)] : []
-    })
-  } else if (target.mode === 'chosen') targets = subject && allies.includes(subject) ? [subject] : []
-  else {
-    const eligible = (target.others ? others : allies).filter(ally => raceOf(ally) === target.race)
-    targets = target.mode === 'random' && eligible.length ? [choose(state, eligible)] : eligible
-  }
-
-  let scale = 1
-  if (effect.scale === 'friendlyDragons') scale = allies.filter(ally => raceOf(ally) === 'DRAGON').length
-  if (effect.scale === 'pastPogos') scale = player.pogosPlayed ?? 0
-  if (effect.scale === 'damageTaken') scale = startingHealth(player) - player.health
-  const attack = effectValue(effect.attack, source.golden) * scale
-  const health = effectValue(effect.health, source.golden) * scale
-  const keywords = effect.keyword ? [effect.keyword] : []
-  const gains = targets.flatMap(ally => applyGains(ally, attack, health, keywords) ?? [])
-  if (gains.length) recordEffect(player, source, trigger, 'buff', gains)
-  return gains.length > 0
-}
-
 function summoned(state: MatchState, player: Player, subject: OwnedUnit) {
-  if (state.activeRaces) {
-    emitRecruit(state, player, 'onSummon', { subject })
-    seasonHeroSummoned(player, subject, seasonHeroOps(state, player))
-    return
-  }
-  for (const ally of deployed(player)) {
-    const trigger = units[ally.unitId].effects?.onSummon
-    if (ally !== subject && trigger && !trigger.combatOnly && trigger.race === raceOf(subject)) {
-      applyBuff(state, player, ally, trigger.buff, 'onSummon', subject)
-    }
-  }
+  emitRecruit(state, player, 'onSummon', { subject })
+  seasonHeroSummoned(player, subject, seasonHeroOps(state, player))
 }
 
-function summon(state: MatchState, player: Player, source: OwnedUnit, effect: SummonEffect, slot: number) {
-  if (typeof effect.pool !== 'object') throw new Error('Recruit summons must specify a unit')
+function summon(state: MatchState, player: Player, source: OwnedUnit, action: Extract<RecruitAction, { kind: 'summon' }>) {
   const board = player.board
-  const multipliers = summonMultipliers(deployed(player))
-  const count = effectValue(effect.count, source.golden)
+  const slot = board.indexOf(source)
+  if (slot < 0 || !units[action.unitId]) return
+  const count = effectValue(action.count ?? 1, source.golden)
   let nextSlot = slot + 1
-
-  function insert(token: OwnedUnit, origin: OwnedUnit, trigger: 'battlecry' | 'summonMultiplier') {
+  for (let i = 0; i < count && board.includes(null); i += 1) {
+    const token = newUnit(state, action.unitId, 0, !!action.golden && source.golden)
+    syncGlobalStats(player, token)
     const right = board.indexOf(null, nextSlot)
     if (right >= 0) {
       for (let empty = right; empty > nextSlot; empty -= 1) board[empty] = board[empty - 1]
@@ -607,39 +495,24 @@ function summon(state: MatchState, player: Player, source: OwnedUnit, effect: Su
       for (let empty = left; empty < nextSlot; empty += 1) board[empty] = board[empty + 1]
     }
     board[nextSlot] = token
-    recordEffect(player, origin, trigger, 'summon', [{ id: token.id }])
+    recordEffect(player, source, 'battlecry', 'summon', [{ id: token.id }])
     summoned(state, player, token)
     combineOnBoard(state, player, token)
     if (board[nextSlot] === token) nextSlot += 1
   }
-
-  let summonedCount = 0
-  for (; summonedCount < count && board.includes(null); summonedCount += 1) {
-    const token = newUnit(state, effect.pool.unitId, 0, !!effect.pool.golden && source.golden)
-    insert(token, source, 'battlecry')
-    // Khadgar copies the original's summon buffs before the copy triggers those buffs again.
-    copySummon(token, multipliers, (original, multiplier) => {
-      if (!board.includes(null)) return undefined
-      const copy = { ...original, id: `unit-${++state.nextId}`, keywords: [...original.keywords] }
-      insert(copy, multiplier, 'summonMultiplier')
-      return copy
-    })
-  }
-  return summonedCount > 0
 }
 
 function heroDamageGuard(player: Player) {
-  return deployed(player).find(ally => units[ally.unitId].effects?.aura?.heroImmune || rawUnitId(ally) === 'BG21_039' ||
+  return deployed(player).find(ally => ally.unitId === 'BG21_039' ||
     (recruitEffectsFor(ally)?.replaceHeroDamage && (ally.turnProgress?.heroDamage ?? 0) < 2))
 }
 
 export function hurtHero(state: MatchState, player: Player, source: OwnedUnit | undefined,
   trigger: 'battlecry' | 'onPlay' | 'onBuy' | 'heroPower', amount: number) {
   if (!amount || player.season?.immuneThisTurn) return false
-  const allies = deployed(player)
-  const guardian = state.activeRaces ? heroDamageGuard(player) : allies.find(ally => units[ally.unitId].effects?.aura?.heroImmune)
+  const guardian = heroDamageGuard(player)
   if (guardian) {
-    const replacement = state.activeRaces && recruitEffectsFor(guardian)?.replaceHeroDamage
+    const replacement = recruitEffectsFor(guardian)?.replaceHeroDamage
     if (replacement) {
       const progress = guardian.turnProgress ??= {}
       progress.heroDamage = (progress.heroDamage ?? 0) + 1
@@ -657,7 +530,7 @@ export function hurtHero(state: MatchState, player: Player, source: OwnedUnit | 
     return false
   }
   const health = player.health
-  if (state.activeRaces && player.armor) {
+  if (player.armor) {
     const stopped = Math.min(player.armor, amount)
     player.armor -= stopped
     amount -= stopped
@@ -665,10 +538,6 @@ export function hurtHero(state: MatchState, player: Player, source: OwnedUnit | 
   player.health = Math.max(0, player.health - amount)
   const damaged = player.health < health
   if (damaged && source) recordEffect(player, source, trigger, 'damage')
-  for (const ally of allies) {
-    const effect = units[ally.unitId].effects?.onHeroDamage
-    if (effect) applyBuff(state, player, ally, effect, 'onHeroDamage')
-  }
   return damaged
 }
 
@@ -689,40 +558,16 @@ function offerChoice(state: MatchState, player: Player, choice: PendingChoice, a
       }
     }
     prompt = { id: `choice-${++state.nextId}`, kind: 'discover', options: picked.map(unit => ({ id: unit.id, unitId: unit.id })) }
-  } else if (request.kind === 'seasonOptions') {
-    prompt = { id: `choice-${++state.nextId}`, kind: 'options', title: request.title, options: request.options }
-  } else if (request.kind === 'discover') {
-    const available = recruitUnits.filter(unit => unit.id !== request.exclude && unit.race === request.race &&
-      state.pool[unit.id] > 0 && canReceive(player, matches(player, unit.id).slice(0, 2)))
-    if (!available.length) return
-    const options: { id: string; unitId: string }[] = []
-    while (options.length < 3 && available.length) {
-      const unit = choose(state, available)
-      available.splice(available.indexOf(unit), 1)
-      state.pool[unit.id] -= 1
-      options.push({ id: unit.id, unitId: unit.id })
-    }
-    prompt = { id: `choice-${++state.nextId}`, kind: 'discover', options }
   } else {
-    if (!deployed(player).some(ally => raceOf(ally) === request.race)) return
-    const available = [...adaptOptions]
-    const options = Array.from({ length: 3 }, () => {
-      const { id, label } = choose(state, available)
-      available.splice(available.findIndex(option => option.id === id), 1)
-      return { id, label }
-    })
-    prompt = { id: `choice-${++state.nextId}`, kind: 'adapt', options }
+    prompt = { id: `choice-${++state.nextId}`, kind: 'options', title: request.title, options: request.options }
   }
   player.choice = { ...choice, prompt }
-  if (source && announce) recordEffect(player, source, prompt.kind === 'adapt' ? 'adapt' : 'discover', 'action')
+  if (source && announce) recordEffect(player, source, 'discover', 'action')
 }
 
 function returnChoice(state: MatchState, player: Player, keep?: string) {
-  const { prompt, reserved } = player.choice ?? {}
-  if (prompt?.kind === 'discover') {
-    for (const option of prompt.options) {
-      if (option.id !== keep && (!reserved || reserved.includes(option.unitId))) releasePoolCopies(state, option.unitId, 1)
-    }
+  for (const unitId of player.choice?.reserved ?? []) {
+    if (unitId !== keep) releasePoolCopies(state, unitId, 1)
   }
   delete player.choice
 }
@@ -732,125 +577,59 @@ function chooseOption(state: MatchState, player: Player, choiceId: string, optio
   if (!choice || choice.prompt.id !== choiceId || !choice.prompt.options.some(option => option.id === optionId)) {
     return '这个选项已失效。'
   }
-  const { prompt, request, source, multiplier, remaining } = choice
-  const targets: EffectTarget[] = []
+  const { prompt, request, source, remaining } = choice
   if (prompt.kind === 'discover') {
     const { unitId } = prompt.options.find(option => option.id === optionId)!
-    const unit = gainUnit(state, player, unitId, Number(!choice.reserved || choice.reserved.includes(unitId)))
+    const unit = gainUnit(state, player, unitId, Number(choice.reserved?.includes(unitId) ?? false))
     if (!unit) return '待命区已满。'
-    targets.push({ id: unit.id })
-    if (state.activeRaces) emitRecruit(state, player, 'onDiscover', { subject: unit })
+    emitRecruit(state, player, 'onDiscover', { subject: unit })
+    if (source) recordEffect(player, source, 'discover', 'summon', [{ id: unit.id }])
   } else if (request.kind === 'seasonOptions') {
     resolveRecruitOption(state, player, optionId, request.action, source)
-  } else if (request.kind === 'adapt') {
-    const option = adaptOptions.find(adapt => adapt.id === optionId)!
-    for (const ally of deployed(player)) {
-      if (raceOf(ally) !== request.race) continue
-      const gain = applyGains(ally, option.attack ?? 0, option.health ?? 0, option.keyword ? [option.keyword] : [])
-      if (option.deathrattle) (ally.deathrattles ??= []).push({ unitId: option.deathrattle, golden: false })
-      if (gain || option.deathrattle) targets.push(gain ?? { id: ally.id })
-    }
-  }
-  const appliedMultiplier = multiplier && remaining <= multiplier.extraChoices && targets.length > 0
-  if (source && targets.length && prompt.kind !== 'options') {
-    recordEffect(player, source, prompt.kind, prompt.kind === 'discover' ? 'summon' : 'buff', targets)
-    if (appliedMultiplier) recordEffect(player, multiplier.source, 'battlecryMultiplier', 'action')
   }
   returnChoice(state, player, optionId)
-  offerChoice(state, player, { request, source, multiplier: appliedMultiplier ? undefined : multiplier, remaining: remaining - 1 }, announceNext)
-  if (state.activeRaces) nextRecruitChoice(state, player, announceNext)
+  offerChoice(state, player, { request, source, remaining: remaining - 1 }, announceNext)
+  nextRecruitChoice(state, player, announceNext)
   return null
 }
 
 function finishChoices(state: MatchState, player: Player) {
-  if (state.activeRaces) nextRecruitChoice(state, player, false)
+  nextRecruitChoice(state, player, false)
   while (player.choice) {
     const { id, options } = player.choice.prompt
     if (chooseOption(state, player, id, options[0].id, false)) {
       returnChoice(state, player)
-      if (state.activeRaces) nextRecruitChoice(state, player, false)
+      nextRecruitChoice(state, player, false)
     }
   }
 }
 
-function copyOpponent(state: MatchState, player: Player, source: OwnedUnit, count: number) {
+function copyOpponent(state: MatchState, player: Player, source: OwnedUnit) {
   const army = player.lastCombat?.opponent.filter(unitId => !source.golden || unitId !== source.unitId) ?? []
-  if (!army.length) return false
-  let applied = false
-  for (let i = 0; i < count; i += 1) {
-    const unitId = choose(state, army)
-    const copies = state.pool[unitId] > 0 ? 1 : 0
-    const unit = gainUnit(state, player, unitId, copies, source.golden)
-    if (!unit) break
-    if (copies) state.pool[unitId] -= copies
-    recordEffect(player, source, 'battlecry', 'summon', [{ id: unit.id }])
-    applied = true
-  }
-  return applied
-}
-
-function battlecry(state: MatchState, player: Player, unit: OwnedUnit, effect: NonNullable<UnitEffects['battlecry']>,
-  slot: number, target?: OwnedUnit): PendingChoice | undefined {
-  let repeats = 1
-  let multiplier: OwnedUnit | undefined
-  for (const ally of deployed(player)) {
-    const count = effectValue(units[ally.unitId].effects?.multipliers?.battlecry, ally.golden)
-    if (count <= repeats) continue
-    repeats = count
-    multiplier = ally
-  }
-  if (effect.kind === 'discover' || effect.kind === 'adapt') {
-    if (effect.kind === 'discover' && !deployed(player).some(ally => ally !== unit && raceOf(ally) === effect.race)) return
-    const request: ChoiceRequest = effect.kind === 'discover' ? { kind: 'discover', race: effect.race, exclude: unit.unitId }
-      : { kind: 'adapt', race: effect.race }
-    const count = effectValue(effect.count, unit.golden)
-    return {
-      request, remaining: count * repeats, source: effectSource(unit),
-      ...(multiplier ? { multiplier: { source: effectSource(multiplier), extraChoices: count * (repeats - 1) } } : {}),
-    }
-  }
-  let multiplied = false
-  for (let i = 0; i < repeats && player.health > 0; i += 1) {
-    let applied = false
-    if (effect.kind === 'buff') applied = applyBuff(state, player, unit, effect, 'battlecry', target)
-    else if (effect.kind === 'summon') applied = summon(state, player, unit, effect, slot)
-    else if (effect.kind === 'heroDamage') applied = hurtHero(state, player, unit, 'battlecry', effectValue(effect.amount, unit.golden))
-    else if (effect.kind === 'copyOpponent') applied = copyOpponent(state, player, unit, effectValue(effect.count, unit.golden))
-    if (multiplier && i > 0 && applied && !multiplied) {
-      recordEffect(player, multiplier, 'battlecryMultiplier', 'action', [{ id: unit.id }])
-      multiplied = true
-    }
-  }
+  if (!army.length) return
+  const unitId = choose(state, army)
+  const copies = Number(state.pool[unitId] > 0)
+  const unit = gainUnit(state, player, unitId, copies, source.golden)
+  if (!unit) return
+  if (copies) state.pool[unitId] -= copies
+  recordEffect(player, source, 'battlecry', 'summon', [{ id: unit.id }])
 }
 
 function magnetize(player: Player, unit: OwnedUnit, host: OwnedUnit) {
   const gain = applyGains(host, unit.attack, unit.health, unit.keywords.filter(keyword => keyword !== 'magnetic'))
-  if (units[unit.unitId].effects?.deathrattle) {
-    (host.deathrattles ??= []).push({ unitId: unit.unitId, golden: unit.golden })
-  }
   if (unit.deathrattles) (host.deathrattles ??= []).push(...unit.deathrattles)
   addExtraCopies(host, unit.unitId, unit.copies)
   for (const [unitId, copies] of Object.entries(unit.extraCopies ?? {})) addExtraCopies(host, unitId, copies)
-  if (player.season) {
-    host.gemAttack = (host.gemAttack ?? 0) + (unit.gemAttack ?? 0)
-    host.gemHealth = (host.gemHealth ?? 0) + (unit.gemHealth ?? 0)
-    if (unit.temporary) {
-      const temporary = host.temporary ??= { attack: 0, health: 0, keywords: [] }
-      temporary.attack += unit.temporary.attack
-      temporary.health += unit.temporary.health
-      temporary.keywords.push(...unit.temporary.keywords.filter(keyword => gain?.keywords?.includes(keyword)))
-    }
-    if (hasNativeDeathrattle(unit) && !units[unit.unitId].effects?.deathrattle) (host.deathrattles ??= []).push({ unitId: unit.unitId, golden: unit.golden })
+  host.gemAttack = (host.gemAttack ?? 0) + (unit.gemAttack ?? 0)
+  host.gemHealth = (host.gemHealth ?? 0) + (unit.gemHealth ?? 0)
+  if (unit.temporary) {
+    const temporary = host.temporary ??= { attack: 0, health: 0, keywords: [] }
+    temporary.attack += unit.temporary.attack
+    temporary.health += unit.temporary.health
+    temporary.keywords.push(...unit.temporary.keywords.filter(keyword => gain?.keywords?.includes(keyword)))
   }
+  if (hasNativeDeathrattle(unit)) (host.deathrattles ??= []).push({ unitId: unit.unitId, golden: unit.golden })
   recordEffect(player, unit, 'magnetic', gain ? 'buff' : 'action', [gain ?? { id: host.id }])
-}
-
-function battlecryTargets(board: Player['board'], unitId: string) {
-  const effect = units[unitId].effects?.battlecry
-  const scope = effect?.kind === 'buff' ? effect.target : undefined
-  return typeof scope === 'object' && 'mode' in scope && scope.mode === 'chosen'
-    ? board.filter((ally): ally is OwnedUnit => ally !== null && raceOf(ally) === scope.race)
-    : []
 }
 
 function selectBattlecryTarget<T extends RecruitTarget>(eligible: T[], targetId?: string): T | string | undefined {
@@ -863,32 +642,35 @@ function selectBattlecryTarget<T extends RecruitTarget>(eligible: T[], targetId?
 function magneticHost(unitId: string, host: OwnedUnit | null | undefined) {
   const definition = host && units[host.unitId]
   if (!definition || !host) return undefined
-  const source = rawUnitId({ unitId })
-  return hasRace(definition, 'MECHANICAL') || /^BG25_807t[23]?$/.test(source) && hasRace(definition, 'DEMON') ? host : undefined
+  return hasRace(definition, 'MECHANICAL') || isMechaDemon(unitId) && hasRace(definition, 'DEMON') ? host : undefined
 }
 
-function targetsForBattlecry(state: MatchState, player: Player, board: Player['board'], unitId: string, golden: boolean,
+const isMechaDemon = (unitId: string) => /^BG25_807t[23]?$/.test(unitId)
+
+function targetsForBattlecry(player: Player, board: Player['board'], unitId: string, golden: boolean,
   excludedId?: string, creation?: OwnedUnit['creation']): RecruitTarget[] {
-  if (!state.activeRaces) return battlecryTargets(board, unitId)
   const filter = recruitEffectsFor(units[creation?.secondary ?? unitId])?.target
   if (!filter || filter.onlyNormalSource && golden) return []
   return targetsMatching(player, filter, board, excludedId)
 }
 
 export function benchPlayTargetsFor(state: MatchState, player: Player): Snapshot['you']['benchPlayTargets'] {
-  if (!state.activeRaces || state.phase !== 'recruit') return undefined
+  if (state.phase !== 'recruit') return undefined
   return Object.fromEntries(player.bench.flatMap(unit => {
-    const targets = targetsForBattlecry(state, player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
+    const targets = targetsForBattlecry(player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
     if (!targets.length) return []
     return [[unit.id, targets.map(target => target.id)]]
   }))
 }
 
-function planShopPlay(state: MatchState, player: Player, offer: ShopOffer, duplicates: OwnedUnit[]) {
+function planShopPlay(player: Player, offer: ShopOffer, duplicates: OwnedUnit[]) {
   // The purchased unit plays after any golden merge removes its board copies.
   const tripling = canTriple(player, offer.unitId, duplicates)
   const board = player.board.map(ally => tripling && ally && duplicates.includes(ally) ? null : ally)
-  return { board, slot: board.indexOf(null), targets: targetsForBattlecry(state, player, board, offer.unitId, !!offer.golden || tripling, offer.id) }
+  return {
+    board, slot: board.indexOf(null), targets: targetsForBattlecry(player, board, offer.unitId, !!offer.golden || tripling, offer.id),
+    needsRewardSpace: tripling && !canReceive(player, duplicates),
+  }
 }
 
 function magneticOffer(player: Player, offer: ShopOffer, duplicates: OwnedUnit[]) {
@@ -902,21 +684,24 @@ function magneticOffer(player: Player, offer: ShopOffer, duplicates: OwnedUnit[]
 export function shopActionsFor(state: MatchState, player: Player, now: number): Snapshot['you']['shopActions'] {
   if (state.phase !== 'recruit') return undefined
   const canPurchase = state.deadline !== null && now < state.deadline &&
-    player.kind === 'human' && !player.ready && player.rank === null && !recruitChoiceFor(player) &&
-    (!state.activeRaces || !heroSkipsRecruit(state, player))
+    player.kind === 'human' && !player.ready && player.rank === null && !recruitChoiceFor(player) && !heroSkipsRecruit(state, player)
   const actions: NonNullable<Snapshot['you']['shopActions']> = {}
   for (const offer of player.shop) {
     if (!offer) continue
-    if (!canPurchase || !(state.activeRaces ? canAfford(player, priceFor(player, offer)) : player.gold >= economy.buy)) {
+    if (!canPurchase || !canAfford(player, priceFor(player, offer))) {
       actions[offer.id] = { canBuy: false }
       continue
     }
     const duplicates = duplicatesFor(player, offer.unitId, !!offer.golden)
     const canBuy = canReceive(player, canTriple(player, offer.unitId, duplicates) ? duplicates : [])
-    const { board, slot, targets } = planShopPlay(state, player, offer, duplicates)
+    const { board, slot, targets, needsRewardSpace } = planShopPlay(player, offer, duplicates)
+    if (needsRewardSpace) {
+      actions[offer.id] = { canBuy }
+      continue
+    }
     let play: ShopPlay | undefined
     if (slot >= 0) play = { kind: 'deploy', slot, targetIds: targets.map(unit => unit.id) }
-    else if (magneticOffer(player, offer, duplicates)) {
+    else if (isMechaDemon(offer.unitId) && magneticOffer(player, offer, duplicates)) {
       const slots = board.flatMap((unit, index) => magneticHost(offer.unitId, unit) ? [index] : [])
       if (slots.length) play = { kind: 'magnetic', slots }
     }
@@ -927,16 +712,16 @@ export function shopActionsFor(state: MatchState, player: Player, now: number): 
 
 function buyAndPlay(state: MatchState, player: Player, { slot, offerId, playSlot, targetId, magnetic }:
   Extract<RecruitCommand, { type: 'BuyAndPlayUnit' }>): string | null {
-  const offer = offerForPurchase(state, player, slot, offerId)
+  const offer = offerForPurchase(player, slot, offerId)
   if (typeof offer === 'string') return offer
   if (!Number.isInteger(playSlot) || playSlot < 0 || playSlot >= BOARD_SIZE) return '无效的站位。'
   const duplicates = duplicatesFor(player, offer.unitId, !!offer.golden)
-  const plan = planShopPlay(state, player, offer, duplicates)
+  const plan = planShopPlay(player, offer, duplicates)
+  if (plan.needsRewardSpace) return '请先为三连奖励腾出一个手牌位置。'
   const host = magnetic ? magneticHost(offer.unitId, plan.board[playSlot]) : undefined
   if (magnetic) {
-    if (!state.activeRaces && plan.slot >= 0) return '有空位时请直接上场。'
     if (!host || !magneticOffer(player, offer, duplicates)) return '磁力只能合体到友方机械。'
-    if (state.activeRaces && plan.slot < 0 && !/^BG25_807t[23]?$/.test(rawUnitId(offer))) return '棋盘已满。'
+    if (plan.slot < 0 && !isMechaDemon(offer.unitId)) return '棋盘已满。'
   } else if (plan.board[playSlot]) return '该站位已有随从。'
   const target = selectBattlecryTarget(plan.targets, targetId)
   if (typeof target === 'string') return target
@@ -956,10 +741,10 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
   const host = magnetic ? magneticHost(unit.unitId, player.board[slot]) : undefined
   if (magnetic) {
     if (!host || !unit.keywords.includes('magnetic')) return '磁力只能合体到友方机械。'
-    if (state.activeRaces && !player.board.includes(null) && !/^BG25_807t[23]?$/.test(rawUnitId(unit))) return '棋盘已满。'
+    if (!player.board.includes(null) && !isMechaDemon(unit.unitId)) return '棋盘已满。'
   } else if (player.board[slot]) return '该站位已有随从。'
 
-  const target = selectBattlecryTarget(targetsForBattlecry(state, player, player.board, unit.unitId, unit.golden, unit.id, unit.creation), targetId)
+  const target = selectBattlecryTarget(targetsForBattlecry(player, player.board, unit.unitId, unit.golden, unit.id, unit.creation), targetId)
   if (typeof target === 'string') return target
   player.bench.splice(index, 1)
   resolvePlay(state, player, unit, slot, target, host)
@@ -968,106 +753,58 @@ function play(state: MatchState, player: Player, { unitId, slot, targetId, magne
 
 function resolvePlay(state: MatchState, player: Player, unit: OwnedUnit, slot: number, target: RecruitTarget | undefined,
   host?: OwnedUnit) {
+  if (unit.tripleReward) {
+    delete unit.tripleReward
+    addSpell(state, player, 'TB_BaconShop_Triples_01', { tier: Math.min(6, player.tier + 1), unitId: unit.unitId })
+  }
   delete unit.shiftsInBench
   if (host) magnetize(player, unit, host)
   else {
     player.board[slot] = unit
     summoned(state, player, unit)
   }
-  if (state.activeRaces) {
-    const turn = turnProgress(player)
-    turn.played += 1
-    if (hasRace(units[unit.unitId], 'PIRATE')) seasonProgress(player).playedPirates = (player.season?.playedPirates ?? 0) + 1
-    runSeasonBattlecry(state, player, unit, target)
-    if (player.health <= 0) return
-    emitRecruit(state, player, 'onPlay', { subject: unit })
-    seasonHeroPlayed(player, unit, seasonHeroOps(state, player))
-    if (!host && player.board.includes(unit)) createSpellcraft(state, player, unit)
-    if (unit.tripleReward) {
-      delete unit.tripleReward
-      addSpell(state, player, 'TB_BaconShop_Triples_01', { tier: Math.min(6, player.tier + 1), unitId: unit.unitId })
-    }
-    combineOnBoard(state, player, unit)
-    return
-  }
-  const effects = units[unit.unitId].effects
-  const action = effects?.battlecry
-  const choice = action && battlecry(state, player, unit, action, slot, target && isOwned(target) ? target : undefined)
-  if (action?.kind === 'buff' && action.scale === 'pastPogos') player.pogosPlayed = (player.pogosPlayed ?? 0) + 1
-  for (const ally of deployed(player)) {
-    if (player.health === 0) break
-    const trigger = units[ally.unitId].effects?.onPlay
-    if (!trigger) continue
-    const { condition } = trigger
-    const triggered = typeof condition === 'object' ? condition.race === raceOf(unit)
-      : !!effects?.[condition] || (condition === 'deathrattle' && !!unit.deathrattles?.length)
-    if (!triggered) continue
-    hurtHero(state, player, ally, 'onPlay', effectValue(trigger.heroDamage, ally.golden))
-    applyBuff(state, player, ally, trigger.buff, 'onPlay', unit)
-  }
+  const turn = turnProgress(player)
+  turn.played += 1
+  if (hasRace(units[unit.unitId], 'PIRATE')) seasonProgress(player).playedPirates = (player.season?.playedPirates ?? 0) + 1
+  runSeasonBattlecry(state, player, unit, target)
+  if (player.health <= 0) return
+  emitRecruit(state, player, 'onPlay', { subject: unit })
+  seasonHeroPlayed(player, unit, seasonHeroOps(state, player))
+  if (!host && player.board.includes(unit)) createSpellcraft(state, player, unit)
   combineOnBoard(state, player, unit)
-  if (choice) offerChoice(state, player, choice)
 }
 
 export function recruit(state: MatchState, player: Player, command: RecruitCommand): string | null {
   if (command.type !== 'ChooseOption' && recruitChoiceFor(player)) return '请先完成当前选择。'
-  if (state.activeRaces && command.type !== 'ChooseOption' && heroSkipsRecruit(state, player)) return '本回合无法招募。'
+  if (command.type !== 'ChooseOption' && heroSkipsRecruit(state, player)) return '本回合无法招募。'
   if (command.type === 'BuyAndPlayUnit') return buyAndPlay(state, player, command)
   return withRecruitEffects(player, () => resolveRecruitCommand(state, player, command))
 }
 
 function withRecruitEffects(player: Player, resolve: () => string | null) {
   const previous = player.effects
-  const before = player.kind === 'human' ? deployed(player) : undefined
   resetRecruitEffects(player)
   const reason = resolve()
-  if (before) {
-    if (reason === null) recordNewAuras(player, before)
-    else if (previous) player.effects = previous
+  if (reason !== null && player.kind === 'human') {
+    if (previous) player.effects = previous
     else delete player.effects
   }
   return reason
 }
 
-export function sell(state: MatchState, player: Player, unitId: string, extraGold = 0): string | null {
-  if (state.activeRaces && !player.board.some(unit => unit?.id === unitId)) return '只能出售已上阵随从。'
+export function sell(state: MatchState, player: Player, unitId: string): string | null {
+  if (!player.board.some(unit => unit?.id === unitId)) return '只能出售已上阵随从。'
   const unit = takeUnit(player, unitId)
   if (!unit) return '找不到要出售的随从。'
   returnCopies(state, unit)
-  player.gold += sellValueFor(player, unit) + extraGold
-  if (state.activeRaces) {
-    runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.sell, {}, 'sell')
-    emitRecruit(state, player, 'onSell', { subject: unit })
-    seasonHeroSold(state, player, seasonHeroOps(state, player))
-    return null
-  }
-  if (player.heroId === 'granaryClerk') {
-    player.heroTurnTriggers = (player.heroTurnTriggers ?? 0) + 1
-    if (player.heroTurnTriggers === 2) player.gold += 1
-  }
-  const effect = units[unit.unitId].effects?.sell
-  if (effect) {
-    const attackGain = effectValue(effect.attack, unit.golden)
-    const healthGain = effectValue(effect.health, unit.golden)
-    const targets: EffectTarget[] = []
-    for (const offer of player.shop) {
-      if (!offer) continue
-      buffOffer(offer, attackGain, healthGain)
-      if (attackGain || healthGain) targets.push({ id: offer.id, ...(attackGain && { attackGain }), ...(healthGain && { healthGain }) })
-    }
-    if (targets.length) recordEffect(player, unit, 'sell', 'buff', targets)
-  }
+  player.gold += sellValueFor(player, unit)
+  runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.sell, {}, 'sell')
+  emitRecruit(state, player, 'onSell', { subject: unit })
+  seasonHeroSold(state, player, seasonHeroOps(state, player))
   return null
 }
 
-export function refreshShop(state: MatchState, player: Player) {
-  player.frozen = false
-  returnShop(state, player)
-  fillShop(state, player)
-}
-
 export function finishShopOpening(state: MatchState, player: Player) {
-  if (!state.activeRaces) return
   seasonHeroShopOpen(state, player, seasonHeroOps(state, player))
   for (const unit of deployed(player)) {
     const extra = recruitEffectsFor(unit)?.extraOffers
@@ -1079,120 +816,18 @@ export function finishShopOpening(state: MatchState, player: Player) {
   }
 }
 
-function canReceiveOffer(player: Player, unitId: string) {
-  return canReceive(player, matches(player, unitId).slice(0, 2))
-}
-
-function prospectChoices(state: MatchState, player: Player) {
-  return recruitUnits.filter(unit => unit.tier === player.tier && state.pool[unit.id] > 0 && canReceiveOffer(player, unit.id))
-}
-
-function heroPowerTargets(player: Player): string[] {
-  const board = deployed(player)
-  switch (player.heroId) {
-    case 'forgeForeman': return board.filter(unit => raceOf(unit) === 'MECHANICAL').map(unit => unit.id)
-    case 'mossTracker': return board.filter(unit => raceOf(unit) === 'BEAST').map(unit => unit.id)
-    case 'shoalDispatcher': return board.filter(unit => raceOf(unit) === 'MURLOC').map(unit => unit.id)
-    case 'ashBinder': return board.filter(unit => raceOf(unit) === 'DEMON').map(unit => unit.id)
-    case 'towerGuard': return board.filter(unit => !unit.keywords.includes('taunt')).map(unit => unit.id)
-    case 'shieldWeaver': return board.filter(unit => units[unit.unitId].tier <= 2 && !unit.keywords.includes('shield')).map(unit => unit.id)
-    case 'starSmith': return player.shop.flatMap(offer => offer && units[offer.unitId].tier === player.tier ? [offer.id] : [])
-    case 'warehouseBroker': return player.shop.flatMap(offer =>
-      offer && units[offer.unitId].tier === 1 && canReceiveOffer(player, offer.unitId) ? [offer.id] : [])
-    case 'copperAppraiser': return [...board, ...player.bench].map(unit => unit.id)
-    default: return []
-  }
-}
-
 export function heroPowerFor(state: MatchState, player: Player, now?: number): HeroPowerView | undefined {
-  if (state.activeRaces) {
-    const view = seasonHeroPowerFor(state, player, seasonHeroOps(state, player))
-    if (view && (recruitChoiceFor(player) || (now !== undefined && (state.deadline === null || now >= state.deadline)))) {
-      return { ...view, targetIds: [], canUse: false }
-    }
-    return view
+  const view = seasonHeroPowerFor(state, player, seasonHeroOps(state, player))
+  if (view && (recruitChoiceFor(player) || (now !== undefined && (state.deadline === null || now >= state.deadline)))) {
+    return { ...view, targetIds: [], canUse: false }
   }
-  const hero = player.heroId && heroes[player.heroId]
-  if (state.phase !== 'recruit' || !hero || hero.kind !== 'active') return undefined
-  const used = !!player.heroPowerUsed
-  const unavailable = { used, canUse: false, targetIds: [] }
-  if (used || player.ready || player.rank !== null || player.health <= 0 || player.choice || player.gold < hero.cost) return unavailable
-  if (hero.target !== 'none') {
-    const targetIds = heroPowerTargets(player)
-    return { used, canUse: targetIds.length > 0, targetIds }
-  }
-  const canUse = hero.id === 'alleyKeeper' ? (player.upgradeCost ?? 0) >= 2
-    : hero.id === 'wellProspector' ? prospectChoices(state, player).length > 0
-    : player.shop.some(Boolean) || recruitUnits.some(unit => unit.tier <= player.tier && state.pool[unit.id] > 0)
-  return { used, canUse, targetIds: [] }
-}
-
-function useHeroPower(state: MatchState, player: Player, targetId?: string): string | null {
-  const hero = player.heroId && heroes[player.heroId]
-  if (!hero || hero.kind !== 'active') return '当前英雄没有主动技能。'
-  if (player.heroPowerUsed) return '本回合已使用英雄技能。'
-  if (player.gold < hero.cost) return '金币不足。'
-  const power = heroPowerFor(state, player)
-  if (hero.target === 'none' ? targetId !== undefined : !targetId || !power?.targetIds.includes(targetId)) {
-    return '英雄技能目标无效或已更新。'
-  }
-  if (!power?.canUse) return '当前无法使用英雄技能。'
-
-  if (hero.id === 'warehouseBroker') {
-    const reason = buy(state, player, player.shop.findIndex(offer => offer?.id === targetId), targetId!, hero.cost, 1)
-    if (reason) return reason
-  } else if (hero.id === 'copperAppraiser') {
-    const reason = sell(state, player, targetId!, 1)
-    if (reason) return reason
-  } else {
-    switch (hero.id) {
-      case 'forgeForeman':
-      case 'mossTracker':
-      case 'shoalDispatcher':
-      case 'ashBinder':
-      case 'towerGuard':
-      case 'shieldWeaver': {
-        const slot = player.board.findIndex(unit => unit?.id === targetId)
-        const unit = player.board[slot]!
-        if (hero.id === 'forgeForeman') applyGains(unit, 2, 1)
-        if (hero.id === 'mossTracker') applyGains(unit, 1, 2)
-        if (hero.id === 'shoalDispatcher') applyGains(unit, 1, 1)
-        if (hero.id === 'ashBinder') applyGains(unit, 3, player.board.slice(slot + 1).some(Boolean) ? 0 : 1)
-        if (hero.id === 'towerGuard') applyGains(unit, 0, 2, ['taunt'])
-        if (hero.id === 'shieldWeaver') addKeyword(unit, 'shield')
-        if (hero.id === 'mossTracker' || hero.id === 'shoalDispatcher') {
-          const adjacent = adjacentUnits(player.board, slot).filter(ally => raceOf(ally) === raceOf(unit))
-          for (const ally of adjacent) {
-            if (hero.id === 'mossTracker') applyGains(ally, 0, 1)
-            else applyGains(ally, 1, 0)
-          }
-        }
-        break
-      }
-      case 'starSmith': buffOffer(player.shop.find(offer => offer?.id === targetId)!, 2, 2); break
-      case 'fogGuide': {
-        refreshShop(state, player)
-        const first = player.shop.find(offer => offer !== null)
-        if (first) buffOffer(first, 1, 2)
-        break
-      }
-      case 'alleyKeeper': player.upgradeCost! -= 2; break
-      case 'wellProspector': {
-        const unitId = drawFromPool(state, prospectChoices(state, player))
-        gainUnit(state, player, unitId, 1)
-        break
-      }
-    }
-    player.gold -= hero.cost
-  }
-  player.heroPowerUsed = true
-  return null
+  return view
 }
 
 function resolveRecruitCommand(state: MatchState, player: Player, command: Exclude<RecruitCommand, { type: 'BuyAndPlayUnit' }>): string | null {
   switch (command.type) {
     case 'ChooseOption': {
-      if (state.activeRaces && !player.choice && seasonHeroChoiceFor(player)) {
+      if (!player.choice && seasonHeroChoiceFor(player)) {
         const reason = resolveSeasonHeroChoice(state, player, seasonHeroOps(state, player), command.choiceId, command.optionId)
         if (!reason) nextRecruitChoice(state, player)
         return reason
@@ -1200,7 +835,6 @@ function resolveRecruitCommand(state: MatchState, player: Player, command: Exclu
       return chooseOption(state, player, command.choiceId, command.optionId)
     }
     case 'UseHeroPower': {
-      if (!state.activeRaces) return useHeroPower(state, player, command.targetId)
       const cost = heroPowerFor(state, player)?.cost ?? 0
       const reason = useSeasonHeroPower(state, player, seasonHeroOps(state, player), command.targetId, command.secondTargetId)
       if (!reason) {
@@ -1209,8 +843,8 @@ function resolveRecruitCommand(state: MatchState, player: Player, command: Exclu
       }
       return reason
     }
-    case 'BuyBuddy': return state.activeRaces ? buyBuddy(state, player) : '当前对局没有伙伴。'
-    case 'CastSpell': return state.activeRaces ? castSpell(state, player, command.spellId, command.targetId) : '当前对局没有法术。'
+    case 'BuyBuddy': return buyBuddy(state, player)
+    case 'CastSpell': return castSpell(state, player, command.spellId, command.targetId)
     case 'BuyUnit': return buy(state, player, command.slot, command.offerId)
     case 'PlayUnit': return play(state, player, command)
     case 'MoveUnit': {
@@ -1222,249 +856,118 @@ function resolveRecruitCommand(state: MatchState, player: Player, command: Exclu
       return null
     }
     case 'SellUnit': return sell(state, player, command.unitId)
-    case 'RerollShop':
-      if (state.activeRaces) {
-        const cost = refreshCostFor(player)
-        if (player.gold < cost) return '金币不足。'
-        spendGold(state, player, cost)
-        if (player.season?.freeRefreshes && !hasFreeRefresh(player)) player.season.freeRefreshes -= 1
-        recordRefresh(state, player)
-        return null
-      }
-      if (player.gold < economy.reroll) return '金币不足。'
-      player.gold -= economy.reroll
-      if (player.heroId === 'rainMerchant' && !player.heroTurnTriggers && player.shop.includes(null)) {
-        player.gold += 1
-        player.heroTurnTriggers = 1
-      }
-      refreshShop(state, player)
+    case 'RerollShop': {
+      const cost = refreshCostFor(player)
+      if (player.gold < cost) return '金币不足。'
+      spendGold(state, player, cost)
+      if (player.season?.freeRefreshes && !hasFreeRefresh(player)) player.season.freeRefreshes -= 1
+      recordRefresh(state, player)
       return null
+    }
     case 'UpgradeTavern':
       if (player.upgradeCost === null) return '酒馆已满级。'
       if (player.gold < player.upgradeCost) return '金币不足。'
-      if (state.activeRaces) spendGold(state, player, player.upgradeCost)
-      else player.gold -= player.upgradeCost
+      spendGold(state, player, player.upgradeCost)
       player.tier += 1
-      player.upgradeCost = (state.activeRaces ? season3Economy : economy).upgrade[player.tier - 1] ?? null
-      if (state.activeRaces) {
-        emitRecruit(state, player, 'onUpgrade', {})
-        seasonHeroUpgrade(state, player, seasonHeroOps(state, player))
-        return null
-      }
-      if (player.heroId === 'bellOverseer') for (const offer of player.shop) if (offer) buffOffer(offer, 0, 2)
+      player.upgradeCost = economy.upgrade[player.tier - 1] ?? null
+      emitRecruit(state, player, 'onUpgrade', {})
+      seasonHeroUpgrade(state, player, seasonHeroOps(state, player))
       return null
     case 'SetShopFrozen':
       player.frozen = command.frozen
-      if (state.activeRaces) {
-        for (const offer of player.shop) if (offer) {
-          if (command.frozen) offer.frozen = true
-          else delete offer.frozen
-        }
+      for (const offer of player.shop) if (offer) {
+        if (command.frozen) offer.frozen = true
+        else delete offer.frozen
       }
       return null
   }
 }
 
 export function prepareRecruitTurn(state: MatchState, player: Player) {
-  if (state.activeRaces) {
-    const progress = seasonProgress(player)
-    progress.turn = { spent: 0, bought: 0, piratesBought: 0, played: 0, refreshed: 0, round: state.round }
-    delete progress.turnShopBuffs
-    delete progress.battlecryBonus
-    delete progress.immuneThisTurn
-    progress.spells = progress.spells?.filter(card => !card.expires || card.expires >= state.round)
-    delete progress.turnReward
-    for (const unit of [...deployed(player), ...player.bench]) {
-      expireBuff(unit)
-      delete unit.turnProgress
-    }
-    for (const offer of player.shop) {
-      if (!offer) continue
-      delete offer.frozen
-      const holder = progress.offers?.[offer.id]
-      if (holder?.temporary) {
-        buffOffer(offer, -holder.temporary.attack, -holder.temporary.health)
-        offer.keywords = offer.keywords?.filter(keyword => !holder.temporary!.keywords.includes(keyword))
-        delete holder.temporary
-      }
-    }
-    player.gold = Math.min(season3Economy.goldCap, season3Economy.startingGold + state.round - 1)
-    return
+  const progress = seasonProgress(player)
+  progress.turn = { spent: 0, bought: 0, piratesBought: 0, played: 0, refreshed: 0, round: state.round }
+  delete progress.turnShopBuffs
+  delete progress.battlecryBonus
+  delete progress.immuneThisTurn
+  progress.spells = progress.spells?.filter(card => !card.expires || card.expires >= state.round)
+  delete progress.turnReward
+  for (const unit of [...deployed(player), ...player.bench]) {
+    expireBuff(unit)
+    delete unit.turnProgress
   }
-  const savedGold = player.heroId === 'emberAccountant' && state.round > 1 && player.gold >= 2
-  const lostOrDrew = player.heroId === 'sparkSalvager' && player.lastCombat?.won === false
-  player.gold = Math.min(economy.goldCap, economy.startingGold + state.round - 1) + Number(savedGold || lostOrDrew)
-  delete player.heroPowerUsed
-  delete player.heroTurnTriggers
-  if (player.heroId === 'frostPainter' && player.frozen) {
-    const first = player.shop.find(offer => offer !== null)
-    if (first) buffOffer(first, 2, 1)
+  for (const offer of player.shop) {
+    if (!offer) continue
+    delete offer.frozen
+    const holder = progress.offers?.[offer.id]
+    if (holder?.temporary) {
+      buffOffer(offer, -holder.temporary.attack, -holder.temporary.health)
+      offer.keywords = offer.keywords?.filter(keyword => !holder.temporary!.keywords.includes(keyword))
+      delete holder.temporary
+    }
   }
+  player.gold = Math.min(economy.goldCap, economy.startingGold + state.round - 1)
 }
 
 export function startRecruitTurn(state: MatchState, player: Player) {
   resetRecruitEffects(player)
-  if (state.activeRaces) {
-    seasonHeroTurnStart(state, player, seasonHeroOps(state, player))
-    for (const unit of [...deployed(player), ...player.bench]) syncGlobalStats(player, unit)
-    for (const unit of player.bench) {
-      if (!unit.shiftsInBench) continue
-      const pool = recruitsFor(state)
-      if (!pool.length) continue
-      unit.unitId = choose(state, pool).id
-      Object.assign(unit, statsFor(unit.unitId, unit.golden), { globalAttack: 0, globalHealth: 0 })
-      syncGlobalStats(player, unit)
-      recordEffect(player, { ...effectSource(unit), unitId: season3UnitId('BGS_029') }, 'transform', 'action', [{ id: unit.id }])
-    }
-    const secrets = player.season?.secrets
-    if (secrets?.includes('TB_Bacon_Secrets_13')) {
-      secrets.splice(secrets.indexOf('TB_Bacon_Secrets_13'), 1)
-      for (const unit of deployed(player)) buffRecruitTarget(state, player, unit, 1, 1)
-    }
-    for (const unit of deployed(player)) {
-      runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.turnStart, {}, 'turnStart')
-      for (const effects of creationEffectsFor(unit)) runRecruitActions(state, player, unit, effects.turnStart, {}, 'turnStart')
-      createSpellcraft(state, player, unit)
-    }
-    questRewardsAtTurnStart(state, player)
-    return
+  seasonHeroTurnStart(state, player, seasonHeroOps(state, player))
+  for (const unit of [...deployed(player), ...player.bench]) syncGlobalStats(player, unit)
+  for (const unit of player.bench) {
+    if (!unit.shiftsInBench) continue
+    const pool = recruitsFor(state)
+    if (!pool.length) continue
+    unit.unitId = choose(state, pool).id
+    Object.assign(unit, statsFor(unit.unitId, unit.golden), { globalAttack: 0, globalHealth: 0 })
+    syncGlobalStats(player, unit)
+    recordEffect(player, { ...effectSource(unit), unitId: 'BGS_029' }, 'transform', 'action', [{ id: unit.id }])
+  }
+  const secrets = player.season?.secrets
+  if (secrets?.includes('TB_Bacon_Secrets_13')) {
+    secrets.splice(secrets.indexOf('TB_Bacon_Secrets_13'), 1)
+    for (const unit of deployed(player)) buffRecruitTarget(state, player, unit, 1, 1)
   }
   for (const unit of deployed(player)) {
-    const effect = units[unit.unitId].effects?.turnStart
-    if (effect && (!effect.afterWin || player.lastCombat?.won)) applyBuff(state, player, unit, effect, 'turnStart')
+    runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.turnStart, {}, 'turnStart')
+    for (const effects of creationEffectsFor(unit)) runRecruitActions(state, player, unit, effects.turnStart, {}, 'turnStart')
+    createSpellcraft(state, player, unit)
   }
-  for (const unit of player.bench) {
-    if (!unit.shiftsInBench && !units[unit.unitId].effects?.transformInBench) continue
-    const origin = unit.shiftsInBench ? 'BGS_029' : unit.unitId
-    const before = { attack: unit.attack, health: unit.health, keywords: unit.keywords, unitId: unit.unitId }
-    addExtraCopies(unit, unit.unitId, unit.copies)
-    unit.copies = 0
-    unit.shiftsInBench = true
-    unit.unitId = choose(state, recruitUnits).id
-    Object.assign(unit, statsFor(unit.unitId, unit.golden))
-    if (unit.unitId !== before.unitId || unit.attack !== before.attack || unit.health !== before.health ||
-        unit.keywords.length !== before.keywords.length || unit.keywords.some((keyword, index) => keyword !== before.keywords[index])) {
-      recordEffect(player, { ...effectSource(unit), unitId: origin }, 'transform', 'action', [{ id: unit.id }])
-    }
-  }
+  questRewardsAtTurnStart(state, player)
 }
 
 export function endRecruitTurn(state: MatchState, player: Player) {
   resetRecruitEffects(player)
   finishChoices(state, player)
-  if (state.activeRaces) {
-    const ops = seasonHeroOps(state, player)
-    while (seasonHeroChoiceFor(player) || player.choice) {
-      finishSeasonHeroChoices(state, player, ops)
-      finishChoices(state, player)
-    }
-    const repeats = Math.max(hasQuestReward(player, 'BG24_Reward_130') ? 2 : 1,
-      ...deployed(player).map(unit => effectValue(recruitEffectsFor(unit)?.endTurnMultiplier, unit.golden)))
-    advanceQuest(state, player, 'turnEnd', Number(player.gold > 0))
-    for (let i = 0; i < repeats && player.health > 0; i += 1) {
-      for (const unit of deployed(player)) {
-        runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.turnEnd, {}, 'turnEnd')
-        const bonus = unit.recruitProgress?.gruul ?? 0
-        if (bonus) buffRecruitTarget(state, player, unit, bonus, bonus, [], false, unit, 'turnEnd')
-      }
-      seasonHeroTurnEnd(state, player, ops, other => addSpell(state, other, 'EX1_014t'))
-      questRewardsAtTurnEnd(state, player)
-    }
-    for (let i = 0; i < (player.season?.unlimitedCoins ?? 0); i += 1) addSpell(state, player, 'BGS_Treasures_014')
-    if (player.season) delete player.season.unlimitedCoins
+  const ops = seasonHeroOps(state, player)
+  while (seasonHeroChoiceFor(player) || player.choice) {
+    finishSeasonHeroChoices(state, player, ops)
     finishChoices(state, player)
-    return
   }
-  const board = deployed(player)
-  for (const unit of board) {
-    const effect = units[unit.unitId].effects?.turnEnd
-    if (effect) applyBuff(state, player, unit, effect, 'turnEnd')
-  }
-  if (player.heroId === 'rampartWarden') {
-    const taunts = board.filter(unit => unit.keywords.includes('taunt'))
-    if (taunts.length >= 2) applyGains(taunts[0], 0, 2)
-  }
-  if (player.heroId === 'duskTamer') {
-    const races = new Set(board.map(raceOf))
-    races.delete('NONE')
-    if (races.size >= 3) {
-      applyGains(board[0], 1, 1)
-      applyGains(board[board.length - 1], 1, 1)
+  const repeats = Math.max(hasQuestReward(player, 'BG24_Reward_130') ? 2 : 1,
+    ...deployed(player).map(unit => effectValue(recruitEffectsFor(unit)?.endTurnMultiplier, unit.golden)))
+  advanceQuest(state, player, 'turnEnd', Number(player.gold > 0))
+  for (let i = 0; i < repeats && player.health > 0; i += 1) {
+    for (const unit of deployed(player)) {
+      runRecruitActions(state, player, unit, recruitEffectsFor(unit)?.turnEnd, {}, 'turnEnd')
+      const bonus = unit.recruitProgress?.gruul ?? 0
+      if (bonus) buffRecruitTarget(state, player, unit, bonus, bonus, [], false, unit, 'turnEnd')
     }
+    seasonHeroTurnEnd(state, player, ops, other => addSpell(state, other, 'EX1_014t'))
+    questRewardsAtTurnEnd(state, player)
   }
+  for (let i = 0; i < (player.season?.unlimitedCoins ?? 0); i += 1) addSpell(state, player, 'BGS_Treasures_014')
+  if (player.season) delete player.season.unlimitedCoins
+  finishChoices(state, player)
 }
 
 export function returnPlayerUnits(state: MatchState, player: Player) {
   returnChoice(state, player)
-  if (state.activeRaces) {
-    clearSeasonHeroChoice(state, player)
-    for (const entry of player.seasonHero?.dormant ?? []) releaseOffer(state, player, entry.offer)
-    delete player.queuedChoices
-    if (player.seasonHero) delete player.seasonHero.dormant
-    if (player.season) delete player.season.spells
-  }
+  clearSeasonHeroChoice(state, player)
+  for (const entry of player.seasonHero?.dormant ?? []) releaseOffer(state, player, entry.offer)
+  delete player.queuedChoices
+  if (player.seasonHero) delete player.seasonHero.dormant
+  if (player.season) delete player.season.spells
   for (const unit of [...deployed(player), ...player.bench]) returnCopies(state, unit)
   returnShop(state, player)
-}
-
-export function recruitBot(state: MatchState, player: Player) {
-  if (state.activeRaces) return seasonRecruitBot(state, player)
-  function usePower(heroId: string, targetId?: string) {
-    return player.heroId === heroId && recruit(state, player, { type: 'UseHeroPower', targetId }) === null
-  }
-
-  const cost = player.upgradeCost
-  if (cost !== null && player.health > 8 && deployed(player).length >= player.tier) {
-    const reserve = player.seat === 1 ? economy.buy : 0
-    if (player.gold >= cost - 1 + reserve) usePower('alleyKeeper')
-    if (player.upgradeCost! + reserve <= player.gold) recruit(state, player, { type: 'UpgradeTavern' })
-  }
-  for (let attempts = 0; attempts < 10 && player.health > 0; attempts += 1) {
-    const held = player.bench[0]
-    const empty = player.board.indexOf(null)
-    if (held) {
-      const host = held.keywords.includes('magnetic') ? player.board.findIndex(unit => unit && raceOf(unit) === 'MECHANICAL') : -1
-      if (host >= 0) {
-        recruit(state, player, { type: 'PlayUnit', unitId: held.id, slot: host, magnetic: true })
-        continue
-      }
-      if (empty >= 0) {
-        const [target] = battlecryTargets(player.board, held.unitId)
-        recruit(state, player, { type: 'PlayUnit', unitId: held.id, slot: empty, targetId: target?.id })
-        finishChoices(state, player)
-        continue
-      }
-      const weakest = deployed(player).sort((a, b) => strength(a) - strength(b))[0]
-      const unitId = strength(held) > strength(weakest) ? weakest.id : held.id
-      if (!usePower('copperAppraiser', unitId)) recruit(state, player, { type: 'SellUnit', unitId })
-      continue
-    }
-    const canBuy = player.gold >= economy.buy
-    const brokerTargets = player.heroId === 'warehouseBroker' ? heroPowerFor(state, player)?.targetIds ?? [] : []
-    const best = player.shop.flatMap((offer, slot) => {
-      if (!offer || (!canBuy && !brokerTargets.includes(offer.id))) return []
-      const unit = units[offer.unitId]
-      const copies = matches(player, unit.id).length
-      const score = unit.attack + (offer.attackBonus ?? 0) + unit.health + (offer.healthBonus ?? 0) +
-        (unit.keywords?.length ?? 0) * 1.5 + copies * 3 + (unit.effects ? 1.5 : 0)
-      return [{ offer, slot, copies, score }]
-    }).sort((a, b) => b.score - a.score)[0]
-    const weakest = Math.min(...player.board.map(unit => unit ? strength(unit) : 0))
-    if (best && (best.copies >= 2 || best.score > weakest)) {
-      if (brokerTargets.includes(best.offer.id) && usePower('warehouseBroker', best.offer.id)) continue
-      if (player.gold >= economy.buy + 1) usePower('starSmith', best.offer.id)
-      if (recruit(state, player, { type: 'BuyUnit', slot: best.slot, offerId: best.offer.id }) === null) continue
-    }
-    if (empty >= 0 && usePower('wellProspector')) continue
-    if (player.gold < economy.buy + economy.reroll) break
-    if (!usePower('fogGuide')) recruit(state, player, { type: 'RerollShop' })
-  }
-  const hero = player.heroId && heroes[player.heroId]
-  if (hero && hero.kind === 'active' && hero.target === 'board') {
-    const targets = heroPowerFor(state, player)?.targetIds ?? []
-    const best = deployed(player).filter(unit => targets.includes(unit.id)).sort((a, b) => strength(b) - strength(a))[0]
-    if (best) usePower(hero.id, best.id)
-  }
 }
 
 const isOwned = (target: RecruitTarget): target is OwnedUnit => 'copies' in target
@@ -1510,12 +1013,12 @@ function rewardOptions(state: MatchState, player: Player, count: number, tempora
   const options = Object.values(season3Rewards).filter(card =>
     !active.some(reward => reward.id === card.id) &&
     (!temporary || !['BG24_Reward_130', 'BG24_Reward_311', 'BG24_Reward_350', 'BG24_Reward_363'].includes(card.id)))
-  const races = state.activeRaces!.filter(race => roster.some(unit => hasRace(unit, race)))
+  const races = state.activeRaces.filter(race => roster.some(unit => hasRace(unit, race)))
   const endTurnCards = roster.filter(unit => recruitEffectsFor(unit)?.turnEnd)
   const available = options.filter(card => card.availability === undefined || nextIntForReward(state, card.availability))
   return sample(state, available.length >= count ? available : options, count).map(card => ({ id: card.id,
     ...(card.id === 'BG24_Reward_134' && { race: choose(state, races) }),
-    ...(card.id === 'BG24_Reward_130' && { unitId: (endTurnCards.length ? choose(state, endTurnCards) : units[season3UnitId('BGS_009')]).id }),
+    ...(card.id === 'BG24_Reward_130' && { unitId: endTurnCards.length ? choose(state, endTurnCards).id : 'BGS_009' }),
   }))
 }
 
@@ -1534,7 +1037,7 @@ function offerQuest(state: MatchState, player: Player, source?: OwnedUnit) {
     const difficulty = source ? 2 : (season3Rewards[reward.id].difficulty + 40 - (player.armor ?? 0)) / 140
     const goal = Math.max(1, Math.round(quest.goal * difficulty))
     return [quest.id, { questId: quest.id, goal, progress: 0,
-      ...(quest.id === 'BG24_Quest_151' && { races: sample(state, state.activeRaces!, 2) }),
+      ...(quest.id === 'BG24_Quest_151' && { races: sample(state, state.activeRaces, 2) }),
       rewardId: source ? source.golden ? 'BG24_HERO_100_Buddy_Gt' : 'BG24_HERO_100_Buddyt' : reward.id,
       rewardRace: reward?.race, rewardUnitId: reward?.unitId }]
   }))
@@ -1640,7 +1143,7 @@ function questRewardsAtTurnEnd(state: MatchState, player: Player) {
         break
       }
       case 'BG24_Reward_362': {
-        const zerus = gainUnit(state, player, season3UnitId('BGS_029'), 0)
+        const zerus = gainUnit(state, player, 'BGS_029', 0)
         if (zerus) zerus.shiftsInBench = true
         break
       }
@@ -1687,11 +1190,10 @@ function canReceiveUnit(player: Player, unitId?: string, golden = false): boolea
 }
 
 function recruitCandidates(state: MatchState, player: Player, filter: RecruitFilter, sourceId?: string, tier?: number): UnitDefinition[] {
-  const { source = 'pool' } = filter
-  const copy = sourceId && [...deployed(player), ...player.bench].find(unit => unit.id === sourceId)
-  const ids = filter.unitIds?.map(season3UnitId)
+  const { source = 'pool', unitIds } = filter
   const owned = [...deployed(player), ...player.bench]
-  const sources = source === 'buddies' ? season3BuddyDiscovery : ids ? ids.map(id => units[id]).filter(Boolean) : filter.singleOwned ?
+  const copy = owned.find(unit => unit.id === sourceId)
+  const sources = source === 'buddies' ? season3BuddyDiscovery : unitIds ? unitIds.map(id => units[id]).filter(Boolean) : filter.singleOwned ?
     owned.filter(unit => !unit.golden && owned.filter(other => other.unitId === unit.unitId).length === 1).map(unit => units[unit.unitId]) : recruitsFor(state)
   const maxTier = filter.atOrBelowTier ? player.tier : filter.maxTier
   const wantedTier = filter.exactTier ? player.tier : filter.nextTier ? Math.min(6, player.tier + 1) :
@@ -1734,9 +1236,10 @@ function offerOptions(state: MatchState, player: Player, source: OwnedUnit | und
 }
 
 function globalStats(player: Player, definition: UnitDefinition, golden: boolean) {
-  const knight = definition.sourceId === 'BG25_008' ? (player.season?.knightDeaths ?? 0) * (golden ? 2 : 1) : 0
+  const knight = definition.id === 'BG25_008' ? (player.season?.knightDeaths ?? 0) * (golden ? 2 : 1) : 0
   const undead = hasRace(definition, 'UNDEAD') ? player.season?.undeadAttack ?? 0 : 0
-  return { attack: undead + knight, health: knight }
+  const portal = player.season?.portalClosed ? 2 : 0
+  return { attack: undead + knight + portal, health: knight + portal }
 }
 
 function syncGlobalStats(player: Player, unit: OwnedUnit) {
@@ -1782,7 +1285,7 @@ function filterTrigger(state: MatchState, unit: OwnedUnit, filter: NonNullable<N
   const definition = subject && units[subject.unitId]
   return (!filter.race || !!definition && hasRace(definition, filter.race)) &&
     (!filter.effect || !!subject && (filter.effect === 'battlecry' ? hasBattlecry(subject) : hasDeathrattle(subject))) &&
-    (!filter.unitIds || !!subject && filter.unitIds.includes(rawUnitId(subject))) &&
+    (!filter.unitIds || !!subject && filter.unitIds.includes(subject.unitId)) &&
     (!filter.keyword || !!subject?.keywords?.includes(filter.keyword)) &&
     (!filter.self || unit === subject) && (!filter.other || unit !== subject) &&
     (!filter.duplicate || !!context.duplicate) && (!filter.spellId || spell?.spellId === filter.spellId) &&
@@ -1914,14 +1417,14 @@ export function makeGolden(state: MatchState, player: Player, unit: RecruitTarge
 
 function battlecryCopies(player: Player) {
   return Math.max(player.season?.battlecryBonus ?? 1, ...deployed(player).map(unit =>
-    effectValue(units[unit.unitId].effects?.multipliers?.battlecry, unit.golden) || (rawUnitId(unit) === 'BG_LOE_077' ? unit.golden ? 3 : 2 : 1)))
+    effectValue(recruitEffectsFor(unit)?.battlecryMultiplier, unit.golden)))
 }
 
 function runSeasonBattlecry(state: MatchState, player: Player, unit: OwnedUnit, target?: RecruitTarget) {
   const definitions = unit.creation ? [unit.creation.primary, unit.creation.secondary].map(id => units[id]) : [units[unit.unitId]]
   const abilities = definitions.flatMap(definition => recruitEffectsFor(definition)?.battlecry ?? [])
   if (!abilities.length) return
-  const sources = deployed(player).filter(ally => rawUnitId(ally) === 'BG_LOE_077')
+  const sources = deployed(player).filter(ally => ally.unitId === 'BG_LOE_077')
   const turn = turnProgress(player)
   const extra = hasQuestReward(player, 'BG24_Reward_123') && !turn.battlecries ? 2 : 0
   turn.battlecries = (turn.battlecries ?? 0) + 1
@@ -1936,8 +1439,8 @@ function runSeasonBattlecry(state: MatchState, player: Player, unit: OwnedUnit, 
 }
 
 export function activateUnitBattlecry(state: MatchState, player: Player, unit: OwnedUnit, targetId?: string): string | null {
-  if (!state.activeRaces || !player.board.includes(unit) || !hasBattlecry(unit)) return '没有可触发的战吼。'
-  const selected = selectBattlecryTarget(targetsForBattlecry(state, player, player.board, unit.unitId, unit.golden, unit.id, unit.creation), targetId)
+  if (!player.board.includes(unit) || !hasBattlecry(unit)) return '没有可触发的战吼。'
+  const selected = selectBattlecryTarget(targetsForBattlecry(player, player.board, unit.unitId, unit.golden, unit.id, unit.creation), targetId)
   if (typeof selected === 'string') return selected
   runSeasonBattlecry(state, player, unit, selected)
   return null
@@ -1945,7 +1448,7 @@ export function activateUnitBattlecry(state: MatchState, player: Player, unit: O
 
 function repeatBattlecry(state: MatchState, player: Player, unit: OwnedUnit) {
   if (!player.board.includes(unit)) return
-  const targets = targetsForBattlecry(state, player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
+  const targets = targetsForBattlecry(player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
   runSeasonBattlecry(state, player, unit, targets.length ? choose(state, targets) : undefined)
 }
 
@@ -1974,18 +1477,21 @@ function removeRecruitTarget(state: MatchState, player: Player, target: RecruitT
 function transformRecruitTarget(state: MatchState, player: Player, target: RecruitTarget, tier: number, race?: Race) {
   const candidates = recruitCandidates(state, player, { tier, race })
   if (!candidates.length) return
-  const unit = units[drawFromPool(state, candidates)]
+  replaceRecruitTarget(state, player, target, drawFromPool(state, candidates))
+}
+
+function replaceRecruitTarget(state: MatchState, player: Player, target: RecruitTarget, unitId: string) {
   if (isOwned(target)) {
     returnCopies(state, target)
     const id = target.id
     for (const key of Object.keys(target)) delete (target as unknown as Record<string, unknown>)[key]
-    Object.assign(target, { id, unitId: unit.id, ...statsFor(unit.id, false), golden: false, copies: 1 })
+    Object.assign(target, { id, unitId, ...statsFor(unitId, false), golden: false, copies: 1 })
     syncGlobalStats(player, target)
     combineOnBoard(state, player, target)
   } else {
     const slot = player.shop.indexOf(target)
     releaseOffer(state, player, target)
-    createOffer(state, player, unit.id, slot, target.frozen ? { frozen: true } : undefined, false, 1)
+    createOffer(state, player, unitId, slot, target.frozen ? { frozen: true } : undefined, false, 1)
   }
 }
 
@@ -2070,6 +1576,20 @@ function runRecruitAction(state: MatchState, player: Player, source: OwnedUnit, 
       buffRecruitTarget(state, player, target, health - attack, attack - health, [], false, source, trigger, context.chain)
       return
     }
+    case 'matchHighestStats': {
+      const allies = deployed(player)
+      const ownAura = auraStats(source, allies)
+      const stats = allies.map(unit => {
+        const aura = auraStats(unit, allies)
+        return { attack: unit.attack + aura.attack, health: unit.health + aura.health }
+      })
+      const multiplier = value(action.multiplier)
+      const attack = Math.max(source.attack + ownAura.attack, ...stats.map(unit => unit.attack)) * multiplier
+      const health = Math.max(source.health + ownAura.health, ...stats.map(unit => unit.health)) * multiplier
+      buffRecruitTarget(state, player, source, attack - source.attack - ownAura.attack, health - source.health - ownAura.health,
+        [], false, source, trigger, context.chain)
+      return
+    }
     case 'heroDiscount': progress.heroDiscount = (progress.heroDiscount ?? 0) + value(action.value); return
     case 'heroCharges': progress.heroCharges = (progress.heroCharges ?? 0) + value(action.value); return
     case 'discoverBuff': {
@@ -2108,13 +1628,7 @@ function runRecruitAction(state: MatchState, player: Player, source: OwnedUnit, 
         transformRecruitTarget(state, player, offer, Math.min(6, units[offer.unitId].tier + value(action.tiers)), action.race)
       }
       return
-    case 'summon': {
-      const unitId = season3UnitId(action.unitId)
-      const slot = player.board.indexOf(source)
-      if (units[unitId] && slot >= 0) summon(state, player, source,
-        { kind: 'summon', count: action.count ?? 1, pool: { unitId, golden: action.golden } }, slot)
-      return
-    }
+    case 'summon': summon(state, player, source, action); return
     case 'shopBuff': {
       const buffs = action.persistence === 'turn' ? progress.turnShopBuffs ??= [] : progress.gameShopBuffs ??= []
       const current = buffs.find(buff => buff.race === action.race)
@@ -2144,7 +1658,7 @@ function runRecruitAction(state: MatchState, player: Player, source: OwnedUnit, 
     }
     case 'freeRefresh': progress.freeRefreshes = (progress.freeRefreshes ?? 0) + count; return
     case 'monkey': {
-      for (let i = 0; i < count; i += 1) createOffer(state, player, season3UnitId('BG23_353_Gt'), undefined, { golden: true }, false)
+      for (let i = 0; i < count; i += 1) createOffer(state, player, 'BG23_353_Gt', undefined, { golden: true }, false)
       return
     }
     case 'oddTiers': {
@@ -2153,8 +1667,9 @@ function runRecruitAction(state: MatchState, player: Player, source: OwnedUnit, 
     }
     case 'copyDeathrattles': {
       if (!target || !isOwned(target)) return
-      const deathrattles = [...(target.deathrattles ?? [])]
-      if (hasNativeDeathrattle(target)) deathrattles.unshift({ unitId: target.unitId, golden: target.golden })
+      const cards = target.creation ? [target.unitId, target.creation.primary, target.creation.secondary] : [target.unitId]
+      const deathrattles = cards.filter(unitId => hasDeathrattle({ unitId })).map(unitId => ({ unitId, golden: target.golden }))
+      deathrattles.push(...(target.deathrattles ?? []))
       for (let i = 0; i < count; i += 1) (source.deathrattles ??= []).push(...deathrattles.map(effect => ({ ...effect })))
       return
     }
@@ -2226,7 +1741,7 @@ function runRecruitAction(state: MatchState, player: Player, source: OwnedUnit, 
       for (const unit of neighbors) if (unit) buffRecruitTarget(state, player, unit, source.attack - unit.attack, 0, [], false, source, trigger, context.chain)
       return
     }
-    case 'copyOpponent': copyOpponent(state, player, source, 1); return
+    case 'copyOpponent': copyOpponent(state, player, source); return
     case 'resetHeroPower': {
       const hero = heroProgress(player)
       delete hero.usesThisTurn
@@ -2289,7 +1804,7 @@ function giveRandomRecruit(state: MatchState, player: Player, filter: RecruitFil
 }
 
 function hasNativeDeathrattle(unit: OwnedUnit) {
-  return hasDeathrattle({ ...unit, deathrattles: undefined })
+  return hasDeathrattle({ unitId: unit.unitId, creation: unit.creation })
 }
 
 function playBloodGem(state: MatchState, player: Player, recipient: OwnedUnit, source: OwnedUnit, chain?: Set<string>) {
@@ -2311,12 +1826,12 @@ export function discountBuddy(player: Player, amount: number) {
   if (!unitId) return
   const progress = seasonProgress(player)
   const buys = progress.buddyBuys ?? 0
-  if (buys < 2) progress.buddyCost = Math.max(0, (progress.buddyCost ?? (9 + 2 * units[unitId].tier + 2 * buys)) - amount)
+  if (buys < 2) progress.buddyCost = Math.max(0, (progress.buddyCost ?? baseBuddyCost(unitId, buys)) - amount)
 }
 
-export function recordSeasonCombat(player: Player, result: 'win' | 'tie' | 'loss') {
-  if (player.lastCombat) player.lastCombat.result = result
-  discountBuddy(player, result === 'loss' ? 2 : 3)
+function baseBuddyCost(unitId: string, purchases: number) {
+  const costs = purchases === 0 ? season3BuddyRules.initialCosts : season3BuddyRules.resetCosts
+  return costs[units[unitId].tier - 1]
 }
 
 export function settleQuestCombat(state: MatchState, player: Player, result: CombatSideResult) {
@@ -2333,8 +1848,7 @@ export function settleQuestCombat(state: MatchState, player: Player, result: Com
 export function beforeQuestCombat(state: MatchState, player: Player) {
   const allies = deployed(player)
   if (allies.length < 2) return
-  const attacks = allies.map(unit => unit.attack + auraContributions(unit, allies).reduce((sum, aura) => sum + aura.attack, 0))
-  if (attacks.every((attack, slot) => slot === 0 || attack >= attacks[slot - 1])) advanceQuest(state, player, 'combatStart')
+  if (allies.every((unit, slot) => slot === 0 || unit.attack >= allies[slot - 1].attack)) advanceQuest(state, player, 'combatStart')
 }
 
 function canRecruitNow(state: MatchState, player: Player, now?: number) {
@@ -2356,16 +1870,16 @@ function canReceiveBuddies(player: Player, unitId: string, count: number) {
       inHand += 1
       hand += 1
     }
-    if (hand > handLimit(player)) return false
+    if (hand > HAND_SIZE) return false
   }
   return true
 }
 
 export function buddyFor(state: MatchState, player: Player, now?: number): Snapshot['you']['buddy'] {
-  const unitId = state.activeRaces && heroes[player.heroId ?? '']?.buddyId
+  const unitId = heroes[player.heroId ?? '']?.buddyId
   if (!unitId || !units[unitId]) return undefined
   const count = player.season?.buddyBuys ?? 0
-  const cost = count === 2 ? 0 : player.season?.buddyCost ?? 9 + 2 * units[unitId].tier + 2 * count
+  const cost = count === 2 ? 0 : player.season?.buddyCost ?? baseBuddyCost(unitId, count)
   return { unitId, count, cost, canBuy: count < 2 && player.gold >= cost && canRecruitNow(state, player, now) &&
     canReceiveBuddies(player, unitId, count + 1) }
 }
@@ -2377,7 +1891,7 @@ function buyBuddy(state: MatchState, player: Player): string | null {
   if (!buddy.canBuy) return '待命区已满。'
   const progress = seasonProgress(player)
   progress.buddyBuys = buddy.count + 1
-  progress.buddyCost = buddy.count ? 0 : 11 + 2 * units[buddy.unitId].tier
+  progress.buddyCost = buddy.count ? 0 : baseBuddyCost(buddy.unitId, 1)
   for (let i = 0; i <= buddy.count; i += 1) {
     const unit = gainUnit(state, player, buddy.unitId, 0)
     if (unit) recordEffect(player, unit, 'buddy', 'summon', [{ id: unit.id }])
@@ -2402,7 +1916,6 @@ function createSpellcraft(state: MatchState, player: Player, unit: OwnedUnit) {
 }
 
 export function spellViewsFor(state: MatchState, player: Player, now?: number): Snapshot['you']['spells'] {
-  if (!state.activeRaces) return undefined
   return (player.season?.spells ?? []).flatMap(card => {
     const spell = seasonSpells()[card.spellId]
     if (!spell?.action) return []
@@ -2499,7 +2012,7 @@ function wisdomRefresh(state: MatchState, player: Player) {
   // https://www.reddit.com/r/BobsTavern/comments/x80qzy/how_exactly_does_wondrous_wisdomball_work/
   if (!nextIntForReward(state, 20)) return
   const shopSlots = Array.from({ length: BOARD_SIZE }, (_, slot) => slot)
-  const slots = shopSlots.slice(0, shopSize(state, player)).filter(slot => !player.shop[slot])
+  const slots = shopSlots.slice(0, shopSize(player)).filter(slot => !player.shop[slot])
   const openSlots = shopSlots.filter(slot => !player.shop[slot])
   const modifyOffers = (modify: (offers: ShopOffer[]) => void) => () => {
     fillShop(state, player)
@@ -2509,7 +2022,7 @@ function wisdomRefresh(state: MatchState, player: Player) {
   const inTier = stock.filter(unit => unit.tier <= player.tier)
   const allies = deployed(player)
   const mirror = allies.filter(unit => !unit.creation && !unit.shiftsInBench)
-  const races = state.activeRaces!.filter(race => allies.some(unit => hasMinionRace(unit, race)) && inTier.some(unit => hasRace(unit, race)))
+  const races = state.activeRaces.filter(race => allies.some(unit => hasMinionRace(unit, race)) && inTier.some(unit => hasRace(unit, race)))
   const triples = stock.filter(unit => {
     const owned = matches(player, unit.id).length
     const needed = tripleSize(player, unit.id) - owned
@@ -2537,7 +2050,7 @@ function wisdomRefresh(state: MatchState, player: Player) {
     }),
   ]
   const pools = [stock.filter(unit => unit.tier > player.tier), stock.filter(unit => unit.legendary),
-    ...wisdomNeutralShops.map(group => stock.filter(unit => group.includes(unit.sourceId ?? unit.id)))]
+    ...wisdomNeutralShops.map(group => stock.filter(unit => group.includes(unit.id)))]
   for (const pool of pools) if (pool.length && slots.length) refreshes.push(() => fillFrom(pool))
   if (races.length && slots.length) refreshes.push(() => {
     const race = choose(state, races)
@@ -2582,9 +2095,9 @@ function resolveRecruitOption(state: MatchState, player: Player, optionId: strin
       questRewardsAtTurnStart(state, player, [reward])
       break
     }
-    case 'prize':
+    case 'prize': grantDarkmoonPrize(state, player, optionId, true); break
     case 'spellcraft': {
-      const expires = action.kind === 'spellcraft' ? state.round : undefined
+      const expires = state.round
       if (addSpell(state, player, optionId, { expires })) {
         emitRecruit(state, player, 'onDiscover', { spell: { id: '', spellId: optionId, expires } })
       }
@@ -2608,13 +2121,25 @@ function resolveRecruitOption(state: MatchState, player: Player, optionId: strin
 }
 
 function availablePrizes(tier: number) {
-  return Object.entries(seasonSpells()).filter(([, spell]) => spell.prizeTier === tier && spell.action)
+  return [
+    ...Object.entries(seasonSpells()).filter(([, spell]) => spell.prizeTier === tier && spell.action),
+    ...Object.entries(units).filter(([, minion]) => minion.prizeTier === tier),
+  ]
+}
+
+function grantDarkmoonPrize(state: MatchState, player: Player, id: string, discovered = false) {
+  if (units[id]?.prizeTier) {
+    const subject = gainUnit(state, player, id, 0)
+    if (subject && discovered) emitRecruit(state, player, 'onDiscover', { subject })
+  } else if (addSpell(state, player, id) && discovered) {
+    emitRecruit(state, player, 'onDiscover', { spell: { id: '', spellId: id } })
+  }
 }
 
 function offerDarkmoonPrize(state: MatchState, player: Player, source: OwnedUnit | undefined, tier: number) {
   const prizes = sample(state, availablePrizes(tier), 3)
   if (prizes.length) offerOptions(state, player, source, { kind: 'prize' }, '发现暗月奖品',
-    prizes.map(([id, spell]) => ({ id, label: `${spell.name} · ${spell.text}` })))
+    prizes.map(([id, prize]) => ({ id, label: `${prize.name} · ${prize.text}` })))
 }
 
 function takeTavern(state: MatchState, player: Player) {
@@ -2631,7 +2156,7 @@ function spinYogg(state: MatchState, player: Player, source: OwnedUnit) {
     progress.extraHeroRepeats = (progress.extraHeroRepeats ?? 0) + 1
   } else if (spin === 1) {
     const prizes = [1, 2, 3, 4].flatMap(availablePrizes)
-    if (prizes.length) for (let i = 0; i < 2; i += 1) addSpell(state, player, choose(state, prizes)[0])
+    for (let i = 0; i < 2; i += 1) grantDarkmoonPrize(state, player, choose(state, prizes)[0])
   } else if (spin === 2) {
     const stats = sample(state, allies.map(unit => ({ attack: unit.attack + 3, health: unit.health + 3 })), allies.length)
     allies.forEach((unit, i) => buffRecruitTarget(state, player, unit, stats[i].attack - unit.attack, stats[i].health - unit.health, [], false, source, 'sell'))
@@ -2708,7 +2233,7 @@ function resolvePrizeEffect(state: MatchState, player: Player, source: OwnedUnit
       }
       break
     }
-    case 'freshTab': player.gold = Math.max(player.gold, Math.min(season3Economy.goldCap, season3Economy.startingGold + state.round - 1)); break
+    case 'freshTab': player.gold = Math.max(player.gold, Math.min(economy.goldCap, economy.startingGold + state.round - 1)); break
     case 'brann': progress.battlecryBonus = Math.max(2, progress.battlecryBonus ?? 0); break
     case 'previousPrizes': for (const tier of [1, 2, 3]) offerDarkmoonPrize(state, player, source, tier); break
     case 'shopSize': progress.bonusShopSize = (progress.bonusShopSize ?? 0) + 1; fillShop(state, player); break
@@ -2722,7 +2247,7 @@ function resolvePrizeEffect(state: MatchState, player: Player, source: OwnedUnit
 }
 
 function spellcraftChoices(player: Player): string[] {
-  return [...new Set(season3RecruitUnits.filter(unit => unit.tier <= player.tier)
+  return [...new Set(recruitUnits.filter(unit => unit.tier <= player.tier)
     .flatMap(unit => recruitEffectsFor(unit)?.spellcraft?.[0] ?? []))]
 }
 
@@ -2751,7 +2276,7 @@ function specialPowerChoices(player: Player, id: string) {
 }
 
 function chooseBattlecryTarget(state: MatchState, player: Player, unit: OwnedUnit) {
-  const targets = targetsForBattlecry(state, player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
+  const targets = targetsForBattlecry(player, player.board, unit.unitId, unit.golden, unit.id, unit.creation)
   if (!targets.length) return runSeasonBattlecry(state, player, unit)
   offerOptions(state, player, unit, { kind: 'battlecryTarget', unitId: unit.id }, '选择战吼目标', targets.map(target => ({
     id: target.id, label: `${units[target.unitId].name} · ${isOwned(target) ? '战团' : '酒馆'}`,
@@ -2823,12 +2348,22 @@ export function seasonHeroOps(state: MatchState, player: Player): SeasonHeroOps 
     releaseOffer: offer => releaseOffer(state, player, offer),
     offerCopies: offer => offerCopies(state, player, offer),
     offerStats: offer => effectiveOffer(player, offer),
+    replace(target, unitId) {
+      state.pool[unitId] -= 1
+      replaceRecruitTarget(state, player, target, unitId)
+    },
     swapOffer: (unit, offer, bonus) => swapOffer(state, player, unit, offer, bonus),
+    closePortal(purchased) {
+      seasonProgress(player).portalClosed = true
+      const allies = [...new Set([...deployed(player), ...player.bench, purchased])]
+      for (const unit of allies) syncGlobalStats(player, unit)
+      return allies
+    },
     triggerBattlecry: unit => chooseBattlecryTarget(state, player, unit),
     attachDeathrattle: (unit, unitId) => (unit.deathrattles ??= []).push({ unitId, golden: false }),
     createUndead(primary, secondary) {
       if (!canReceiveUnit(player)) return false
-      const unit = newUnit(state, season3UnitId('BG25_HERO_100pt'), 0)
+      const unit = newUnit(state, 'BG25_HERO_100pt', 0)
       const first = units[primary]
       const second = units[secondary]
       Object.assign(unit, { creation: { primary, secondary }, attack: first.attack + second.attack, health: first.health + second.health,
@@ -2853,7 +2388,6 @@ export function seasonHeroOps(state: MatchState, player: Player): SeasonHeroOps 
 }
 
 export function applyCombatMutations(state: MatchState, player: Player, mutations: readonly CombatMutation[]) {
-  if (!state.activeRaces) return
   const progress = seasonProgress(player)
   for (const mutation of mutations) {
     switch (mutation.kind) {
@@ -2897,7 +2431,7 @@ export function applyCombatMutations(state: MatchState, player: Player, mutation
   for (const target of [...deployed(player), ...player.bench]) syncGlobalStats(player, target)
 }
 
-function seasonRecruitBot(state: MatchState, player: Player) {
+export function recruitBot(state: MatchState, player: Player) {
   const now = state.deadline === null ? undefined : state.deadline - 1
   if (heroSkipsRecruit(state, player)) {
     finishSeasonHeroChoices(state, player, seasonHeroOps(state, player))
@@ -2925,8 +2459,8 @@ function seasonRecruitBot(state: MatchState, player: Player) {
     if (playable) {
       const empty = player.board.indexOf(null)
       const host = playable.keywords.includes('magnetic') ? player.board.findIndex(unit => magneticHost(playable.unitId, unit)) : -1
-      const targets = targetsForBattlecry(state, player, player.board, playable.unitId, playable.golden, playable.id, playable.creation)
-      if (host >= 0 && (empty >= 0 || /^BG25_807t[23]?$/.test(rawUnitId(playable)))) {
+      const targets = targetsForBattlecry(player, player.board, playable.unitId, playable.golden, playable.id, playable.creation)
+      if (host >= 0 && (empty >= 0 || isMechaDemon(playable.unitId))) {
         if (recruit(state, player, { type: 'PlayUnit', slot: host, unitId: playable.id, magnetic: true, targetId: targets[0]?.id }) === null) continue
       }
       if (empty >= 0) {

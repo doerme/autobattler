@@ -1,17 +1,16 @@
 import {
-  distinctRaceUnits, economy, effectValue, hasRace, minionRaces, season3RecruitUnits, season3Spells, season3UnitId,
-  shopUnitAvailable, summonPools, undeadCreationOptions, units, unitTier,
+  distinctRaceUnits, economy, effectValue, hasRace, minionRaces, recruitUnits, season3Spells, shopUnitAvailable,
+  undeadCreationOptions, units, unitTier,
 } from '@autobattler/content'
-import type { BuffEffect, DamageEffect, EffectValue, MinionRace, Race, SummonEffect, UnitDefinition } from '@autobattler/content'
+import type { EffectValue, MinionRace, Race, UnitDefinition } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, Keyword, UnitEffect, UnitView } from '@autobattler/protocol'
-import { adjacentUnits, auraContributions, combatAuraContribution, copySummon, summonMultipliers } from './effects.ts'
+import { adjacentUnits, combatAuraContribution } from './effects.ts'
 import { hasBattlecry, recruitEffectsFor } from './season3-recruit.ts'
 import { nextInt } from './random.ts'
 
 type Side = 'left' | 'right'
 type Board = (UnitView | null)[]
-type LegacyAction = BuffEffect | DamageEffect | SummonEffect
 type EffectIdentity = Pick<UnitView, 'unitId' | 'golden'>
 type EffectTarget = UnitEffect['targets'][number]
 type Deathrattle = NonNullable<UnitView['deathrattles']>[number]
@@ -119,6 +118,7 @@ export interface CombatSideOptions {
   // Starting boards supply raw stats. These bonuses also apply to minions summoned during combat.
   undeadAttack?: number
   eternalKnightDeaths?: number
+  portalClosed?: true
   // handSize includes spells. handUnitIds is used to detect duplicate minions.
   handSize?: number
   handLimit?: number
@@ -169,7 +169,7 @@ interface CombatUnit {
   rawAttack: number
   maxHealth: number
   auraHealth: number
-  auras: ReturnType<typeof auraContributions>
+  auras: NonNullable<ReturnType<typeof combatAuraContribution>>[]
   originId?: string
   heroId?: string
   combat?: CombatEffects
@@ -196,7 +196,6 @@ interface EffectContext extends EffectFeedback {
   subject?: CombatUnit
   position?: SummonPosition
   initialDragons?: number
-  attacker?: CombatUnit
   target?: CombatUnit
   damageDealt?: number
   excessDamage?: number
@@ -235,6 +234,7 @@ interface CombatSideState {
   variables: Record<string, number>
   undeadAttack: number
   eternalKnightDeaths: number
+  portalBonus: number
   handSize: number
   handLimit: number
   handUnitIds: Set<string>
@@ -251,8 +251,8 @@ const maxEffectDepth = 64
 const stat = (value: number) => Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, value))
 const hasKeyword = (unit: CombatUnit, keyword: Keyword) => unit.view.keywords.includes(keyword)
 const asTarget = (unit: UnitView): EffectTarget => ({ id: unit.id })
-const combatEffectsFor = (definition: UnitDefinition): CombatEffects | undefined => definition.combatEffects as CombatEffects | undefined
-const sourceId = (unit: UnitDefinition) => unit.sourceId ?? unit.id
+const combatEffectsFor = (definition: UnitDefinition | undefined): CombatEffects | undefined =>
+  definition?.combatEffects as CombatEffects | undefined
 const triggerLabels: Record<CombatTrigger, UnitEffect['trigger']> = {
   combatStart: 'combatStart', beforeAttack: 'onAttack', beforeAttacked: 'onAttacked', afterAttack: 'afterAttack',
   onSummon: 'onSummon', onDamage: 'onDamage', onAllyDeath: 'onAllyDeath', onEnemyDeath: 'onAllyDeath',
@@ -260,7 +260,7 @@ const triggerLabels: Record<CombatTrigger, UnitEffect['trigger']> = {
   onHeroPowerDamage: 'heroPower', onCardGain: 'onGain',
 }
 const invocations = {
-  earth: [{ kind: 'buff', target: 'randomAlly', count: 4, deathrattle: { unitId: season3UnitId('BG22_HERO_001p_t1e') } }],
+  earth: [{ kind: 'buff', target: 'randomAlly', count: 4, deathrattle: { unitId: 'BG22_HERO_001p_t1e' } }],
   fire: [{ kind: 'buff', target: 'leftmost', attack: 1, scale: 'targetAttack' }],
   water: [{ kind: 'buff', target: 'rightmost', health: 3, keywords: ['taunt'] }],
   lightning: [{ kind: 'damage', target: 'randomEnemy', count: 5, amount: 1 }],
@@ -270,7 +270,7 @@ const secretIds = [
   'TB_Bacon_Secrets_01', 'TB_Bacon_Secrets_02', 'TB_Bacon_Secrets_04', 'TB_Bacon_Secrets_05', 'TB_Bacon_Secrets_07',
   'TB_Bacon_Secrets_08', 'TB_Bacon_Secrets_10', 'TB_Bacon_Secrets_11', 'TB_Bacon_Secrets_12', 'TB_Bacon_Secrets_13',
 ]
-const spellcraftCards = season3RecruitUnits.flatMap(unit => {
+const spellcraftCards = recruitUnits.flatMap(unit => {
   const id = recruitEffectsFor(unit)?.spellcraft?.[0]
   return id && season3Spells[id]?.spellcraft ? [{ id, unit }] : []
 })
@@ -287,9 +287,10 @@ function randomSelection<T>(candidates: readonly T[], limit: number, choose: (op
 }
 
 function baseStats(definition: UnitDefinition, golden: boolean) {
+  const multiplier = definition.nativeGolden ? 1 : 2
   return {
-    attack: golden ? definition.goldenAttack ?? 2 * definition.attack : definition.attack,
-    health: golden ? definition.goldenHealth ?? 2 * definition.health : definition.health,
+    attack: golden ? definition.goldenAttack ?? multiplier * definition.attack : definition.attack,
+    health: golden ? definition.goldenHealth ?? multiplier * definition.health : definition.health,
     keywords: golden ? definition.goldenKeywords ?? definition.keywords ?? [] : definition.keywords ?? [],
   }
 }
@@ -329,7 +330,7 @@ export function simulateBattle(
 ): BattleView {
   const tiers = { left: leftTier, right: rightTier }
   const sideOptions = { left: options.left, right: options.right }
-  const { activeRaces, recruitUnits = season3RecruitUnits } = options
+  const { activeRaces, recruitUnits: combatRecruits = recruitUnits } = options
   const boards: Record<Side, (CombatUnit | null)[]> = {
     left: left.map((view, slot) => view && { ...combatUnit(structuredClone(view), 'left', slot), originId: view.id }),
     right: right.map((view, slot) => view && { ...combatUnit(structuredClone(view), 'right', slot), originId: view.id }),
@@ -357,7 +358,7 @@ export function simulateBattle(
     }
     return {
       result, variables: { ...settings?.variables }, undeadAttack: settings?.undeadAttack ?? 0,
-      eternalKnightDeaths: settings?.eternalKnightDeaths ?? 0,
+      eternalKnightDeaths: settings?.eternalKnightDeaths ?? 0, portalBonus: settings?.portalClosed ? 2 : 0,
       handSize: settings?.handSize ?? settings?.handUnitIds?.length ?? 0,
       handLimit: settings?.handLimit ?? 10, handUnitIds: new Set(settings?.handUnitIds),
       ownedUnitIds: new Set(formation[side].map(unit => unit.view.unitId)), secrets: new Set(settings?.secrets), elements,
@@ -376,7 +377,7 @@ export function simulateBattle(
     if (settings?.heroId || settings?.heroEffects) heroSources[side] = source(settings.heroId ?? `${side}-hero`, settings.heroEffects, settings.heroId)
     rewardSources[side] = (settings?.rewards ?? []).map(({ id, effects }) => source(id, effects))
   }
-  const combatPool = activeRaces ? recruitUnits.filter(unit => shopUnitAvailable(unit, activeRaces)) : recruitUnits
+  const combatPool = activeRaces ? combatRecruits.filter(unit => shopUnitAvailable(unit, activeRaces)) : combatRecruits
   const lastAttacker: Partial<Record<Side, CombatUnit>> = {}
   const fallenMechs: Record<Side, CombatUnit[]> = { left: [], right: [] }
   const resummons: { unit: CombatUnit; view: UnitView; position: SummonPosition }[] = []
@@ -392,7 +393,6 @@ export function simulateBattle(
   const usedIds = new Set([...formation.left, ...formation.right].map(unit => unit.view.id))
   let random = seed
   let tokenId = 0
-  let summons = 0
 
   function choose<T>(options: readonly T[]): T | undefined {
     if (!options.length) return undefined
@@ -427,7 +427,7 @@ export function simulateBattle(
   function globalStats(unit: CombatUnit) {
     const state = sideState[unit.side]
     const knight = unit.combat?.eternalKnight ? state.eternalKnightDeaths * (unit.view.golden ? 2 : 1) : 0
-    return { attack: knight + (hasRace(unit.definition, 'UNDEAD') ? state.undeadAttack : 0), health: knight }
+    return { attack: knight + (hasRace(unit.definition, 'UNDEAD') ? state.undeadAttack : 0) + state.portalBonus, health: knight + state.portalBonus }
   }
 
   function restoreGlobalStats(unit: CombatUnit) {
@@ -456,11 +456,10 @@ export function simulateBattle(
   }
 
   function reconcileAuras() {
-    const views = { left: living('left').map(unit => unit.view), right: living('right').map(unit => unit.view) }
     const targetsBySource = new Map<UnitView, EffectTarget[]>()
     for (const side of sides) {
       for (const unit of living(side)) {
-        const contributions = [...auraContributions(unit.view, views[side], views[opposite[side]]), ...combatAuraContributions(unit)]
+        const contributions = combatAuraContributions(unit)
         const state = sideState[side]
         const global = globalStats(unit)
         let auraAttack = global.attack + state.result.friendlyDeaths * effectValue(unit.combat?.attackPerFriendlyDeath, unit.view.golden)
@@ -504,68 +503,6 @@ export function simulateBattle(
     }
   }
 
-  function buffTargets(source: CombatUnit, effect: BuffEffect, subject?: CombatUnit): CombatUnit[] {
-    const { target } = effect
-    if (target === 'self') return alive(source) ? [source] : []
-    if (target === 'subject') return subject && alive(subject) ? [subject] : []
-    if (target === 'adjacent') {
-      const order = formation[source.side]
-      return adjacentUnits(order.map(unit => alive(unit) ? unit : null), order.indexOf(source))
-    }
-    const allies = living(source.side)
-    if (target === 'allAllies') return allies
-    if (target === 'taunts') return allies.filter(unit => hasKeyword(unit, 'taunt'))
-    if (target === 'randomAlly') {
-      const selected = choose(effect.keyword === 'shield' ? allies.filter(unit => !hasKeyword(unit, 'shield')) : allies)
-      return selected ? [selected] : []
-    }
-    if ('oneEach' in target) {
-      return target.oneEach.flatMap(race => {
-        const selected = choose(allies.filter(unit => hasRace(unit.definition, race)))
-        return selected ? [selected] : []
-      })
-    }
-    const matching = allies.filter(unit => hasRace(unit.definition, target.race) && (!target.others || unit !== source))
-    if (target.mode === 'all') return matching
-    const selected = target.mode === 'chosen' && subject && matching.includes(subject) ? subject : choose(matching)
-    return selected ? [selected] : []
-  }
-
-  function buff(source: CombatUnit, effect: BuffEffect, context: EffectContext) {
-    const { golden } = context.identity ?? source.view
-    const scale = effect.scale === 'sourceAttack' ? source.view.attack
-      : effect.scale === 'friendlyDragons' ? dragonCount(source.side) : 1
-    const attackGain = effectValue(effect.attack, golden) * scale
-    const healthGain = effectValue(effect.health, golden) * scale
-    const repeats = effect.repeats === undefined ? 1 : effectValue(effect.repeats, golden)
-    const applied = new Map<string, EffectTarget>()
-    for (let i = 0; i < repeats && withinLimit(); i += 1) {
-      for (const target of buffTargets(source, effect, context.subject)) {
-        const { view } = target
-        const attack = stat(view.attack + attackGain)
-        const health = stat(view.health + healthGain)
-        const keyword = effect.keyword && !hasKeyword(target, effect.keyword) ? effect.keyword : undefined
-        if (attack === view.attack && health === view.health && !keyword) continue
-        const attackChange = attack - view.attack
-        const healthChange = health - view.health
-        if (attackChange > 0 || healthChange > 0) sideState[target.side].result.statsGained += 1
-        if (attackChange > 0 || healthChange > 0 || keyword) {
-          const feedback = applied.get(view.id) ?? { id: view.id }
-          if (attackChange > 0) feedback.attackGain = (feedback.attackGain ?? 0) + attackChange
-          if (healthChange > 0) feedback.healthGain = (feedback.healthGain ?? 0) + healthChange
-          if (keyword) (feedback.keywords ??= []).push(keyword)
-          applied.set(view.id, feedback)
-        }
-        target.rawAttack = stat(target.rawAttack + attackGain)
-        target.maxHealth = stat(target.maxHealth + healthGain)
-        Object.assign(view, { attack, health })
-        if (keyword) view.keywords.push(keyword)
-        update(target)
-      }
-    }
-    emitEffect(source.view, context.trigger, 'buff', [...applied.values()], context)
-  }
-
   function insertSummon(position: SummonPosition, unit: CombatUnit) {
     const { side, after } = position
     const board = boards[side]
@@ -600,15 +537,6 @@ export function simulateBattle(
     emit({ type: 'Summon', side, slot, unit: structuredClone(unit.view) })
   }
 
-  function recordEnchantment(target: CombatUnit, attack: number, health: number, keywords: Keyword[],
-    deathrattles: Deathrattle[], permanent = false) {
-    const retained = effectValue(target.combat?.retainEnchantments, target.view.golden)
-    const times = retained || Number(permanent)
-    if (!target.originId || !times) return
-    mutate(target.side, { kind: 'buff', id: target.originId, attack: stat(attack * times), health: stat(health * times),
-      ...(keywords.length && { keywords }), ...(deathrattles.length && { deathrattles: Array.from({ length: times }, () => deathrattles).flat() }) })
-  }
-
   function spawn(position: SummonPosition, view: Omit<UnitView, 'id'>, maxHealth: number, enchantmentKeywords?: Set<Keyword>): CombatUnit | undefined {
     const { side } = position
     if (!withinLimit() || !boards[side].includes(null)) return undefined
@@ -619,85 +547,22 @@ export function simulateBattle(
     if (enchantmentKeywords) unit.enchantmentKeywords = new Set(enchantmentKeywords)
     restoreGlobalStats(unit)
     insertSummon(position, unit)
-    summons += 1
     sideState[side].result.summons += 1
     reconcileAuras()
-    for (const observer of living(side)) {
-      const trigger = observer.definition.effects?.onSummon
-      if (observer !== unit && trigger && hasRace(unit.definition, trigger.race)) {
-        buff(observer, trigger.buff, { trigger: 'onSummon', subject: unit })
-      }
-    }
     dispatch(side, 'onSummon', { subject: unit })
     return unit
   }
 
-  function spawnBase(position: SummonPosition, definition: UnitDefinition, golden: boolean,
-    keyword?: Keyword, reborn = false) {
+  function spawnBase(position: SummonPosition, definition: UnitDefinition, golden: boolean, reborn = false) {
     const stats = baseStats(definition, golden)
-    const keywords = new Set(stats.keywords)
-    if (keyword) keywords.add(keyword)
-    if (reborn) keywords.delete('reborn')
     return spawn(position, {
       unitId: definition.id, golden, attack: stats.attack, health: reborn ? 1 : stats.health,
-      keywords: [...keywords],
+      keywords: reborn ? stats.keywords.filter(keyword => keyword !== 'reborn') : [...stats.keywords],
     }, stats.health)
   }
 
-  function summon(source: CombatUnit, effect: SummonEffect, context: EffectContext) {
-    const { golden } = context.identity ?? source.view
-    const side = effect.side === 'enemy' ? opposite[source.side] : source.side
-    const position = context.position?.side === side ? context.position
-      : { side, after: side === source.side ? source : formation[side].at(-1) }
-    const count = effectValue(effect.count, golden) * (effect.scale === 'sourceAttack' ? source.view.attack : 1)
-    const pool = effect.pool
-    const canSummon = () => withinLimit() && boards[side].includes(null)
-    const originals: EffectTarget[] = []
-    const copiesBySource = new Map<UnitView, EffectTarget[]>()
-
-    function summonMinion(definition: UnitDefinition, isGolden: boolean) {
-      const multipliers = summonMultipliers(living(source.side).map(unit => unit.view))
-      const original = spawnBase(position, definition, isGolden, effect.keyword)
-      if (!original) return
-      originals.push({ id: original.view.id })
-
-      // Khadgar copies the minion after summon buffs. Each copy can trigger earlier Khadgars and summon buffs again.
-      copySummon(original, multipliers, (unit, multiplier) => {
-        const { unitId, golden, keywords, health } = unit.view
-        const copy = spawn(position, {
-          unitId, golden, keywords, attack: unit.rawAttack, health: stat(health - unit.auraHealth),
-        }, unit.maxHealth)
-        if (copy) {
-          const targets = copiesBySource.get(multiplier) ?? []
-          targets.push({ id: copy.view.id })
-          copiesBySource.set(multiplier, targets)
-        }
-        return copy
-      })
-    }
-
-    if (typeof pool === 'object') {
-      for (let i = 0; i < count && canSummon(); i += 1) {
-        summonMinion(units[pool.unitId], golden && !!pool.golden)
-      }
-    } else if (pool === 'fallenMechs') {
-      for (const mech of fallenMechs[side].slice(0, count)) {
-        if (!canSummon()) break
-        summonMinion(mech.definition, mech.view.golden)
-      }
-    } else {
-      const choices = summonPools[pool].filter(definition => definition.id !== source.view.unitId)
-      if (!choices.length) return
-      for (let i = 0; i < count && canSummon(); i += 1) summonMinion(choose(choices)!, false)
-    }
-    // All actors in the group exist after their summons and reactions have run.
-    emitEffect(source.view, context.trigger, 'summon', originals, context)
-    for (const [multiplier, targets] of copiesBySource) emitEffect(multiplier, 'summonMultiplier', 'summon', targets)
-  }
-
-  function hitAll(groups: HitGroup[], attacker?: CombatUnit): number {
-    const damaged: (Hit & { actual: number; killed: boolean })[] = []
-    let overkills = 0
+  function hitAll(groups: HitGroup[]) {
+    const damaged: (Hit & { killed: boolean })[] = []
     for (const { hits, feedback } of groups) {
       if (feedback) {
         // Each group has distinct targets. A shield absorbs the hit and still consumes a charge.
@@ -717,79 +582,38 @@ export function simulateBattle(
           emit({ type: 'ShieldBroken', unitId: view.id })
           shieldLosses.push({ unit: target, observers: living(target.side) })
         } else {
-          if (source === attacker && target.side !== source.side && amount > view.health) overkills += 1
           const health = Math.max(0, view.health - amount)
           const poisonous = hit.poisonous ?? hasKeyword(source, 'poisonous')
           if (poisonous && health > 0) {
             emitEffect(source.view, 'poisonous', 'damage', [{ id: view.id }])
           }
-          const actual = Math.min(view.health, amount)
           view.health = poisonous ? 0 : health
           const killed = view.health === 0
           if (killed) target.killer = source
           emit({ type: 'Damage', unitId: view.id, amount, health: view.health })
-          damaged.push({ ...hit, actual, killed })
+          damaged.push({ ...hit, killed })
         }
       }
     }
     // Finish simultaneous damage before reacting. Mortally wounded units still occupy their slots here.
-    for (const { source, target, actual, killed } of damaged) {
-      const effect = target.definition.effects?.onDamage
-      if (effect) summon(target, effect, { trigger: 'onDamage' })
-      dispatch(target.side, 'onDamage', { subject: target, target: source, damageDealt: actual })
-      if (source.heroId) dispatch(source.side, 'onHeroPowerDamage', { subject: target, damageDealt: actual })
-      if (killed && source.side !== target.side) {
-        for (const observer of living(source.side)) {
-          const trigger = observer.definition.effects?.onAllyKill
-          if (trigger && hasRace(source.definition, trigger.race)) {
-            buff(observer, trigger.buff, { trigger: 'onAllyKill', subject: source })
-          }
-        }
-        if (source !== heroSources[source.side]) dispatch(source.side, 'onAllyKill', { subject: source, target })
+    for (const { source, target, amount, killed } of damaged) {
+      dispatch(target.side, 'onDamage', { subject: target, target: source, damageDealt: amount })
+      if (source.heroId) dispatch(source.side, 'onHeroPowerDamage', { subject: target, damageDealt: amount })
+      if (killed && source.side !== target.side && source !== heroSources[source.side]) {
+        dispatch(source.side, 'onAllyKill', { subject: source, target })
       }
     }
-    return overkills
   }
 
   function resolveShieldLosses() {
     if (shieldLosses.length) reconcileAuras()
     for (const { unit, observers } of shieldLosses.splice(0)) {
-      for (const observer of observers) {
-        const trigger = observer.definition.effects?.onShieldLost
-        if (trigger && alive(observer) && (!trigger.othersOnly || observer !== unit)) {
-          buff(observer, trigger, { trigger: 'onShieldLost', subject: unit })
-        }
-      }
       dispatch(unit.side, 'onShieldLost', { subject: unit }, observers)
     }
   }
 
   function dragonCount(side: Side): number {
     return living(side).filter(unit => hasRace(unit.definition, 'DRAGON')).length
-  }
-
-  function damage(source: CombatUnit, effect: DamageEffect, context: EffectContext): number {
-    const { golden } = context.identity ?? source.view
-    const repeats = effect.repeats === undefined ? 1 : effectValue(effect.repeats, golden)
-    const scale = effect.scale === 'friendlyDragons' ? context.initialDragons ?? dragonCount(source.side) : 1
-    const amount = stat(effectValue(effect.amount, golden) * scale)
-    if (amount === 0) return 0
-    let overkills = 0
-    for (let i = 0; i < repeats && withinLimit(); i += 1) {
-      const enemies = living(opposite[source.side])
-      const target = effect.target === 'randomEnemy' ? choose(enemies) : enemies[0]
-      const targets = effect.target === 'all' ? [...living('left'), ...living('right')] : target ? [target] : []
-      overkills += hitAll([{ hits: targets.map(target => ({ source, target, amount })), feedback: context }], context.attacker)
-    }
-    return overkills
-  }
-
-  function applyEffect(source: CombatUnit, effect: LegacyAction, context: EffectContext) {
-    switch (effect.kind) {
-      case 'buff': buff(source, effect, context); break
-      case 'summon': summon(source, effect, context); break
-      case 'damage': damage(source, effect, context); break
-    }
   }
 
   function neighbors(unit: CombatUnit): CombatUnit[] {
@@ -893,7 +717,7 @@ export function simulateBattle(
       if ((hook.race && (!subject || !hasRace(subject.definition, hook.race))) ||
           (hook.deathrattle && (!subject || !deathrattles(subject).length)) ||
           (hook.keyword && (!subject || !hasKeyword(subject, hook.keyword))) ||
-          (hook.unitId && (!subject || sourceId(subject.definition) !== (units[hook.unitId]?.sourceId ?? hook.unitId))) ||
+          (hook.unitId && subject?.view.unitId !== hook.unitId) ||
           (hook.tier === 'tavern' && (!subject || tierOf(subject) !== tiers[source.side])) ||
           (hook.gain === 'attack' && !payload.attackGain) || (hook.duplicate && !payload.duplicate)) continue
 
@@ -949,19 +773,25 @@ export function simulateBattle(
     for (let i = 0; i < repeats && withinLimit(); i += 1) {
       for (const target of targetsFor(source, action.target, context, action.count)) {
         const { view } = target
-        const scale = scaleFor(source, action.scale, context, target)
+        const retained = effectValue(target.combat?.retainEnchantments, view.golden)
+        const multiplier = retained || 1
+        const scale = scaleFor(source, action.scale, context, target) * multiplier
+        const attack = effectValue(action.attack, golden) * scale
+        const health = effectValue(action.health, golden) * scale
+        const permanentGain = permanent || retained > 0
         if (action.target === 'died') {
-          const attack = effectValue(action.attack, golden) * scale
-          const health = effectValue(action.health, golden) * scale
-          if (permanent && target.originId) mutate(target.side, { kind: 'buff', id: target.originId, attack, health })
-          affected.set(view.id, { id: view.id, attackGain: attack, healthGain: health })
+          if (permanentGain && target.originId) mutate(target.side, { kind: 'buff', id: target.originId, attack: stat(attack), health: stat(health) })
+          affected.set(view.id, { id: view.id, attackGain: stat(attack), healthGain: stat(health) })
           continue
         }
-        const attackGain = stat(view.attack + effectValue(action.attack, golden) * scale) - view.attack
-        const healthGain = stat(view.health + effectValue(action.health, golden) * scale) - view.health
+        const attackGain = stat(view.attack + attack) - view.attack
+        const healthGain = stat(view.health + health) - view.health
         const keywords = (action.keywords ?? []).filter(keyword => !hasKeyword(target, keyword) &&
           !(keyword === 'windfury' && hasKeyword(target, 'megaWindfury')))
-        const rattles = action.deathrattle ? [{ unitId: action.deathrattle.unitId, golden: !!action.deathrattle.golden && golden }] : []
+        const attachment = action.deathrattle
+        const rattles = attachment ? Array.from({ length: multiplier }, () => ({
+          unitId: attachment.unitId, golden: !!attachment.golden && golden,
+        })) : []
         if (!attackGain && !healthGain && !keywords.length && !rattles.length) continue
         target.rawAttack = stat(target.rawAttack + attackGain)
         target.maxHealth = stat(target.maxHealth + healthGain)
@@ -973,7 +803,10 @@ export function simulateBattle(
           for (const keyword of keywords) (target.enchantmentKeywords ??= new Set()).add(keyword)
         }
         if (rattles.length) (view.deathrattles ??= []).push(...rattles)
-        recordEnchantment(target, attackGain, healthGain, keywords, rattles, permanent)
+        if (target.originId && permanentGain) {
+          mutate(target.side, { kind: 'buff', id: target.originId, attack: stat(attackGain), health: stat(healthGain),
+            ...(keywords.length && { keywords }), ...(rattles.length && { deathrattles: rattles }) })
+        }
         update(target, rattles.length > 0)
         const feedback = affected.get(view.id) ?? asTarget(view)
         if (attackGain > 0) feedback.attackGain = stat((feedback.attackGain ?? 0) + attackGain)
@@ -981,8 +814,7 @@ export function simulateBattle(
         if (attackGain > 0 || healthGain > 0) sideState[target.side].result.statsGained += 1
         if (keywords.length) (feedback.keywords ??= []).push(...keywords)
         affected.set(view.id, feedback)
-        if (attackGain || healthGain) gains.push({ target, attackGain,
-          permanentGain: permanent || effectValue(target.combat?.retainEnchantments, view.golden) > 0 })
+        if (attackGain || healthGain) gains.push({ target, attackGain, permanentGain })
       }
     }
     emitEffect(source.view, context.trigger, 'buff', [...affected.values()], context, source.heroId)
@@ -1009,11 +841,11 @@ export function simulateBattle(
     if (pool === 'spellcraft') return spellcraftCards.filter(({ unit }) => unit.tier <= tiers[source.side] &&
       (!activeRaces || shopUnitAvailable(unit, activeRaces))).map(({ id }) => id)
     const { race, tier, mechanic, other } = pool
-    return combatPool.filter(unit => (!race || hasRace(unit, race)) && (!other || sourceId(unit) !== sourceId(source.definition)) &&
+    return combatPool.filter(unit => (!race || hasRace(unit, race)) && (!other || unit.id !== source.definition.id) &&
       (tier === undefined || (tier === 'tavernOrLower' ? unit.tier <= tiers[source.side]
-        : tier === 'lowerThanSource' ? unit.tier === Math.max(1, source.definition.tier - 1)
+        : tier === 'lowerThanSource' ? unit.tier === Math.max(1, tierOf(source) - 1)
         : unit.tier === (tier === 'tavern' ? tiers[source.side] : tier))) &&
-      (!mechanic || (mechanic === 'battlecry' ? hasBattlecry(unit) : !!(combatEffectsFor(unit)?.deathrattle?.length || unit.effects?.deathrattle))))
+      (!mechanic || (mechanic === 'battlecry' ? hasBattlecry(unit) : !!combatEffectsFor(unit)?.deathrattle?.length)))
       .map(unit => unit.id)
   }
 
@@ -1217,21 +1049,9 @@ export function simulateBattle(
     }
   }
 
-  function deathrattleMultiplier(allies: readonly CombatUnit[]) {
-    let count = 1
-    let source: UnitView | undefined
-    const extra: { view: UnitView; count: number }[] = []
-    for (const unit of allies) {
-      const additional = effectValue(unit.combat?.deathrattleExtra, unit.view.golden)
-      if (additional) extra.push({ view: unit.view, count: additional })
-      const multiplier = effectValue(unit.definition.effects?.multipliers?.deathrattle, unit.view.golden)
-      if (multiplier > count) {
-        count = multiplier
-        source = unit.view
-      }
-    }
-    return [undefined, ...Array<UnitView | undefined>(count - 1).fill(source),
-      ...extra.flatMap(({ view, count }) => Array<UnitView>(count).fill(view))]
+  function deathrattleSources(side: Side): (UnitView | undefined)[] {
+    return [undefined, ...living(side).flatMap(({ combat, view }) =>
+      Array<UnitView>(effectValue(combat?.deathrattleExtra, view.golden)).fill(view))]
   }
 
   function deathrattles(unit: CombatUnit): Deathrattle[] {
@@ -1240,20 +1060,15 @@ export function simulateBattle(
       const { primary, secondary } = unit.view.creation
       innate.push(...[primary, secondary].filter(unitId => unitId !== unit.view.unitId).map(unitId => ({ unitId, golden: unit.view.golden })))
     }
-    return [...innate, ...unit.view.deathrattles ?? []].filter(({ unitId }) => {
-      const definition = units[unitId]
-      return definition && (combatEffectsFor(definition)?.deathrattle?.length || definition.effects?.deathrattle)
-    })
+    return [...innate, ...unit.view.deathrattles ?? []].filter(({ unitId }) => combatEffectsFor(units[unitId])?.deathrattle?.length)
   }
 
-  function triggerDeathrattles(unit: CombatUnit, position: SummonPosition,
-    multipliers: () => (UnitView | undefined)[] = () => deathrattleMultiplier(living(unit.side))) {
+  function triggerDeathrattles(unit: CombatUnit, position: SummonPosition) {
     for (const identity of deathrattles(unit)) {
-      const definition = units[identity.unitId]
-      const actions = combatEffectsFor(definition)?.deathrattle
-      const effect = definition.effects?.deathrattle
+      const actions = combatEffectsFor(units[identity.unitId])?.deathrattle
+      if (!actions) continue
       const reported = new Set<UnitView>()
-      for (const source of multipliers()) {
+      for (const source of deathrattleSources(unit.side)) {
         if (!withinLimit()) break
         sideState[unit.side].result.deathrattles += 1
         const onApplied = source && (() => {
@@ -1261,9 +1076,7 @@ export function simulateBattle(
           reported.add(source)
           emitEffect(source, 'deathrattleMultiplier', 'action', [{ id: unit.view.id }])
         })
-        const context: EffectContext = { trigger: 'deathrattle', identity, position, onApplied }
-        if (actions) runActions(unit, actions, context)
-        else if (effect) applyEffect(unit, effect, context)
+        runActions(unit, actions, { trigger: 'deathrattle', identity, position, onApplied })
       }
     }
   }
@@ -1286,9 +1099,9 @@ export function simulateBattle(
     const targets = [{ id: view.id }]
     if (boards[side].includes(null)) {
       triggerSecret(side, 'TB_Bacon_Secrets_01', targets, () =>
-        summonCombat(source, { kind: 'summon', unitId: season3UnitId('BG_EX1_170'), count: 1 }, context))
+        summonCombat(source, { kind: 'summon', unitId: 'BG_EX1_170', count: 1 }, context))
       triggerSecret(side, 'TB_Bacon_Secrets_02', targets, () =>
-        summonCombat(source, { kind: 'summon', unitId: season3UnitId('BG_EX1_554t'), count: 3 }, context))
+        summonCombat(source, { kind: 'summon', unitId: 'BG_EX1_554t', count: 3 }, context))
       triggerSecret(side, 'TB_Bacon_Secrets_04', targets, () => {
         const { id: _id, ...copy } = view
         spawn(position, { ...copy, attack: unit.rawAttack, health: Math.max(1, view.health - unit.auraHealth) }, unit.maxHealth,
@@ -1305,10 +1118,12 @@ export function simulateBattle(
     const source = heroSources[side] ?? unit
     const position = { side, after: unit }
     if (boards[side].includes(null)) {
-      triggerSecret(side, 'TB_Bacon_Secrets_05', targets, () => {
-        const definition = choose(combatPool.filter(definition => definition.tier === tierOf(unit)))
-        if (definition) spawnBase(position, definition, false)
-      })
+      if (sideState[side].secrets.has('TB_Bacon_Secrets_05') && unit.definition.manaCost !== undefined) {
+        const candidates = combatPool.filter(definition => definition.manaCost === unit.definition.manaCost)
+        if (candidates.length) {
+          triggerSecret(side, 'TB_Bacon_Secrets_05', targets, () => spawnBase(position, choose(candidates)!, false))
+        }
+      }
       if (boards[side].includes(null)) {
         triggerSecret(side, 'TB_Bacon_Secrets_10', targets, () => {
           const { id: _id, ...view } = unit.view
@@ -1348,7 +1163,7 @@ export function simulateBattle(
         health: 1, golden: unit.view.golden, keywords, creation: { primary, secondary },
       }, base.health + bonus.reduce((total, stats) => total + stats.health, 0))
     } else {
-      reborn = spawnBase(position, unit.definition, unit.view.golden, undefined, true)
+      reborn = spawnBase(position, unit.definition, unit.view.golden, true)
     }
     if (reborn) {
       emitEffect(unit.view, 'reborn', 'summon', [{ id: reborn.view.id }])
@@ -1382,9 +1197,6 @@ export function simulateBattle(
         if (![...occupied('left'), ...occupied('right')].some(unit => unit.view.health === 0)) break
         continue
       }
-      // Baron's existing aura can apply when Baron dies in the same wave. A summon refreshes that aura.
-      const multipliers = { left: deathrattleMultiplier(current.left), right: deathrattleMultiplier(current.right) }
-      const summonsBeforeDeaths = summons
       const deathNumbers = new Map<CombatUnit, number>()
       for (const unit of dead) {
         unit.deathPosition = current[unit.side].indexOf(unit)
@@ -1409,16 +1221,9 @@ export function simulateBattle(
       const reborn: { unit: CombatUnit; position: SummonPosition }[] = []
       for (const unit of dead) {
         const position = { side: unit.side, after: unit }
-        triggerDeathrattles(unit, position, () => summons === summonsBeforeDeaths && !unit.combat
-          ? multipliers[unit.side] : deathrattleMultiplier(living(unit.side)))
+        triggerDeathrattles(unit, position)
         if (hasKeyword(unit, 'reborn')) reborn.push({ unit, position })
         if (sideState[unit.side].secrets.size) deathSecrets(unit, deathNumbers.get(unit)!)
-        for (const observer of observers[unit.side]) {
-          const trigger = observer.definition.effects?.onAllyDeath
-          if (alive(observer) && trigger && hasRace(unit.definition, trigger.race)) {
-            applyEffect(observer, trigger.action, { trigger: 'onAllyDeath', subject: unit })
-          }
-        }
         dispatch(unit.side, 'onAllyDeath', { subject: unit }, observers[unit.side])
         dispatch(opposite[unit.side], 'onEnemyDeath', { subject: unit }, observers[opposite[unit.side]])
       }
@@ -1470,7 +1275,7 @@ export function simulateBattle(
     if (!primary || !secondary) return undefined
     const attack = primary.attack + secondary.attack
     const health = primary.health + secondary.health
-    return spawn(position, { unitId: season3UnitId('BG25_HERO_100pt'), attack, health, golden: false,
+    return spawn(position, { unitId: 'BG25_HERO_100pt', attack, health, golden: false,
       keywords: [...new Set([...primary.keywords ?? [], ...secondary.keywords ?? []])],
       creation: { primary: primary.id, secondary: secondary.id } }, health)
   }
@@ -1480,8 +1285,8 @@ export function simulateBattle(
     resolveDeaths()
     // A unit generated by a hero power is already in combat when it is summoned.
     const starters = {
-      left: living('left').filter(unit => unit.definition.effects?.combatStart || unit.combat?.hooks?.some(hook => hook.trigger === 'combatStart')),
-      right: living('right').filter(unit => unit.definition.effects?.combatStart || unit.combat?.hooks?.some(hook => hook.trigger === 'combatStart')),
+      left: living('left').filter(unit => unit.combat?.hooks?.some(hook => hook.trigger === 'combatStart')),
+      right: living('right').filter(unit => unit.combat?.hooks?.some(hook => hook.trigger === 'combatStart')),
     }
     const initialDragons = { left: dragonCount('left'), right: dragonCount('right') }
     for (const side of [firstAttack, opposite[firstAttack]]) {
@@ -1492,15 +1297,11 @@ export function simulateBattle(
       }
     }
     const dragons = { left: dragonCount('left'), right: dragonCount('right') }
-    const hasSeasonStarters = [...starters.left, ...starters.right].some(unit => !!unit.combat)
-    const first = hasSeasonStarters ? firstAttack : starters.left.length && starters.right.length ? choose(sides)! : 'left'
     const count = Math.max(starters.left.length, starters.right.length)
     for (let i = 0; i < count && withinLimit(); i += 1) {
-      for (const side of [first, opposite[first]]) {
+      for (const side of [firstAttack, opposite[firstAttack]]) {
         const unit = starters[side][i]
-        const effect = unit?.definition.effects?.combatStart
         if (!unit || !alive(unit)) continue
-        if (effect) damage(unit, effect, { trigger: 'combatStart', initialDragons: dragons[side] })
         runHooks(unit, 'combatStart', { initialDragons: dragons[side] })
         resolveDeaths()
       }
@@ -1514,7 +1315,7 @@ export function simulateBattle(
     if (!enemies.length) return undefined
     const taunts = enemies.filter(unit => hasKeyword(unit, 'taunt'))
     const normalTargets = taunts.length ? taunts : enemies
-    if ((attacker.combat?.attackTarget ?? attacker.definition.effects?.attackTarget) === 'lowestAttack') {
+    if (attacker.combat?.attackTarget === 'lowestAttack') {
       const minimum = Math.min(...enemies.map(unit => unit.view.attack))
       const targets = enemies.filter(unit => unit.view.attack === minimum)
       return {
@@ -1535,16 +1336,6 @@ export function simulateBattle(
     const targets = [{ id: target.view.id }]
     if (extraSwing) emitEffect(attacker.view, 'windfury', 'action', targets)
     if (changedTargets) emitEffect(attacker.view, 'attackTarget', 'action', targets)
-    const multiplier = effectValue(attacker.definition.effects?.attackMultiplier, attacker.view.golden)
-    if (multiplier > 1) {
-      const before = attacker.view.attack
-      const gain = (multiplier - 1) * attacker.view.attack
-      attacker.rawAttack = stat(attacker.rawAttack + gain)
-      attacker.view.attack = stat(attacker.view.attack + gain)
-      update(attacker)
-      const attackGain = attacker.view.attack - before
-      if (attackGain > 0) emitEffect(attacker.view, 'attackMultiplier', 'buff', [{ id: attacker.view.id, attackGain }])
-    }
     delete attacker.immuneWhileAttacking
     if (sideState[target.side].secrets.size) beforeAttackedSecrets(target)
     dispatch(target.side, 'beforeAttacked', { subject: target, target: attacker })
@@ -1557,20 +1348,14 @@ export function simulateBattle(
         { source: attacker, target, amount: attack },
         { source: target, target: attacker, amount: target.view.attack, retaliation: true },
       ] }]
-      if (attacker.combat?.cleave || attacker.definition.effects?.cleave) {
+      if (attacker.combat?.cleave) {
         const neighbors = adjacentUnits(boards[target.side], target.slot)
         groups.push({
           hits: neighbors.map(target => ({ source: attacker, target, amount: attack })),
           feedback: { trigger: 'cleave' },
         })
       }
-      const effect = attacker.definition.effects?.overkill
-      const position = { side: attacker.side, after: attacker }
-      // Overkill damage is still part of the attack. Its next target must already be alive before deathrattles.
-      for (let pending = hitAll(groups, attacker); effect && pending > 0 && withinLimit(); pending -= 1) {
-        if (effect.kind === 'summon') summon(attacker, effect, { trigger: 'overkill', position })
-        else pending += damage(attacker, effect, { trigger: 'overkill', attacker })
-      }
+      hitAll(groups)
     }
     delete attacker.immuneWhileAttacking
     dispatch(attacker.side, 'afterAttack', { subject: attacker, target, excessDamage, beforeDeaths: true })
@@ -1599,7 +1384,7 @@ export function simulateBattle(
     : formation.left.length > formation.right.length ? 'left' : 'right'
 
   function initialBoard(side: Side, original: Board): Board {
-    if (!sideState[side].undeadAttack && !sideState[side].eternalKnightDeaths) return original
+    if (!sideState[side].undeadAttack && !sideState[side].eternalKnightDeaths && !sideState[side].portalBonus) return original
     return boards[side].map(unit => {
       if (!unit) return null
       restoreGlobalStats(unit)

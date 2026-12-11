@@ -9,6 +9,7 @@ import { CharacterLibrary, disposeVisualResources } from '../scene/characters.ts
 import type { Character, Pose } from '../scene/characters.ts'
 import { EffectLayer } from '../scene/effect-layer'
 import type { EffectAnchor } from '../scene/effect-layer'
+import { heroArchetype } from '../scene/hero-archetypes.ts'
 import { heroAttack, heroBlueprint } from '../scene/hero-models.ts'
 import type { HeroAttack } from '../scene/hero-models.ts'
 import { heroStrikeProgress } from '../scene/hero-stage.ts'
@@ -26,9 +27,10 @@ const unitEffectHitAt = 0.28 * unitEffectDuration
 function stand(contact: ReturnType<typeof makeContactShadow>) {
   const group = new Group()
   const base = new Mesh(new CylinderGeometry(standRadius, standRadius * 1.10, 0.14, 64), new MeshStandardMaterial({
-    color: 0x2c3d48, metalness: 0.32, roughness: 0.72,
+    color: 0x3d4345, metalness: 0.22, roughness: 0.86,
   }))
   base.position.y = -0.07
+  base.receiveShadow = true
   const ring = makeRing(0.90, 0.918, 0xb19160, 0.84)
   ring.position.y = 0.004
   const shadow = new Mesh(new PlaneGeometry(1.64, 1.64), new MeshBasicMaterial({
@@ -43,6 +45,7 @@ function stand(contact: ReturnType<typeof makeContactShadow>) {
 export class AssetPreviewScene {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
+  private readonly lights = createUnitLights()
   private readonly camera = new OrthographicCamera(-2, 2, 2, -2, 0.1, 40)
   private readonly controls: OrbitControls
   private readonly minions: CharacterLibrary
@@ -81,6 +84,7 @@ export class AssetPreviewScene {
     this.renderer.outputColorSpace = SRGBColorSpace
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
+    this.renderer.shadowMap.enabled = true
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
     const canvas = this.renderer.domElement
     canvas.className = 'asset-model-canvas'
@@ -102,7 +106,16 @@ export class AssetPreviewScene {
     this.sourceGroup = stand(contact)
     this.targetGroup = stand(contact)
     this.sourceGroup.visible = this.targetGroup.visible = false
-    this.scene.add(this.sourceGroup, this.targetGroup, ...createUnitLights())
+    const key = this.lights[1]
+    key.castShadow = true
+    key.shadow.mapSize.set(1024, 1024)
+    key.shadow.intensity = 0.66
+    key.shadow.radius = 3
+    key.shadow.bias = -0.00025
+    key.shadow.normalBias = 0.014
+    Object.assign(key.shadow.camera, { left: -3.3, right: 3.3, top: 3.45, bottom: -2.85, near: 1, far: 15 })
+    key.shadow.camera.updateProjectionMatrix()
+    this.scene.add(this.sourceGroup, this.targetGroup, ...this.lights)
     this.observer = new ResizeObserver(this.resize)
     this.observer.observe(this.host)
     this.resize()
@@ -149,7 +162,8 @@ export class AssetPreviewScene {
     const paired = preview.type === 'hero' || preview.effect.targets.some(target => target.id === TARGET)
     if (paired) {
       if (preview.type === 'hero') {
-        const id = this.sourceId === 'towerGuard' ? 'stoneMayor' : 'towerGuard'
+        const source = this.sourceId && heroArchetype(this.sourceId)
+        const id = source === 'towerGuard' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
         this.target = this.heroes.create(id)
       } else {
         this.target = this.minions.create(preview.model?.unitId ?? practiceUnitId)
@@ -210,6 +224,7 @@ export class AssetPreviewScene {
     this.heroes.dispose()
     this.minions.dispose()
     disposeVisualResources(this.sourceGroup, this.targetGroup)
+    this.lights[1].shadow.dispose()
     const canvas = this.renderer.domElement
     canvas.removeEventListener('webglcontextlost', this.contextLost)
     canvas.removeEventListener('webglcontextrestored', this.contextRestored)

@@ -2,7 +2,6 @@
   "tokens": [
     {
       "id": "BG19_010t",
-      "sourceId": "BG19_010t",
       "dbfId": 70791,
       "name": "半甲龟",
       "text": "嘲讽",
@@ -25,7 +24,6 @@
     },
     {
       "id": "BG22_HERO_001p_t1et",
-      "sourceId": "BG22_HERO_001p_t1et",
       "dbfId": 79728,
       "name": "石元素",
       "text": "",
@@ -46,7 +44,6 @@
     },
     {
       "id": "BG22_HERO_305t",
-      "sourceId": "BG22_HERO_305t",
       "dbfId": 82117,
       "name": "奥妮克希亚雏龙",
       "text": "",
@@ -67,7 +64,6 @@
     },
     {
       "id": "BG23_353_Gt",
-      "sourceId": "BG23_353_Gt",
       "dbfId": 93101,
       "name": "黄金猿",
       "text": "嘲讽 （你找到啦！）",
@@ -83,7 +79,6 @@
     },
     {
       "id": "BG23_HERO_201pt",
-      "sourceId": "BG23_HERO_201pt",
       "dbfId": 86227,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -106,7 +101,6 @@
     },
     {
       "id": "BG23_HERO_201pt2",
-      "sourceId": "BG23_HERO_201pt2",
       "dbfId": 91958,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -129,7 +123,6 @@
     },
     {
       "id": "BG23_HERO_201pt3",
-      "sourceId": "BG23_HERO_201pt3",
       "dbfId": 91959,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -152,7 +145,6 @@
     },
     {
       "id": "BG23_HERO_201pt4",
-      "sourceId": "BG23_HERO_201pt4",
       "dbfId": 91960,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -175,7 +167,6 @@
     },
     {
       "id": "BG23_HERO_201pt5",
-      "sourceId": "BG23_HERO_201pt5",
       "dbfId": 91961,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -198,7 +189,6 @@
     },
     {
       "id": "BG23_HERO_201pt6",
-      "sourceId": "BG23_HERO_201pt6",
       "dbfId": 91962,
       "name": "厄祖玛特的触须",
       "text": "嘲讽",
@@ -221,7 +211,6 @@
     },
     {
       "id": "BG25_010t",
-      "sourceId": "BG25_010t",
       "dbfId": 100153,
       "name": "援手",
       "text": "复生",
@@ -244,7 +233,6 @@
     },
     {
       "id": "BG25_309t",
-      "sourceId": "BG25_309t",
       "dbfId": 96170,
       "name": "燃翼",
       "text": "战吼：使一条龙获得+5攻击力。",
@@ -280,7 +268,6 @@
     },
     {
       "id": "BG25_807t",
-      "sourceId": "BG25_807t",
       "dbfId": 96922,
       "name": "铁锈君王",
       "text": "风怒。可以磁力吸附在机械和恶魔上。",
@@ -310,7 +297,6 @@
     },
     {
       "id": "BG25_807t2",
-      "sourceId": "BG25_807t2",
       "dbfId": 96924,
       "name": "终极玛瑟里顿",
       "text": "嘲讽。可以磁力吸附在机械和恶魔上。",
@@ -336,7 +322,6 @@
     },
     {
       "id": "BG25_807t3",
-      "sourceId": "BG25_807t3",
       "dbfId": 96925,
       "name": "巴萨拉克",
       "text": "复生。可以磁力吸附在机械和恶魔上。",
@@ -362,7 +347,6 @@
     },
     {
       "id": "BG25_HERO_100pt",
-      "sourceId": "BG25_HERO_100pt",
       "dbfId": 97817,
       "name": "普崔塞德的作品",
       "text": "{0}{1}",
@@ -379,7 +363,6 @@
     },
     {
       "id": "BG26_CFM_636",
-      "sourceId": "BG26_CFM_636",
       "dbfId": 99162,
       "name": "暗影暴怒者",
       "text": "潜行",
@@ -397,7 +380,6 @@
     },
     {
       "id": "BG26_FP1_005",
-      "sourceId": "BG26_FP1_005",
       "dbfId": 99160,
       "name": "纳克萨玛斯之影",
       "text": "潜行。在你的回合开始时，获得+1/+1。",
@@ -423,7 +405,6 @@
     },
     {
       "id": "BG26_GIL_513",
-      "sourceId": "BG26_GIL_513",
       "dbfId": 99156,
       "name": "迷失的幽魂",
       "text": "亡语：使你的所有随从获得+1攻击力。",
@@ -451,7 +432,6 @@
     },
     {
       "id": "BG26_GIL_616",
-      "sourceId": "BG26_GIL_616",
       "dbfId": 99158,
       "name": "分裂腐树",
       "text": "亡语：召唤两个2/2的分裂树苗。",
@@ -477,7 +457,6 @@
     },
     {
       "id": "BG26_ICC_026",
-      "sourceId": "BG26_ICC_026",
       "dbfId": 99201,
       "name": "冷酷的死灵法师",
       "text": "战吼：召唤两个1/1的骷髅。",
@@ -500,7 +479,6 @@
     },
     {
       "id": "BG26_ICC_027",
-      "sourceId": "BG26_ICC_027",
       "dbfId": 99203,
       "name": "白骨幼龙",
       "text": "亡语：随机将一张龙牌置入你的手牌。",
@@ -531,7 +509,6 @@
     },
     {
       "id": "BG26_ICC_028",
-      "sourceId": "BG26_ICC_028",
       "dbfId": 99161,
       "name": "阳焰瓦格里",
       "text": "战吼：使相邻的随从获得+2生命值。",
@@ -555,7 +532,6 @@
     },
     {
       "id": "BG26_ICC_065",
-      "sourceId": "BG26_ICC_065",
       "dbfId": 99202,
       "name": "白骨大亨",
       "text": "亡语： 将两张1/1的“骷髅”置入你的手牌。",
@@ -583,7 +559,6 @@
     },
     {
       "id": "BG26_LOOT_534",
-      "sourceId": "BG26_LOOT_534",
       "dbfId": 99200,
       "name": "镀金的石像鬼",
       "text": "亡语：将一张铸币置入你的手牌。",
@@ -611,7 +586,6 @@
     },
     {
       "id": "BG26_OG_248",
-      "sourceId": "BG26_OG_248",
       "dbfId": 99159,
       "name": "浆岩暴怒者",
       "text": "",
@@ -627,7 +601,6 @@
     },
     {
       "id": "BG26_RLK_117",
-      "sourceId": "BG26_RLK_117",
       "dbfId": 99122,
       "name": "虚魂下士",
       "text": "在该随从攻击后消灭该随从。",
@@ -658,7 +631,6 @@
     },
     {
       "id": "BG26_RLK_119",
-      "sourceId": "BG26_RLK_119",
       "dbfId": 99121,
       "name": "达卡莱入殓师",
       "text": "战吼：使一个友方亡灵获得复生。",
@@ -687,7 +659,6 @@
     },
     {
       "id": "BG26_RLK_824",
-      "sourceId": "BG26_RLK_824",
       "dbfId": 99118,
       "name": "肢体商贩",
       "text": "在你召唤一个亡灵后，使其获得+1攻击力。",
@@ -739,7 +710,6 @@
     },
     {
       "id": "BG26_RLK_833",
-      "sourceId": "BG26_RLK_833",
       "dbfId": 99116,
       "name": "骨鸡蛋",
       "text": "亡语：召唤一只3/3的亡灵小鸡。",
@@ -765,7 +735,6 @@
     },
     {
       "id": "BG26_ULD_274",
-      "sourceId": "BG26_ULD_274",
       "dbfId": 99163,
       "name": "废土刺客",
       "text": "潜行，复生",
@@ -784,7 +753,6 @@
     },
     {
       "id": "BG26_tt_004",
-      "sourceId": "BG26_tt_004",
       "dbfId": 99167,
       "name": "腐肉食尸鬼",
       "text": "每当一个随从死亡，便获得+1攻击力。",
@@ -830,7 +798,6 @@
     },
     {
       "id": "BGS_029",
-      "sourceId": "BGS_029",
       "dbfId": 57742,
       "name": "百变泽鲁斯",
       "text": "如果这张牌在你的手牌中，每个回合都会随机变成一张随从牌。",
@@ -849,7 +816,6 @@
     },
     {
       "id": "BGS_061t",
-      "sourceId": "BGS_061t",
       "dbfId": 62213,
       "name": "空中海盗",
       "text": "",
@@ -870,7 +836,6 @@
     },
     {
       "id": "BGS_115t",
-      "sourceId": "BGS_115t",
       "dbfId": 64040,
       "name": "水滴元素",
       "text": "",
@@ -891,7 +856,6 @@
     },
     {
       "id": "BG_AV_309t",
-      "sourceId": "BG_AV_309t",
       "dbfId": 97426,
       "name": "背背小鬼",
       "text": "",
@@ -912,7 +876,6 @@
     },
     {
       "id": "BG_BOT_312t",
-      "sourceId": "BG_BOT_312t",
       "dbfId": 96810,
       "name": "微型机器人",
       "text": "",
@@ -933,7 +896,6 @@
     },
     {
       "id": "BG_BRM_006t",
-      "sourceId": "BG_BRM_006t",
       "dbfId": 96788,
       "name": "小鬼",
       "text": "",
@@ -954,7 +916,6 @@
     },
     {
       "id": "BG_CFM_315t",
-      "sourceId": "BG_CFM_315t",
       "dbfId": 96759,
       "name": "雌斑虎",
       "text": "",
@@ -975,7 +936,6 @@
     },
     {
       "id": "BG_CFM_316t",
-      "sourceId": "BG_CFM_316t",
       "dbfId": 96790,
       "name": "老鼠",
       "text": "",
@@ -996,7 +956,6 @@
     },
     {
       "id": "BG_CS2_065",
-      "sourceId": "BG_CS2_065",
       "dbfId": 96796,
       "name": "虚空行者",
       "text": "嘲讽",
@@ -1019,7 +978,6 @@
     },
     {
       "id": "BG_DMF_533t",
-      "sourceId": "BG_DMF_533t",
       "dbfId": 96792,
       "name": "火焰小鬼",
       "text": "",
@@ -1040,7 +998,6 @@
     },
     {
       "id": "BG_EX1_059",
-      "sourceId": "BG_EX1_059",
       "dbfId": 98735,
       "name": "疯狂的炼金师",
       "text": "战吼： 使一个随从的攻击力和生命值互换。",
@@ -1064,7 +1021,6 @@
     },
     {
       "id": "BG_EX1_170",
-      "sourceId": "BG_EX1_170",
       "dbfId": 98686,
       "name": "帝王眼镜蛇",
       "text": "剧毒",
@@ -1087,7 +1043,6 @@
     },
     {
       "id": "BG_EX1_554t",
-      "sourceId": "BG_EX1_554t",
       "dbfId": 98694,
       "name": "蛇",
       "text": "",
@@ -1108,7 +1063,6 @@
     },
     {
       "id": "BG_EX1_556t",
-      "sourceId": "BG_EX1_556t",
       "dbfId": 96764,
       "name": "损坏的傀儡",
       "text": "",
@@ -1129,7 +1083,6 @@
     },
     {
       "id": "BG_GIL_681",
-      "sourceId": "BG_GIL_681",
       "dbfId": 96780,
       "name": "梦魇融合怪",
       "text": "该随从具有全部随从类型。",
@@ -1150,7 +1103,6 @@
     },
     {
       "id": "BG_ICC_026t",
-      "sourceId": "BG_ICC_026t",
       "dbfId": 99629,
       "name": "骷髅",
       "text": "",
@@ -1171,7 +1123,6 @@
     },
     {
       "id": "BG_ICC_032",
-      "sourceId": "BG_ICC_032",
       "dbfId": 99527,
       "name": "制毒师",
       "text": "剧毒",
@@ -1189,7 +1140,6 @@
     },
     {
       "id": "BG_ICC_094",
-      "sourceId": "BG_ICC_094",
       "dbfId": 99578,
       "name": "堕落残阳祭司",
       "text": "战吼：使一个友方随从获得+1/+1。",
@@ -1216,7 +1166,6 @@
     },
     {
       "id": "BG_ICC_099",
-      "sourceId": "BG_ICC_099",
       "dbfId": 99573,
       "name": "自爆憎恶",
       "text": "亡语：对你所有的随从造成5点伤害。",
@@ -1245,7 +1194,6 @@
     },
     {
       "id": "BG_LOE_012",
-      "sourceId": "BG_LOE_012",
       "dbfId": 99166,
       "name": "盗墓匪贼",
       "text": "亡语：将一张铸币置入你的手牌。",
@@ -1273,7 +1221,6 @@
     },
     {
       "id": "BG_RLK_538",
-      "sourceId": "BG_RLK_538",
       "dbfId": 99119,
       "name": "噬魂者",
       "text": "在一个友方随从死亡后，获得其亡语。",
@@ -1306,7 +1253,6 @@
     },
     {
       "id": "BG_RLK_833t",
-      "sourceId": "BG_RLK_833t",
       "dbfId": 99579,
       "name": "骨积咕咕鸡",
       "text": "",
@@ -1328,7 +1274,6 @@
     },
     {
       "id": "BG_RLK_957",
-      "sourceId": "BG_RLK_957",
       "dbfId": 99117,
       "name": "女妖",
       "text": "亡语：随机使一个友方亡灵获得+2/+1。",
@@ -1364,7 +1309,6 @@
     },
     {
       "id": "BG_RLK_958",
-      "sourceId": "BG_RLK_958",
       "dbfId": 99120,
       "name": "骷髅帮手",
       "text": "战吼：使一个友方亡灵获得+2攻击力。",
@@ -1392,7 +1336,6 @@
     },
     {
       "id": "BG_SCH_149",
-      "sourceId": "BG_SCH_149",
       "dbfId": 97444,
       "name": "银色自大狂",
       "text": "战吼：获得攻击力和生命值，使其与战场上最高的数值相同。",
@@ -1402,6 +1345,16 @@
       "health": 1,
       "keywords": [],
       "manaCost": 2,
+      "prizeTier": 4,
+      "recruitEffects": {
+        "battlecry": {
+          "kind": "matchHighestStats",
+          "multiplier": [
+            1,
+            2
+          ]
+        }
+      },
       "goldenId": "TB_BaconUps_308",
       "goldenDbfId": 67493,
       "goldenAttack": 2,
@@ -1410,7 +1363,6 @@
     },
     {
       "id": "BG_ULD_205",
-      "sourceId": "BG_ULD_205",
       "dbfId": 99577,
       "name": "夺烛木乃伊",
       "text": "复生",
@@ -1428,7 +1380,6 @@
     },
     {
       "id": "BG_ULD_275",
-      "sourceId": "BG_ULD_275",
       "dbfId": 99524,
       "name": "白骨怨灵",
       "text": "嘲讽，复生",
@@ -1447,7 +1398,6 @@
     },
     {
       "id": "BG_ULD_721",
-      "sourceId": "BG_ULD_721",
       "dbfId": 95451,
       "name": "太阳巨人守护者",
       "text": "圣盾，复生",
@@ -1472,7 +1422,6 @@
     },
     {
       "id": "BT_703t",
-      "sourceId": "BT_703t",
       "dbfId": 57498,
       "name": "被诅咒的阴影",
       "text": "潜行",
@@ -1490,7 +1439,6 @@
     },
     {
       "id": "GIL_616t",
-      "sourceId": "GIL_616t",
       "dbfId": 47291,
       "name": "分裂树苗",
       "text": "亡语：召唤两个1/1的树枝。",
@@ -1516,7 +1464,6 @@
     },
     {
       "id": "GIL_616t2",
-      "sourceId": "GIL_616t2",
       "dbfId": 47290,
       "name": "树枝",
       "text": "",
@@ -1531,26 +1478,7 @@
       "manaCost": 1
     },
     {
-      "id": "TB_BaconShop_HP_022t",
-      "sourceId": "TB_BaconShop_HP_022t",
-      "dbfId": 76964,
-      "name": "沙德灵",
-      "text": "战吼：重复在本局对战中你所使用过的所有其他卡牌的战吼效果（目标随机而定）。",
-      "tier": 1,
-      "race": "NONE",
-      "attack": 1,
-      "health": 1,
-      "keywords": [],
-      "manaCost": 1,
-      "goldenId": "TB_BaconShop_HP_022t_G",
-      "goldenDbfId": 76965,
-      "goldenAttack": 2,
-      "goldenHealth": 2,
-      "goldenText": "战吼：重复在本局对战中你所使用过的所有其他卡牌的战吼效果，触发两次（目标随机而定）。"
-    },
-    {
       "id": "TB_BaconShop_HP_033t",
-      "sourceId": "TB_BaconShop_HP_033t",
       "dbfId": 59202,
       "name": "融合怪",
       "text": "该随从具有全部随从类型。",
@@ -1571,7 +1499,6 @@
     },
     {
       "id": "TB_BaconShop_HP_105t",
-      "sourceId": "TB_BaconShop_HP_105t",
       "dbfId": 67213,
       "name": "恩佐斯的鱼",
       "text": "在一个友方亡语随从死亡后，获得其亡语。",
@@ -1609,7 +1536,6 @@
     },
     {
       "id": "BG21_HERO_030p",
-      "sourceId": "BG21_HERO_030p",
       "dbfId": 76520,
       "name": "斯尼德的复制器",
       "text": "使一个随从获得“亡语：随机召唤一个低一级的随从。”",
@@ -1634,7 +1560,6 @@
     },
     {
       "id": "BG22_HERO_001p_t1e",
-      "sourceId": "BG22_HERO_001p_t1e",
       "dbfId": 79727,
       "name": "元素：大地",
       "text": "亡语：召唤一个1/1的元素。",
@@ -1658,7 +1583,6 @@
   "buddies": [
     {
       "id": "BG20_HERO_100_Buddy",
-      "sourceId": "BG20_HERO_100_Buddy",
       "dbfId": 77876,
       "name": "冰嚎，强力猛狼",
       "text": "在一个友方随从消灭敌人后，永久获得+1生命值。",
@@ -1699,7 +1623,6 @@
     },
     {
       "id": "BG20_HERO_101_Buddy",
-      "sourceId": "BG20_HERO_101_Buddy",
       "dbfId": 77851,
       "name": "幼年雷象",
       "text": "在你使用一张攻击力等同于生命值的随从牌后，获得+2/+2。",
@@ -1743,7 +1666,6 @@
     },
     {
       "id": "BG20_HERO_102_Buddy",
-      "sourceId": "BG20_HERO_102_Buddy",
       "dbfId": 77813,
       "name": "德拉诺什·萨鲁法尔",
       "text": "“为了部落！”还会使随从获得生命值。",
@@ -1766,7 +1688,6 @@
     },
     {
       "id": "BG20_HERO_103_Buddy",
-      "sourceId": "BG20_HERO_103_Buddy",
       "dbfId": 77478,
       "name": "亡首圣贤",
       "text": "在你获得一张鲜血宝石后，额外获得一张。",
@@ -1795,7 +1716,6 @@
     },
     {
       "id": "BG20_HERO_201_Buddy",
-      "sourceId": "BG20_HERO_201_Buddy",
       "dbfId": 77849,
       "name": "加德林大师",
       "text": "在你的回合结束时，本随从左侧的随从会复制本随从的攻击力。",
@@ -1821,7 +1741,6 @@
     },
     {
       "id": "BG20_HERO_202_Buddy",
-      "sourceId": "BG20_HERO_202_Buddy",
       "dbfId": 77514,
       "name": "雷·火掌",
       "text": "“风暴之力”会提供3个选项，而非2个。",
@@ -1844,7 +1763,6 @@
     },
     {
       "id": "BG20_HERO_242_Buddy",
-      "sourceId": "BG20_HERO_242_Buddy",
       "dbfId": 77790,
       "name": "科多兽宝宝",
       "text": "战吼：刷新鲍勃的酒馆，使其中的随从变为每个等级一个。",
@@ -1871,7 +1789,6 @@
     },
     {
       "id": "BG20_HERO_280_Buddy",
-      "sourceId": "BG20_HERO_280_Buddy",
       "dbfId": 77796,
       "name": "活体梦魇",
       "text": "在你购买一个随从后，鲍勃的酒馆中的随从在本回合中获得+2/+1。",
@@ -1912,7 +1829,6 @@
     },
     {
       "id": "BG20_HERO_282_Buddy",
-      "sourceId": "BG20_HERO_282_Buddy",
       "dbfId": 77878,
       "name": "怪物",
       "text": "在一个友方随从死亡后，获得其攻击力。",
@@ -1952,7 +1868,6 @@
     },
     {
       "id": "BG20_HERO_283_Buddy",
-      "sourceId": "BG20_HERO_283_Buddy",
       "dbfId": 77788,
       "name": "飞行训练师",
       "text": "你的航线效果会触发两次。",
@@ -1974,7 +1889,6 @@
     },
     {
       "id": "BG20_HERO_301_Buddy",
-      "sourceId": "BG20_HERO_301_Buddy",
       "dbfId": 77809,
       "name": "噩梦软浆怪",
       "text": "当你“吞噬”该随从时，将它的属性值吐到额外1个随从身上。",
@@ -1996,7 +1910,6 @@
     },
     {
       "id": "BG21_HERO_000_Buddy",
-      "sourceId": "BG21_HERO_000_Buddy",
       "dbfId": 77778,
       "name": "法莫斯队长",
       "text": "抉择：在本局对战的剩余时间内，“定罪”使随从额外获得+2攻击力；或者+2生命值。",
@@ -2022,7 +1935,6 @@
     },
     {
       "id": "BG21_HERO_010_Buddy",
-      "sourceId": "BG21_HERO_010_Buddy",
       "dbfId": 77870,
       "name": "典狱官塞尔沃特",
       "text": "在你的回合开始时，将你下一个对手的伙伴置入你的手牌。",
@@ -2052,7 +1964,6 @@
     },
     {
       "id": "BG21_HERO_020_Buddy",
-      "sourceId": "BG21_HERO_020_Buddy",
       "dbfId": 77872,
       "name": "副厨师长",
       "text": "每个回合你可以额外使用一次英雄技能。",
@@ -2077,7 +1988,6 @@
     },
     {
       "id": "BG21_HERO_030_Buddy",
-      "sourceId": "BG21_HERO_030_Buddy",
       "dbfId": 77874,
       "name": "载人飓风机甲",
       "text": "战吼：复制一个友方随从的亡语。",
@@ -2112,7 +2022,6 @@
     },
     {
       "id": "BG22_HERO_000_Buddy",
-      "sourceId": "BG22_HERO_000_Buddy",
       "dbfId": 77880,
       "name": "大钳蟹",
       "text": "在你的英雄技能造成伤害后，使相邻的随从获得等同于所造成伤害的属性值。",
@@ -2157,7 +2066,6 @@
     },
     {
       "id": "BG22_HERO_001_Buddy",
-      "sourceId": "BG22_HERO_001_Buddy",
       "dbfId": 77882,
       "name": "幽灵迅猛龙",
       "text": "在你唤起一种新的元素后，记住该元素。亡语：唤起记住的元素。",
@@ -2191,7 +2099,6 @@
     },
     {
       "id": "BG22_HERO_002_Buddy",
-      "sourceId": "BG22_HERO_002_Buddy",
       "dbfId": 77884,
       "name": "霜狼军官",
       "text": "复仇（2）：在本局对战的剩余时间内，鲍勃的酒馆中的随从获得+1攻击力。",
@@ -2227,7 +2134,6 @@
     },
     {
       "id": "BG22_HERO_003_Buddy",
-      "sourceId": "BG22_HERO_003_Buddy",
       "dbfId": 77886,
       "name": "雷矛军官",
       "text": "复仇（2）：在本局对战的剩余时间内，鲍勃的酒馆中的随从获得+1生命值。",
@@ -2263,7 +2169,6 @@
     },
     {
       "id": "BG22_HERO_004_Buddy",
-      "sourceId": "BG22_HERO_004_Buddy",
       "dbfId": 77888,
       "name": "瓦尔登的水波勇士",
       "text": "好事成霜还会使这两个随从获得等同于你的酒馆等级的属性值。",
@@ -2288,7 +2193,6 @@
     },
     {
       "id": "BG22_HERO_007_Buddy",
-      "sourceId": "BG22_HERO_007_Buddy",
       "dbfId": 77894,
       "name": "皇家守护者",
       "text": "每当你对一个不同的随从施放塑造法术的法术时，还会对本随从施放。",
@@ -2328,7 +2232,6 @@
     },
     {
       "id": "BG22_HERO_200_Buddy",
-      "sourceId": "BG22_HERO_200_Buddy",
       "dbfId": 82600,
       "name": "潜水清扫机",
       "text": "在你使用一张机械牌后，获得+2/+2。",
@@ -2372,7 +2275,6 @@
     },
     {
       "id": "BG22_HERO_201_Buddy",
-      "sourceId": "BG22_HERO_201_Buddy",
       "dbfId": 82604,
       "name": "水下大厨",
       "text": "战吼：随机将等级1，3和5的各一张随从牌置入你的手牌。",
@@ -2400,7 +2302,6 @@
     },
     {
       "id": "BG22_HERO_305_Buddy",
-      "sourceId": "BG22_HERO_305_Buddy",
       "dbfId": 77890,
       "name": "雏龙群",
       "text": "每当你召唤一条雏龙，永久获得+2/+2。",
@@ -2445,7 +2346,6 @@
     },
     {
       "id": "BG23_HERO_201_Buddy",
-      "sourceId": "BG23_HERO_201_Buddy",
       "dbfId": 98635,
       "name": "塔穆佐",
       "text": "复仇（2）：使“触须”技能获得+1/+1。",
@@ -2486,7 +2386,6 @@
     },
     {
       "id": "BG23_HERO_303_Buddy",
-      "sourceId": "BG23_HERO_303_Buddy",
       "dbfId": 98656,
       "name": "蛙生",
       "text": "在你用“特邀侦探”猜中随从后，获得一张猜中的随从的原始版复制。",
@@ -2512,7 +2411,6 @@
     },
     {
       "id": "BG23_HERO_304_Buddy",
-      "sourceId": "BG23_HERO_304_Buddy",
       "dbfId": 101458,
       "name": "盘牙精英",
       "text": "在一个塑造法术随从出现在鲍勃的酒馆中后，获得其法术的一张复制。",
@@ -2548,7 +2446,6 @@
     },
     {
       "id": "BG23_HERO_305_Buddy",
-      "sourceId": "BG23_HERO_305_Buddy",
       "dbfId": 98650,
       "name": "垂滴的蜡烛巨龙",
       "text": "战吼：刷新鲍勃的酒馆，使其中的随从变为每个对手的战队中等级最高的随从。",
@@ -2577,7 +2474,6 @@
     },
     {
       "id": "BG23_HERO_306_Buddy",
-      "sourceId": "BG23_HERO_306_Buddy",
       "dbfId": 98660,
       "name": "纳萨诺斯·凋零者",
       "text": "战吼：移除一个友方随从。使其相邻随从获得其属性值。",
@@ -2612,7 +2508,6 @@
     },
     {
       "id": "BG24_HERO_100_Buddy",
-      "sourceId": "BG24_HERO_100_Buddy",
       "dbfId": 101435,
       "name": "阴蔽的权贵",
       "text": "战吼：发现一个任务。完成该任务即可获得一袋8枚装的铸币。",
@@ -2636,7 +2531,6 @@
     },
     {
       "id": "BG24_HERO_204_Buddy",
-      "sourceId": "BG24_HERO_204_Buddy",
       "dbfId": 101973,
       "name": "强化医疗机",
       "text": "鲍勃的酒馆中具有嘲讽，复生，风怒或圣盾的随从，每有其中一种效果，便具有+2/+2。",
@@ -2671,7 +2565,6 @@
     },
     {
       "id": "BG25_HERO_100_Buddy",
-      "sourceId": "BG25_HERO_100_Buddy",
       "dbfId": 101442,
       "name": "烂肠",
       "text": "亡语：随机召唤一个亡灵造物。",
@@ -2706,7 +2599,6 @@
     },
     {
       "id": "BG25_HERO_103_Buddy",
-      "sourceId": "BG25_HERO_103_Buddy",
       "dbfId": 101459,
       "name": "阴暗构造体",
       "text": "在一个友方随从死亡后，使其相邻随从获得+1/+1。",
@@ -2749,7 +2641,6 @@
     },
     {
       "id": "BG25_HERO_105_Buddy",
-      "sourceId": "BG25_HERO_105_Buddy",
       "dbfId": 101349,
       "name": "星探",
       "text": "战吼：使一个伙伴变为金色。",
@@ -2778,7 +2669,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_01_Buddy",
-      "sourceId": "TB_BaconShop_HERO_01_Buddy",
       "dbfId": 77479,
       "name": "军情七处斥候",
       "text": "在你购买一个随从后，获得+1/+1。",
@@ -2816,7 +2706,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_02_Buddy",
-      "sourceId": "TB_BaconShop_HERO_02_Buddy",
       "dbfId": 77494,
       "name": "迦拉克隆的使徒",
       "text": "战吼：将鲍勃的酒馆中的随从替换为更高等级的随从。",
@@ -2844,7 +2733,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_08_Buddy",
-      "sourceId": "TB_BaconShop_HERO_08_Buddy",
       "dbfId": 77626,
       "name": "日蚀伊利达雷",
       "text": "你的第一个攻击的随从获得仅在一次攻击中有效的“攻击时具有免疫”。",
@@ -2880,7 +2768,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_10_Buddy",
-      "sourceId": "TB_BaconShop_HERO_10_Buddy",
       "dbfId": 77847,
       "name": "锈水大亨",
       "text": "抉择：在本回合中你每花一枚铸币，使一个随从获得+1攻击力；或者+1生命值。",
@@ -2908,7 +2795,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_11_Buddy",
-      "sourceId": "TB_BaconShop_HERO_11_Buddy",
       "dbfId": 77821,
       "name": "鲁西弗隆",
       "text": "你的回合结束效果会生效两次。",
@@ -2934,7 +2820,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_12_Buddy",
-      "sourceId": "TB_BaconShop_HERO_12_Buddy",
       "dbfId": 77843,
       "name": "鸽群领主",
       "text": "当鲍勃的酒馆中没有你的英雄技能对应的随从类型时，你刷新酒馆的消耗为（0）枚铸币。",
@@ -2956,7 +2841,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_14_Buddy",
-      "sourceId": "TB_BaconShop_HERO_14_Buddy",
       "dbfId": 77629,
       "name": "长者塔格瓦格",
       "text": "战吼：你每控制一个随从类型的随从，便获得1枚铸币。",
@@ -2986,7 +2870,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_15_Buddy",
-      "sourceId": "TB_BaconShop_HERO_15_Buddy",
       "dbfId": 77495,
       "name": "走失的卡尔",
       "text": "在你使用你的英雄技能后，使你的圣盾随从获得+2攻击力。",
@@ -3025,7 +2908,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_16_Buddy",
-      "sourceId": "TB_BaconShop_HERO_16_Buddy",
       "dbfId": 77774,
       "name": "零食商人",
       "text": "在你的回合结束时，使你的等级3的随从获得+1/+2。",
@@ -3061,7 +2943,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_17_Buddy",
-      "sourceId": "TB_BaconShop_HERO_17_Buddy",
       "dbfId": 77805,
       "name": "源质松鼠炸弹",
       "text": "亡语：在本场战斗中每有一个你的机械死亡，随机对一个敌方随从造成2点伤害。",
@@ -3096,7 +2977,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_18_Buddy",
-      "sourceId": "TB_BaconShop_HERO_18_Buddy",
       "dbfId": 77815,
       "name": "海象人海盗",
       "text": "战吼：在本局对战中你每使用过一张海盗牌，使一个随从获得+1/+1。",
@@ -3136,7 +3016,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_21_Buddy",
-      "sourceId": "TB_BaconShop_HERO_21_Buddy",
       "dbfId": 77839,
       "name": "街头魔术师",
       "text": "亡语：随机将一个奥秘置入战场。",
@@ -3166,7 +3045,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_22_Buddy",
-      "sourceId": "TB_BaconShop_HERO_22_Buddy",
       "dbfId": 77841,
       "name": "阿尔福斯",
       "text": "在一个友方随从复生后，使其获得本随从的攻击力。",
@@ -3208,7 +3086,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_23_Buddy",
-      "sourceId": "TB_BaconShop_HERO_23_Buddy",
       "dbfId": 77827,
       "name": "污物投掷者",
       "text": "在你使用一张随从牌后，在鲍勃的酒馆中添加一个战吼随从。使其获得+2/+2。",
@@ -3249,7 +3126,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_25_Buddy",
-      "sourceId": "TB_BaconShop_HERO_25_Buddy",
       "dbfId": 77510,
       "name": "破土杂兵",
       "text": "每当你的英雄即将受到伤害时，改为本随从获得+2/+2。（本回合还剩2次。）",
@@ -3279,7 +3155,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_27_Buddy",
-      "sourceId": "TB_BaconShop_HERO_27_Buddy",
       "dbfId": 77724,
       "name": "解冻的勇士",
       "text": "在你的回合结束时，随机将鲍勃的酒馆中一个已被冻结的随从置入你的手牌。",
@@ -3307,7 +3182,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_28_Buddy",
-      "sourceId": "TB_BaconShop_HERO_28_Buddy",
       "dbfId": 77507,
       "name": "发条助手",
       "text": "战吼：发现一张更高等级的随从牌。",
@@ -3341,7 +3215,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_29_Buddy",
-      "sourceId": "TB_BaconShop_HERO_29_Buddy",
       "dbfId": 77475,
       "name": "克苏恩的触手",
       "text": "在一个不同的友方随从获得属性值后，直到下个回合，获得+1/+1。",
@@ -3383,7 +3256,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_33_Buddy",
-      "sourceId": "TB_BaconShop_HERO_33_Buddy",
       "dbfId": 77837,
       "name": "混合体",
       "text": "每当你的融合怪获得属性值时，本随从也会获得。",
@@ -3431,7 +3303,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_34_Buddy",
-      "sourceId": "TB_BaconShop_HERO_34_Buddy",
       "dbfId": 77817,
       "name": "迷你憎恶",
       "text": "战吼：你的英雄每缺失一点生命值，使一个随从获得+1生命值。",
@@ -3468,7 +3339,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_35_Buddy",
-      "sourceId": "TB_BaconShop_HERO_35_Buddy",
       "dbfId": 77853,
       "name": "尤格-萨隆侍战者",
       "text": "当你出售本随从时，转动尤格-萨隆的命运之轮。",
@@ -3499,7 +3369,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_36_Buddy",
-      "sourceId": "TB_BaconShop_HERO_36_Buddy",
       "dbfId": 77477,
       "name": "帽商艾舍尔",
       "text": "在你出售一个随从后，获得+1/+1。",
@@ -3538,7 +3407,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_37_Buddy",
-      "sourceId": "TB_BaconShop_HERO_37_Buddy",
       "dbfId": 77798,
       "name": "基尔里克",
       "text": "嘲讽，亡语：随机将一张恶魔牌置入你的手牌。",
@@ -3577,7 +3445,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_38_Buddy",
-      "sourceId": "TB_BaconShop_HERO_38_Buddy",
       "dbfId": 77508,
       "name": "疯狂的猴子",
       "text": "在你喂给随从香蕉后，使其获得+1/+1。",
@@ -3621,7 +3488,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_39_Buddy",
-      "sourceId": "TB_BaconShop_HERO_39_Buddy",
       "dbfId": 77819,
       "name": "泰坦守护者",
       "text": "每当一个不同的友方随从获得生命值时，本随从也会获得。",
@@ -3660,7 +3526,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_40_Buddy",
-      "sourceId": "TB_BaconShop_HERO_40_Buddy",
       "dbfId": 77831,
       "name": "“威武战驹”麦克斯韦",
       "text": "战吼：将你的英雄技能对应的伙伴置入你的手牌。",
@@ -3692,7 +3557,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_41_Buddy",
-      "sourceId": "TB_BaconShop_HERO_41_Buddy",
       "dbfId": 77825,
       "name": "高级探墓员",
       "text": "嘲讽。亡语：使你最右边的随从变成金色。",
@@ -3728,7 +3592,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_42_Buddy",
-      "sourceId": "TB_BaconShop_HERO_42_Buddy",
       "dbfId": 77484,
       "name": "初级导航员",
       "text": "战吼：使“探险者领队”消耗的铸币减少（2）枚。",
@@ -3756,7 +3619,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_43_Buddy",
-      "sourceId": "TB_BaconShop_HERO_43_Buddy",
       "dbfId": 77784,
       "name": "布莱恩的宝贝蛋",
       "text": "嘲讽。亡语：随机将一张战吼随从牌置入你的手牌，并召唤一个它的复制。",
@@ -3792,7 +3654,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_45_Buddy",
-      "sourceId": "TB_BaconShop_HERO_45_Buddy",
       "dbfId": 77470,
       "name": "铁杆匪徒",
       "text": "每场战斗中，在你消灭第二个随从后，获得一张它的原始版复制。",
@@ -3829,7 +3690,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_49_Buddy",
-      "sourceId": "TB_BaconShop_HERO_49_Buddy",
       "dbfId": 77803,
       "name": "玛格努斯·法力风暴",
       "text": "在你购买一个随从后，在鲍勃的酒馆中添加一个相同等级的随从。",
@@ -3866,7 +3726,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_50_Buddy",
-      "sourceId": "TB_BaconShop_HERO_50_Buddy",
       "dbfId": 77835,
       "name": "老练的猎人",
       "text": "在你的回合开始时，将你上一个对手的伙伴置入你的手牌。",
@@ -3895,7 +3754,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_52_Buddy",
-      "sourceId": "TB_BaconShop_HERO_52_Buddy",
       "dbfId": 77782,
       "name": "女伯爵希奈丝特拉",
       "text": "你的随从获得+3攻击力。",
@@ -3924,7 +3782,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_53_Buddy",
-      "sourceId": "TB_BaconShop_HERO_53_Buddy",
       "dbfId": 77855,
       "name": "踏梦者瓦莉瑟瑞娅",
       "text": "鲍勃的酒馆中的龙获得+3/+3。",
@@ -3960,7 +3817,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_55_Buddy",
-      "sourceId": "TB_BaconShop_HERO_55_Buddy",
       "dbfId": 77786,
       "name": "闪鳍预言者",
       "text": "战吼：将鲍勃的酒馆中的随从变形成为相同等级的鱼人。",
@@ -3992,7 +3848,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_56_Buddy",
-      "sourceId": "TB_BaconShop_HERO_56_Buddy",
       "dbfId": 77448,
       "name": "瓦拉斯塔兹",
       "text": "战吼：随机将一张你的酒馆等级的龙牌置入你的手牌。",
@@ -4028,7 +3883,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_57_Buddy",
-      "sourceId": "TB_BaconShop_HERO_57_Buddy",
       "dbfId": 77512,
       "name": "克罗米",
       "text": "在本回合中每刷新一次，鲍勃的酒馆中的随从获得+1/+1。",
@@ -4061,7 +3915,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_58_Buddy",
-      "sourceId": "TB_BaconShop_HERO_58_Buddy",
       "dbfId": 77723,
       "name": "魔枢领主",
       "text": "“奥术变易”会将随从随机替换为高一级的随从。",
@@ -4083,7 +3936,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_59_Buddy",
-      "sourceId": "TB_BaconShop_HERO_59_Buddy",
       "dbfId": 77468,
       "name": "恶魔猎手斯克里布",
       "text": "在你购买一个随从后，你下一次刷新酒馆的消耗为（0）枚铸币。",
@@ -4117,7 +3969,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_60_Buddy",
-      "sourceId": "TB_BaconShop_HERO_60_Buddy",
       "dbfId": 77794,
       "name": "炽手百夫长",
       "text": "在“翠绿魔珠”触发后，使你手牌中和场上的随从获得+1/+1。",
@@ -4139,7 +3990,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_62_Buddy",
-      "sourceId": "TB_BaconShop_HERO_62_Buddy",
       "dbfId": 77800,
       "name": "暗影守望者",
       "text": "战吼：你的下一个英雄技能会使目标变成金色，且唤醒加快1回合。",
@@ -4167,7 +4017,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_64_Buddy",
-      "sourceId": "TB_BaconShop_HERO_64_Buddy",
       "dbfId": 77472,
       "name": "达戈维克·黏趾",
       "text": "在你的回合结束时，随机使一个友方金色随从获得+5/+5。",
@@ -4206,7 +4055,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_67_Buddy",
-      "sourceId": "TB_BaconShop_HERO_67_Buddy",
       "dbfId": 77776,
       "name": "狂暴的选手",
       "text": "在你使用“变废为宝”后，获得等同于被移除随从等级的铸币。",
@@ -4228,7 +4076,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_68_Buddy",
-      "sourceId": "TB_BaconShop_HERO_68_Buddy",
       "dbfId": 77833,
       "name": "鲨鱼饵",
       "text": "战吼：复原你的英雄技能。",
@@ -4256,7 +4103,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_702_Buddy",
-      "sourceId": "TB_BaconShop_HERO_702_Buddy",
       "dbfId": 98690,
       "name": "渊誓囚魂者",
       "text": "亡语：随机召唤3个等级1的随从。",
@@ -4292,7 +4138,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_70_Buddy",
-      "sourceId": "TB_BaconShop_HERO_70_Buddy",
       "dbfId": 77807,
       "name": "小克",
       "text": "在你的回合开始时，获得生命值最低的对手的战队中的一个原始版随从。",
@@ -4324,7 +4169,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_71_Buddy",
-      "sourceId": "TB_BaconShop_HERO_71_Buddy",
       "dbfId": 77792,
       "name": "詹迪斯的学徒",
       "text": "在你交换随从后，使它们获得等同于你的酒馆等级的属性值。",
@@ -4346,7 +4190,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_72_Buddy",
-      "sourceId": "TB_BaconShop_HERO_72_Buddy",
       "dbfId": 77511,
       "name": "巴罗夫的扈从",
       "text": "在你使用一张“铸币”后，获得1枚铸币。",
@@ -4382,7 +4225,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_74_Buddy",
-      "sourceId": "TB_BaconShop_HERO_74_Buddy",
       "dbfId": 77493,
       "name": "常青绿植",
       "text": "在你的回合结束时，随机将一张你的等级的随从牌置入你的手牌。",
@@ -4413,7 +4255,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_75_Buddy",
-      "sourceId": "TB_BaconShop_HERO_75_Buddy",
       "dbfId": 77823,
       "name": "护灯人",
       "text": "在你的回合结束时，随机使一个友方随从获得等同于你的酒馆等级的属性值。",
@@ -4445,7 +4286,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_76_Buddy",
-      "sourceId": "TB_BaconShop_HERO_76_Buddy",
       "dbfId": 77447,
       "name": "空气之灵",
       "text": "亡语：随机使一个友方随从获得风怒，圣盾和嘲讽。",
@@ -4485,7 +4325,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_78_Buddy",
-      "sourceId": "TB_BaconShop_HERO_78_Buddy",
       "dbfId": 77780,
       "name": "冰雪元素",
       "text": "每当酒馆刷新时，鲍勃总会额外提供一个冻结的元素。",
@@ -4517,7 +4356,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_90_Buddy",
-      "sourceId": "TB_BaconShop_HERO_90_Buddy",
       "dbfId": 77829,
       "name": "布尔斯",
       "text": "在你发现一个随从后，使其获得+4/+4并使此效果+1/+1。",
@@ -4553,7 +4391,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_91_Buddy",
-      "sourceId": "TB_BaconShop_HERO_91_Buddy",
       "dbfId": 77859,
       "name": "弗里斯杰",
       "text": "战吼：发现一个你只有一个的随从的原始版复制。",
@@ -4589,7 +4426,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_92_Buddy",
-      "sourceId": "TB_BaconShop_HERO_92_Buddy",
       "dbfId": 77857,
       "name": "亚煞极幼体",
       "text": "每当你召唤一个当前酒馆等级的随从时，使其获得+4/+4。",
@@ -4654,7 +4490,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_93_Buddy",
-      "sourceId": "TB_BaconShop_HERO_93_Buddy",
       "dbfId": 77811,
       "name": "恩佐斯幼体",
       "text": "战吼：使一个友方亡语随从变成金色。",
@@ -4685,7 +4520,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_94_Buddy",
-      "sourceId": "TB_BaconShop_HERO_94_Buddy",
       "dbfId": 77845,
       "name": "奖券收集者",
       "text": "当你出售本随从时，从下一个奖励回合中发现一个暗月奖品。",
@@ -4713,7 +4547,6 @@
     },
     {
       "id": "TB_BaconShop_HERO_95_Buddy",
-      "sourceId": "TB_BaconShop_HERO_95_Buddy",
       "dbfId": 77502,
       "name": "游荡树人",
       "text": "每当你召唤一个嘲讽随从时，使其获得+2/+2。",
@@ -5778,7 +5611,11 @@
       "id": "TB_BaconShop_HP_080t",
       "dbfId": 94063,
       "name": "补贴铸币",
-      "text": "获得1枚铸币。（你的对手没有随从。）"
+      "text": "获得1枚铸币。（你的对手没有随从。）",
+      "action": {
+        "kind": "gold",
+        "value": 1
+      }
     },
     {
       "id": "TB_BaconShop_HP_101t2",

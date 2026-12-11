@@ -401,7 +401,6 @@
     "BT_703t",
     "GIL_616t",
     "GIL_616t2",
-    "TB_BaconShop_HP_022t",
     "TB_BaconShop_HP_033t",
     "TB_BaconShop_HP_105t"
   ],
@@ -18924,43 +18923,6 @@
         "BATTLECRY"
       ],
       "baseHeroDbfId": 58027
-    },
-    {
-      "id": "TB_BaconShop_HP_022t",
-      "dbfId": 76964,
-      "type": "MINION",
-      "set": "BATTLEGROUNDS",
-      "name": "沙德灵",
-      "nameEn": "Shudderling",
-      "text": "<b>战吼：</b>重复在本局对战中你所使用过的所有其他卡牌的<b>战吼</b>效果<i>（目标随机而定）</i>。",
-      "textEn": "[x]<b>Battlecry:</b> Repeat all other\n<b>Battlecries</b> from cards you\nplayed this game <i>(targets\nchosen randomly)</i>.",
-      "attack": 1,
-      "health": 1,
-      "tier": 1,
-      "cost": 1,
-      "mechanics": [
-        "BATTLECRY"
-      ],
-      "premiumDbfId": 76965
-    },
-    {
-      "id": "TB_BaconShop_HP_022t_G",
-      "dbfId": 76965,
-      "type": "MINION",
-      "set": "BATTLEGROUNDS",
-      "name": "沙德灵",
-      "nameEn": "Shudderling",
-      "text": "<b>战吼：</b>重复在本局对战中你所使用过的所有其他卡牌的<b>战吼</b>效果，触发两次<i>（目标随机而定）</i>。",
-      "textEn": "[x]<b>Battlecry:</b> Repeat all other\n<b>Battlecries</b> from cards you\n played this game twice\n<i>     (targets chosen randomly)</i>.  ",
-      "attack": 2,
-      "health": 2,
-      "tier": 1,
-      "cost": 1,
-      "mechanics": [
-        "BATTLECRY"
-      ],
-      "golden": true,
-      "normalDbfId": 76964
     },
     {
       "id": "TB_BaconShop_HP_024",

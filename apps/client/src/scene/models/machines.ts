@@ -24,19 +24,26 @@ const topRing: Point = [-Math.PI / 2, 0, 0]
 const patrolChevron = [[-1, 1], [0, 0.1], [1, 1], [0.92, -0.03], [0, -1], [-0.92, -0.03]] as const
 
 function bolts(s: Sculpt, part: Group, points: readonly Point[], radius = 0.036, rotation = frontDisc): void {
-  for (const point of points) s.disc(part, brass, point, [radius * 0.78, radius, radius * 0.62], rotation, 'trim')
+  const hex = [[-1, 0], [-0.5, 0.866], [0.5, 0.866], [1, 0], [0.5, -0.866], [-0.5, -0.866]] as const
+  for (const point of points) {
+    const fastener = s.group(part, point, rotation)
+    const spin = (point[0] * 3.1 + point[2] * 1.7) % 1.05
+    s.disc(fastener, iron, [0, 0, 0], [radius * 1.01, radius * 1.14, radius * 0.22], undefined, 'metal')
+    s.relief(fastener, brass, hex.map(([x, y]) => [x * radius * 0.83, y * radius * 0.83]), radius * 0.29,
+      [0, -radius * 0.23, 0], [-Math.PI / 2, spin, 0], 'trim')
+  }
 }
 
 function optic(s: Sculpt, part: Group, position: Point, radius: number, light: number, rotation?: Point): void {
   const socket = s.group(part, position, rotation)
   s.lathe(socket, recess, [0, 0, 0], [[0, -0.28], [1.10, -0.28], [1.10, -0.09], [0.99, 0.24],
     [0.75, 0.24], [0.65, 0.10], [0, 0.10]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'metal')
-  s.lathe(socket, steel, [0, 0, 0], [[0.99, 0.17], [0.98, 0.32], [0.88, 0.41], [0.76, 0.39],
-    [0.71, 0.23]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'trim')
-  s.lathe(socket, light, [0, 0, 0], [[0.63, 0.12], [0.63, 0.31], [0.49, 0.46], [0.28, 0.54],
-    [0, 0.56]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'glow')
-  s.facet(socket, 0xfff5e3, [-radius * 0.18, radius * 0.23, radius * 0.50],
-    [radius * 0.26, radius * 0.088, radius * 0.058], [0, 0, 0.47], 'glow')
+  s.lathe(socket, steel, [0, 0, 0], [[0.99, 0.17], [0.98, 0.35], [0.88, 0.48], [0.75, 0.46],
+    [0.66, 0.25]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'trim')
+  s.lathe(socket, light, [0, 0, 0], [[0.61, 0.12], [0.61, 0.22], [0.43, 0.34], [0.23, 0.39],
+    [0, 0.41]].map(([r, z]) => [r * radius, z * radius]), frontDisc, 'glow')
+  s.facet(socket, 0xfff5e3, [-radius * 0.16, radius * 0.19, radius * 0.39],
+    [radius * 0.19, radius * 0.061, radius * 0.036], [0, 0, 0.47], 'glow')
 }
 
 function grille(s: Sculpt, part: Group, position: Point, width: number, height: number, rotation?: Point): void {
@@ -47,9 +54,9 @@ function grille(s: Sculpt, part: Group, position: Point, width: number, height: 
   s.relief(vent, recess, outline.map(([x, y]) => [x * width * 0.89, y * height * 0.79]), 0.017, [0, 0, 0.036])
   for (const row of [-1, 0, 1]) {
     const half = width * (row === 0 ? 0.412 : 0.375)
-    const lip = height * 0.055
-    s.relief(vent, steel, [[-half, -lip], [half, -lip], [half * 0.92, lip], [-half * 0.92, lip]],
-      0.014, [0, row * height * 0.232, 0.050], [-0.45, 0, 0], 'metal')
+    const lip = height * 0.075
+    s.relief(vent, steel, [[-half, -lip], [half, -lip], [half * 0.92, lip], [-half * 0.94, lip * 0.85]],
+      0.020, [0, row * height * 0.243, 0.053], [-0.51, 0, 0], 'metal')
   }
 }
 
@@ -206,6 +213,11 @@ export const machines: Record<string, Blueprint> = {
       s.bevel(root, red, [0, 0.93, -0.32], [1.04, 0.62, 0.96], [-0.09, 0, 0], 'metal')
       s.bevel(root, brass, [0, 1.25, -0.34], [1.04, 0.10, 0.86], [-0.09, 0, 0], 'trim')
       s.bevel(root, iron, [-0.10, 1.37, -0.34], [0.65, 0.20, 0.58], undefined, 'metal')
+      const bumper = [[-0.52, 0.095], [0.52, 0.115], [0.62, 0.022], [0.58, -0.11], [0.333, -0.17],
+        [-0.34, -0.18], [-0.62, -0.106], [-0.64, 0.016]] as const
+      s.relief(root, iron, bumper, 0.13, [0, 0.54, 0.575], [-0.18, 0.02, 0], 'metal')
+      s.relief(root, steel, bumper.map(([x, y]) => [x * 0.94, y * 0.71]), 0.034, [0, 0.516, 0.644], [-0.18, 0.02, 0], 'metal')
+      bolts(s, root, [[-0.47, 0.558, 0.669], [0.45, 0.558, 0.647]], 0.04)
       grille(s, root, [-0.13, 1.11, 0.181], 0.55, 0.23)
       optic(s, root, [-0.44, 0.87, 0.248], 0.10, amber)
       bolts(s, root, [[-0.43, 1.31, 0.095], [0.43, 1.31, 0.095]])

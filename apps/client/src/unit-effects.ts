@@ -33,13 +33,11 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   onAllyDeath: ['友方阵亡', 'violet'],
   onAllyKill: ['友方击杀', 'gold'],
   onShieldLost: ['失去圣盾时', 'shield'],
-  overkill: ['超杀', 'slash'],
   reborn: ['复生', 'mint'],
   cleave: ['横扫', 'slash'],
   windfury: ['风怒', 'wind'],
   poisonous: ['剧毒', 'poison'],
   shield: ['圣盾抵挡', 'shield'],
-  attackMultiplier: ['攻击力倍增', 'gold'],
   attackTarget: ['锁定弱敌', 'steel'],
   aura: ['光环', 'green'],
   heroImmune: ['英雄免疫', 'shield'],
@@ -48,11 +46,9 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   turnStart: ['回合开始', 'mint'],
   turnEnd: ['回合结束', 'violet'],
   discover: ['发现', 'ice'],
-  adapt: ['进化', 'green'],
   magnetic: ['磁力合体', 'steel'],
   sell: ['出售效果', 'gold'],
   transform: ['变形', 'violet'],
-  summonMultiplier: ['额外召唤', 'ice'],
   battlecryMultiplier: ['额外战吼', 'gold'],
   deathrattleMultiplier: ['额外亡语', 'violet'],
   avenge: ['复仇', 'violet'],
@@ -82,13 +78,10 @@ export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
     return { ...look, label: '恢复圣盾' }
   }
   const definition = units[effect.unitId]
-  const rawId = definition?.sourceId ?? effect.unitId
   if (effect.trigger === 'windfury' && effect.golden && definition?.goldenKeywords?.includes('megaWindfury')) {
     return { ...look, label: '超级风怒' }
   }
-  if (effect.outcome === 'damage' && rawId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
-  if (effect.outcome === 'damage' && (rawId === 'BOT_606' || rawId === 'BG_BOT_606')) return { ...palettes.fire, label }
-  if (effect.outcome === 'damage' && (rawId === 'FP1_024' || rawId === 'BG_FP1_024')) return { color: '#bc95fa', pattern: 'flare', label }
+  if (effect.outcome === 'damage' && effect.unitId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
   return { ...look, label }
 }
 

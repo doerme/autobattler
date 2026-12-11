@@ -3,38 +3,22 @@ import type { FastifyBaseLogger } from 'fastify'
 import type { MatchState } from '@autobattler/game-core'
 import type { BattleView, Receipt } from '@autobattler/protocol'
 
-export interface RoomVersions {
+export type RoomSeat = { kind: 'ai' } | { kind: 'human'; tokenHash?: string; inviteHash?: string }
+
+export interface StoredRoom {
+  roomId: string
+  seed: number
   protocolVersion: number
   rulesVersion: string
   contentVersion: string
-}
-
-interface RoomProvenance extends RoomVersions {
-  seed: number
-}
-
-export type RoomSeat = { kind: 'ai' } | { kind: 'human'; tokenHash?: string; inviteHash?: string }
-
-export interface StoredRoom extends RoomProvenance {
-  roomId: string
   seats: RoomSeat[]
   state: MatchState | null
   receipts: { seat: number; receipt: Receipt }[]
-  replay: { round: number; battles: BattleView[]; versions?: RoomVersions }[]
+  replay: { round: number; battles: BattleView[] }[]
 }
-
-interface PreviousRoom extends Partial<RoomProvenance> {
-  roomId: string
-  tokenHash: string
-  state: Omit<MatchState, 'players'> & { players: Omit<MatchState['players'][number], 'kind' | 'ready'>[] }
-  receipts: Receipt[]
-  replay: { round: number; battle: BattleView }[]
-}
-
-export type PersistedRoom = StoredRoom | PreviousRoom
 
 export interface RoomStore {
-  load(): Promise<PersistedRoom[]>
+  load(): Promise<StoredRoom[]>
   save(room: StoredRoom): Promise<void>
   close(): Promise<void>
 }
@@ -51,7 +35,7 @@ export function createPostgresStore(connectionString: string, log: FastifyBaseLo
           payload jsonb NOT NULL
         )
       `)
-      const { rows } = await pool.query<{ payload: PersistedRoom }>('SELECT payload FROM autobattler_rooms')
+      const { rows } = await pool.query<{ payload: StoredRoom }>('SELECT payload FROM autobattler_rooms')
       return rows.map(row => row.payload)
     },
     async save(room) {

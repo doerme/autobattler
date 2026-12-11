@@ -2,7 +2,7 @@ import { units } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, UnitEffect, UnitView } from '@autobattler/protocol'
 import {
-  ACESFilmicToneMapping, Box3, Color, Group, MathUtils, Mesh, MeshBasicMaterial, OctahedronGeometry,
+  ACESFilmicToneMapping, Box3, Color, Fog, Group, MathUtils, Mesh, MeshBasicMaterial, OctahedronGeometry,
   OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
@@ -12,7 +12,7 @@ import { Character, CharacterLibrary, disposeVisualResources } from './scene/cha
 import { EffectLayer } from './scene/effect-layer'
 import type { EffectAnchor } from './scene/effect-layer'
 import { setUnitRace, unitCardText, unitName } from './presentation'
-import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, LEGACY_HOLD_MS, LEGACY_TRAVEL_MS } from './scene/battle-presentation'
+import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './scene/battle-presentation'
 import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
 import { HeroStage } from './scene/hero-stage'
 import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackUnitStats } from './stat-display'
@@ -90,7 +90,7 @@ const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
 const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
-  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, attackMultiplier: 0.24, cleave: 0.38,
+  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, cleave: 0.38,
   onAttack: 0.25, onAttacked: 0.36, frenzy: 0.49, afterAttack: 0.54, avenge: 0.58,
   deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68,
 }
@@ -117,8 +117,7 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
       outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
     }
   }
-  const finish = options.heroStrike ? 'hero' : options.impact ? 'legacy' : 'none'
-  const { intro, beatMs, impactAt, duration, scale } = battleTiming(attacks.length, options.windowMs, finish)
+  const { intro, beatMs, impactAt, duration, scale } = battleTiming(attacks.length, options.windowMs, !!options.impact)
   const cues = outcomes.map(({ beat, event, offset: within }) => ({
     time: intro + (beat + within) * beatMs,
     beatMs,
@@ -142,7 +141,7 @@ export class BattleScene {
   private readonly arena: ReturnType<typeof createArena>
   private readonly labels: HTMLDivElement
   private readonly effects: EffectLayer
-  private readonly heroes = new HeroStage()
+  private readonly heroes: HeroStage
   private resolvedStrike?: PlayerImpact
   private readonly selection = makeRing(0.795, 0.90, 0x9beaff, 0.91)
   private readonly goldRing = makeRing(0.735, 0.758, 0xf7c56c, 0.94)
@@ -200,7 +199,6 @@ export class BattleScene {
   private readonly onSlot: (slot?: number) => void
   private readonly reducedMotion: MediaQueryList
   private readonly onHeroAnchors?: (near?: ProjectedHero, far?: ProjectedHero) => void
-  private theme?: ArenaTheme
   private width = 0
   private height = 0
   private speed = 1
@@ -209,20 +207,23 @@ export class BattleScene {
   private combat = false
   private playback?: Playback
 
-  constructor(host: HTMLElement, onSlot: (slot?: number) => void, reducedMotion: MediaQueryList,
+  constructor(host: HTMLElement, theme: ArenaTheme, onSlot: (slot?: number) => void, reducedMotion: MediaQueryList,
     onHeroAnchors?: (near?: ProjectedHero, far?: ProjectedHero) => void) {
     this.host = host
     this.onSlot = onSlot
     this.reducedMotion = reducedMotion
     this.onHeroAnchors = onHeroAnchors
     const canvas = document.createElement('canvas')
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
+    this.renderer = new WebGLRenderer({ canvas, antialias: true })
     this.renderer.outputColorSpace = SRGBColorSpace
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
 
-    this.arena = createArena()
+    this.arena = createArena(theme)
+    this.heroes = new HeroStage(theme)
+    this.scene.fog = new Fog(theme.fog, 26, 59)
+    this.renderer.setClearColor(theme.fog, 1)
     this.scene.add(this.arena.group, this.heroes.group, this.selection, ...this.playTargets)
     this.selection.visible = false
     this.camera.position.set(3.82, 14.2, 20)
@@ -243,12 +244,6 @@ export class BattleScene {
     this.observer.observe(host)
     this.resize()
     this.frameId = requestAnimationFrame(this.frame)
-  }
-
-  setTheme(theme: ArenaTheme): void {
-    if (this.disposed || theme === this.theme) return
-    this.theme = theme
-    this.arena.setTheme(theme)
   }
 
   setBoard(board: Array<UnitView | null>, selectedSlot?: number, offers: Array<UnitView | null> = [],
@@ -730,26 +725,14 @@ export class BattleScene {
     playback.onImpact(playback.impact, animate)
   }
 
-  private drawPlayerImpact(playback: Playback, time: number): void {
+  private drawHeroStrike(playback: Playback, time: number): void {
     const impact = playback.impact
-    if (!impact || playback.reduced || this.reducedMotion.matches) return
+    if (!impact || !playback.heroStrike || playback.reduced || this.reducedMotion.matches) return
     const sinceImpact = (time - impact.at) / playback.scale
+    if (sinceImpact < -(HERO_WINDUP_MS + HERO_TRAVEL_MS) || sinceImpact >= HERO_RECOVERY_MS) return
+    const shot = this.heroes.strike(impact, this.projectHero)
     const scale = this.width / (this.camera.right - this.camera.left) * this.camera.zoom
-    if (playback.heroStrike) {
-      if (sinceImpact < -(HERO_WINDUP_MS + HERO_TRAVEL_MS) || sinceImpact >= HERO_RECOVERY_MS) return
-      const shot = this.heroes.strike(impact, this.projectHero)
-      if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact)
-      return
-    }
-    if (sinceImpact < -LEGACY_TRAVEL_MS || sinceImpact >= LEGACY_HOLD_MS) return
-
-    const source = new Vector3(0, PAD_Y, impact.near ? -ROW_DEPTH : ROW_DEPTH)
-    const target = new Vector3(0, PAD_Y, impact.near ? ROW_DEPTH : -ROW_DEPTH)
-    this.effects.drawPlayerImpact(
-      this.project(source, 1.16), this.project(target, 1.16), this.project(target, 0.05), scale,
-      sinceImpact < 0 ? sinceImpact / LEGACY_TRAVEL_MS : sinceImpact / LEGACY_HOLD_MS,
-      impact,
-    )
+    if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact)
   }
 
   private positionAt(actor: Actor, time: number, output: Vector3): Vector3 {
@@ -829,7 +812,7 @@ export class BattleScene {
     for (const actor of this.retiring.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
     if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
     this.effects.draw(now, time, this.width / (this.camera.right - this.camera.left) * 0.88, this.projectEffect)
-    if (playback) this.drawPlayerImpact(playback, time)
+    if (playback) this.drawHeroStrike(playback, time)
   }
 
   private drawActor(actor: Actor, now: number, time: number, attack?: Attack, phase = 0): void {

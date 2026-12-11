@@ -8,6 +8,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createArenaScenery } from './arena-scenery'
 import type { ArenaTheme } from './arena-themes'
+import { arenaGroundHeight, createArenaTerrain, grassMaterial } from './arena-terrain'
 import { Sculpt } from './sculpt'
 
 export const SLOT_SPACING = 2.18
@@ -22,7 +23,7 @@ export function slotCenter(slot: number, friendly: boolean): Vector3 {
   return new Vector3((slot - (BOARD_SIZE - 1) / 2) * SLOT_SPACING, PAD_Y, friendly ? ROW_DEPTH : -ROW_DEPTH)
 }
 
-function stoneTexture(): CanvasTexture | null {
+function pavingTexture(machine: boolean): CanvasTexture | null {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
   canvas.height = 512
@@ -34,36 +35,51 @@ function stoneTexture(): CanvasTexture | null {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 0x100000000
   }
-  ctx.fillStyle = '#222831'
+  ctx.fillStyle = machine ? '#4e5459' : '#7b6a5f'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-  // Stagger the joints and bevel the tile faces in the texture to keep the playable surface flat.
-  for (let row = 0; row < 7; row += 1) {
-    const offset = (row % 2) * 64
-    const y = row * 76 + 2
-    for (let column = -1; column < 8; column += 1) {
-      const x = column * 128 + offset + 2
-      const tone = 67 + Math.round(random() * 14)
-      const face = ctx.createLinearGradient(x, y, x + 115, y + 72)
-      face.addColorStop(0, `rgb(${tone + 5} ${tone + 13} ${tone + 19})`)
-      face.addColorStop(1, `rgb(${tone - 8} ${tone - 1} ${tone + 6})`)
+  const width = machine ? 128 : 171
+  const height = machine ? 128 : 86
+  // The texture adds bevels and seams while keeping the surface flat for the pads.
+  for (let row = 0; row * height < canvas.height; row += 1) {
+    const offset = machine ? 0 : (row % 2) * width / 2
+    const y = row * height + 2
+    for (let column = -1; column * width < canvas.width; column += 1) {
+      const x = column * width + offset + 2
+      const tone = (machine ? 190 : 206) + Math.round(random() * 26)
+      const face = ctx.createLinearGradient(x, y, x + width, y + height)
+      face.addColorStop(0, `rgb(${tone + 9} ${tone + 9} ${tone + 9})`)
+      face.addColorStop(1, `rgb(${tone - 18} ${tone - 18} ${tone - 18})`)
       ctx.beginPath()
-      ctx.roundRect(x, y, 124, 72, 5 + random() * 3)
+      ctx.roundRect(x, y, width - 4, height - 4, machine ? 7 : 3 + random() * 8)
       ctx.fillStyle = face
       ctx.fill()
-      ctx.strokeStyle = '#b8c4ca24'
-      ctx.lineWidth = 2
+      ctx.strokeStyle = '#ffffff63'
+      ctx.lineWidth = 1.7
       ctx.stroke()
 
+      if (machine) {
+        ctx.strokeStyle = '#292a2c4d'
+        ctx.strokeRect(x + 8, y + 8, width - 20, height - 20)
+        for (const dx of [13, width - 17]) for (const dy of [13, height - 17]) {
+          ctx.beginPath()
+          ctx.arc(x + dx, y + dy, 3.7, 0, Math.PI * 2)
+          ctx.fillStyle = '#5b5d61'
+          ctx.fill()
+          ctx.strokeStyle = '#ffffff75'
+          ctx.stroke()
+        }
+        continue
+      }
       ctx.save()
       ctx.clip()
-      for (let i = 0; i < 6; i += 1) {
-        const start = y + random() * 81
+      for (let i = 0; i < 9; i += 1) {
+        const start = y + random() * (height + 10)
         ctx.beginPath()
         ctx.moveTo(x - 4, start)
-        ctx.bezierCurveTo(x + 51, start - 19, x + 49, start + 18, x + 130, start - 29)
-        ctx.strokeStyle = i % 2 ? '#c3c2a90b' : '#10172117'
-        ctx.lineWidth = 1 + random() * 4
+        ctx.bezierCurveTo(x + width * 0.3, start - 14, x + width * 0.69, start + 12, x + width + 2, start - 17)
+        ctx.strokeStyle = i % 2 ? '#fff1d34c' : '#71463122'
+        ctx.lineWidth = 1 + random() * 3
         ctx.stroke()
       }
       ctx.restore()
@@ -72,7 +88,7 @@ function stoneTexture(): CanvasTexture | null {
 
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
   for (let i = 0; i < image.data.length; i += 4) {
-    const grain = (random() - 0.5) * 18
+    const grain = (random() - 0.5) * (machine ? 13 : 29)
     image.data[i] += grain
     image.data[i + 1] += grain
     image.data[i + 2] += grain
@@ -99,26 +115,33 @@ function slab(width: number, depth: number, cut: number, top: number, height: nu
   }).rotateX(-Math.PI / 2).translate(0, top - height + bevel, 0)
 }
 
-function rimModel(): Group {
+function rimModel(theme: ArenaTheme): Group {
   const rim = new Sculpt()
-  const basalt = 0x313c4b
-  const recess = 0x1e2530
-  const brass = 0x997449
-  const edge = 0xcba673
+  const machine = theme.id === 'machine-city'
+  const stone = theme.stone
+  const recess = new Color(stone).multiplyScalar(0.47).getHex()
+  const brass = theme.trim
+  const edge = new Color(brass).lerp(new Color(0xffe1a4), 0.40).getHex()
   const crest = [[0, 0.19], [0.22, 0.09], [0.17, -0.08], [0, -0.20], [-0.17, -0.08], [-0.22, 0.09]] as const
 
   for (const side of [-1, 1]) {
     const facing = rim.group(rim.root, [0, 0, side * 3.84], [0, side === 1 ? 0 : Math.PI, 0])
     for (const x of [-7.36, -5.47, -3.28, -1.09, 1.09, 3.28, 5.47, 7.36]) {
-      rim.bevel(facing, basalt, [x, -0.43, -0.13], [0.78, 0.63, 0.37])
+      rim.bevel(facing, stone, [x, -0.43, -0.13], [0.78, 0.63, 0.37])
       rim.bevel(facing, brass, [x, -0.22, 0.065], [0.67, 0.073, 0.13], undefined, 'metal')
       rim.bevel(facing, recess, [x, -0.45, 0.066], [0.59, 0.31, 0.092])
-      rim.relief(facing, edge, crest, 0.045, [x, -0.45, 0.137], undefined, 'metal')
-      rim.facet(facing, recess, [x, -0.45, 0.177], [0.079, 0.113, 0.035])
+      if (machine) {
+        for (const notch of [-1, 0, 1]) {
+          rim.bevel(facing, edge, [x + 0.13 * notch, -0.45, 0.131], [0.065, 0.175, 0.042], [0, 0, -0.29], 'metal')
+        }
+      } else {
+        rim.relief(facing, edge, crest, 0.045, [x, -0.45, 0.137], undefined, 'metal')
+        rim.facet(facing, recess, [x, -0.45, 0.177], [0.079, 0.113, 0.035])
+      }
     }
     for (const x of [-1, 1]) {
       const corner = rim.group(rim.root, [x * 8.04, -0.37, side * 3.47], [0, Math.atan2(x, side), 0])
-      rim.bevel(corner, basalt, [0, -0.065, 0], [0.79, 0.72, 0.41])
+      rim.bevel(corner, stone, [0, -0.065, 0], [0.79, 0.72, 0.41])
       rim.bevel(corner, brass, [0, 0.20, 0.09], [0.77, 0.10, 0.34], undefined, 'metal')
       rim.relief(corner, edge, crest, 0.065, [0, -0.08, 0.23], undefined, 'metal')
     }
@@ -126,17 +149,17 @@ function rimModel(): Group {
   for (const side of [-1, 1]) {
     const facing = rim.group(rim.root, [side * 8.68, 0, 0], [0, side * Math.PI / 2, 0])
     for (const x of [-2, 0, 2]) {
-      rim.bevel(facing, basalt, [x, -0.39, -0.10], [0.83, 0.66, 0.36])
+      rim.bevel(facing, stone, [x, -0.39, -0.10], [0.83, 0.66, 0.36])
       rim.bevel(facing, brass, [x, -0.27, 0.07], [0.74, 0.067, 0.16], undefined, 'metal')
       rim.facet(facing, edge, [x, -0.47, 0.10], [0.16, 0.19, 0.087], undefined, 'metal')
     }
   }
-  const stone = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
+  const masonry = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })
   const metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.56 })
-  return rim.bake({ matte: stone, metal, trim: metal, glow: stone })
+  return rim.bake({ matte: masonry, metal })
 }
 
-function inlay(material: MeshBasicMaterial): Mesh {
+function inlay(material: MeshBasicMaterial, theme: ArenaTheme): Mesh {
   const vertices: number[] = []
   const indices: number[] = []
   const path = (points: Vector2[], width: number) => {
@@ -159,17 +182,20 @@ function inlay(material: MeshBasicMaterial): Mesh {
       path([new Vector2(p - 0.14, 0), new Vector2(p, -0.093), new Vector2(p + 0.14, 0), new Vector2(p, 0.093)], 0.018)
     }
   }
-  for (const rotation of [0, Math.PI / 4]) {
-    const star = Array.from({ length: 8 }, (_, i) => {
-      const radius = i % 2 ? 0.28 : rotation === 0 ? 1.06 : 0.76
-      const angle = i * Math.PI / 4 + rotation
-      return new Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius)
-    })
-    path(star, 0.025)
-  }
+  const machine = theme.id === 'machine-city'
+  const teeth = machine ? 10 : theme.id === 'desert' ? 12 : 8
+  const emblem = Array.from({ length: teeth * 4 }, (_, i) => {
+    const tooth = i % 4
+    const radius = machine ? (tooth === 1 || tooth === 2 ? 0.97 : 0.79)
+      : tooth === 2 ? 0.99 : 0.53
+    const angle = i * Math.PI * 2 / (teeth * 4)
+    return new Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius)
+  })
+  path(emblem, 0.043)
   const lines = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(vertices, 3))
   lines.setIndex(indices)
-  const pieces = [lines, ...[0.52, 0.83, 1.14].map(radius => new RingGeometry(radius, radius + 0.021, 64))]
+  const radii = machine ? [0.37, 0.64, 1.10] : [0.25, 0.52, 1.09]
+  const pieces = [lines, ...radii.map(radius => new RingGeometry(radius, radius + 0.029, 64))]
   for (const piece of pieces) {
     piece.deleteAttribute('normal')
     piece.deleteAttribute('uv')
@@ -181,14 +207,17 @@ function inlay(material: MeshBasicMaterial): Mesh {
   return mesh
 }
 
-function padRow(friendly: boolean) {
+function padRow(friendly: boolean, theme: ArenaTheme) {
   const row = new Group()
   const color = friendly ? NEAR_COLOR : FAR_COLOR
   const nodeColor = new Color(color)
-  const stone = new MeshStandardMaterial({ color: 0x222b34, roughness: 0.79, metalness: 0.18 })
-  const brass = new MeshStandardMaterial({ color: 0x917049, metalness: 0.55, roughness: 0.48 })
+  const machine = theme.id === 'machine-city'
+  const segments = machine ? 8 : 16
+  const stone = new MeshStandardMaterial({ color: theme.stone, roughness: 0.79, metalness: machine ? 0.44 : 0.12 })
+  const brass = new MeshStandardMaterial({ color: theme.trim, metalness: machine ? 0.53 : 0.22, roughness: 0.56 })
+  const coreColor = new Color(theme.stone).lerp(nodeColor, theme.id === 'desert' ? 0.075 : 0.16)
   const core = new MeshStandardMaterial({
-    color: friendly ? 0x3a6571 : 0x734939, roughness: 0.78, metalness: 0.25,
+    color: coreColor, roughness: 0.78, metalness: machine ? 0.36 : 0.14,
     emissive: color, emissiveIntensity: 0.063,
   })
   const light = new MeshBasicMaterial({ color: nodeColor, transparent: true, opacity: 0.62, depthWrite: false })
@@ -202,10 +231,10 @@ function padRow(friendly: boolean) {
     }
     row.add(instances)
   }
-  pad(new CylinderGeometry(0.946, 1.02, 0.101, 12), stone, 0.10)
-  pad(new CylinderGeometry(0.91, 0.96, 0.091, 12), brass, 0.178)
-  pad(new CylinderGeometry(0.85, 0.91, 0.085, 12), stone, 0.2225)
-  pad(new CylinderGeometry(0.82, 0.85, 0.027, 12), core, PAD_Y - 0.0135)
+  pad(new CylinderGeometry(0.946, 1.02, 0.101, segments), stone, 0.10)
+  pad(new CylinderGeometry(0.91, 0.96, 0.091, segments), brass, 0.178)
+  pad(new CylinderGeometry(0.85, 0.91, 0.085, segments), stone, 0.2225)
+  pad(new CylinderGeometry(0.82, 0.85, 0.027, segments), core, PAD_Y - 0.0135)
   pad(ring, light, PAD_Y + 0.002)
 
   const mark = new Shape()
@@ -230,37 +259,43 @@ function padRow(friendly: boolean) {
 }
 
 export function createUnitLights() {
-  const ambient = new HemisphereLight(0xe4eeff, 0x302855, 1.76)
-  const key = new DirectionalLight(0xfff4ea, 2.18)
-  key.position.set(-3, 10, 5)
-  const cool = new DirectionalLight(0x75d5ff, 0.88)
-  cool.position.set(-7, 4, -3)
-  const rim = new DirectionalLight(0xa498ff, 1.16)
-  rim.position.set(7, 6, -6)
+  const ambient = new HemisphereLight(0xefe8d9, 0x564d40, 1.36)
+  const key = new DirectionalLight(0xffe4c7, 2.76)
+  key.position.set(-3.6, 6.5, 5)
+  const cool = new DirectionalLight(0xb8d3e3, 0.86)
+  cool.position.set(5, 3.2, 3)
+  const rim = new DirectionalLight(0xc6d9eb, 0.98)
+  rim.position.set(5, 4.8, -5.7)
   return [ambient, key, cool, rim] as const
 }
 
-export function createArena() {
+export function createArena(theme: ArenaTheme) {
   const group = new Group()
-  const edge = new MeshStandardMaterial({ color: 0xaa845a, roughness: 0.45, metalness: 0.57 })
-  const bronze = new MeshStandardMaterial({ color: 0x564235, roughness: 0.62, metalness: 0.49 })
-  const basalt = new MeshStandardMaterial({ color: 0x293441, roughness: 0.85, metalness: 0.12 })
-  const surface = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.89, map: stoneTexture() })
-  const sigil = new MeshBasicMaterial({ color: 0xb39b72, transparent: true, opacity: 0.77, depthWrite: false })
-  const scenery = createArenaScenery()
-  scenery.group.position.y = DECK_Y
-  const near = padRow(true)
-  const far = padRow(false)
+  group.name = theme.name
+  const machine = theme.id === 'machine-city'
+  const meadow = theme.id === 'grassland'
+  const stone = new MeshStandardMaterial({ color: theme.stone, roughness: 0.86, metalness: machine ? 0.4 : 0.05 })
+  const edge = new MeshStandardMaterial({ color: theme.trim, roughness: 0.62, metalness: machine ? 0.64 : 0.15 })
+  const base = new MeshStandardMaterial({ color: new Color(theme.stone).multiplyScalar(0.63), roughness: 0.89 })
+  const surface = meadow ? grassMaterial(true) : new MeshStandardMaterial({
+    color: machine ? 0x5d7179 : 0xcfaa7d, roughness: machine ? 0.68 : 0.89,
+    metalness: machine ? 0.36 : 0.03, map: pavingTexture(machine),
+  })
+  const sigil = new MeshBasicMaterial({ color: theme.inlay, transparent: true, opacity: 0.77, depthWrite: false })
+  const shadowMap = makeContactShadow()
+  const terrain = createArenaTerrain(theme.id)
+  const scenery = createArenaScenery(theme.id, shadowMap)
+  const near = padRow(true, theme)
+  const far = padRow(false, theme)
   const lights = createUnitLights()
-  const rim = lights[3]
-  const rimFill = new Color(0xdde8ff)
-  const inlayBronze = new Color(0xb39b72)
-
-  const shadow = new Mesh(new PlaneGeometry(23.5, 12.5), new MeshBasicMaterial({
-    color: 0x030509, map: makeContactShadow(), transparent: true, depthWrite: false, opacity: 0.71,
-  }))
-  shadow.rotation.x = -Math.PI / 2
-  shadow.position.y = -1.2
+  if (theme.id === 'desert') {
+    lights[0].color.setHex(0xffe7cf)
+    lights[1].color.setHex(0xffdcac)
+  } else if (machine) {
+    lights[0].color.setHex(0xc6deed)
+    lights[1].color.setHex(0xe8edf4)
+    lights[3].color.setHex(0x88c5e3)
+  }
 
   const deck = slab(17.04, 7.43, 0.65, DECK_Y, 0.16, 0.032)
   const position = deck.getAttribute('position')
@@ -270,33 +305,33 @@ export function createArena() {
   }
   deck.setAttribute('uv', uv)
 
+  const deckShade = new PlaneGeometry(23.5, 10.8, 24, 12).rotateX(-Math.PI / 2)
+  const shadePositions = deckShade.getAttribute('position')
+  for (let i = 0; i < shadePositions.count; i += 1) {
+    shadePositions.setY(i, arenaGroundHeight(theme.id, shadePositions.getX(i), shadePositions.getZ(i)) + 0.019)
+  }
+  const shadow = new Mesh(deckShade, new MeshBasicMaterial({
+    color: 0x151616, map: shadowMap, transparent: true, opacity: 0.83, depthWrite: false,
+  }))
+
   group.add(
-    shadow,
-    new Mesh(slab(16.07, 6.64, 0.77, -0.66, 0.37, 0.10), basalt),
-    new Mesh(slab(16.96, 7.22, 0.76, -0.61, 0.14, 0.029), bronze),
-    new Mesh(slab(17.10, 7.46, 0.66, -0.33, 0.32, 0.081), basalt),
-    new Mesh(slab(17.32, 7.68, 0.69, -0.22, 0.16, 0.038), edge),
-    new Mesh(slab(17.41, 7.76, 0.69, -0.105, 0.13, 0.038), bronze),
-    new Mesh(slab(17.37, 7.72, 0.64, -0.064, 0.081, 0.021), edge),
+    terrain.group, scenery.group, shadow,
+    new Mesh(slab(17.10, 7.46, 0.66, -0.23, 0.69, 0.08), base),
+    new Mesh(slab(17.41, 7.76, 0.69, -0.105, 0.22, 0.035), stone),
+    new Mesh(slab(17.37, 7.72, 0.64, -0.064, 0.074, 0.021), edge),
     new Mesh(deck, surface),
-    rimModel(), inlay(sigil), near.row, far.row, scenery.group, ...lights,
+    rimModel(theme), inlay(sigil, theme), near.row, far.row, ...lights,
   )
 
-  const setTheme = (theme: ArenaTheme) => {
-    surface.color.setHex(theme.stone)
-    rim.color.setHex(theme.accent).lerp(rimFill, 0.44)
-    sigil.color.copy(inlayBronze).lerp(rim.color, 0.27)
-    scenery.setTheme(theme.accent)
-  }
   return {
     group,
-    setTheme,
     update(seconds: number, energy: number, reduced: boolean) {
       const wave = reduced ? 0.5 : 0.5 + Math.sin(seconds * 1.7) * 0.5
       near.light.opacity = MathUtils.lerp(0.52, 0.88, energy) + wave * 0.045
       far.light.opacity = MathUtils.lerp(0.45, 0.85, energy) + wave * 0.045
       near.core.emissiveIntensity = far.core.emissiveIntensity = MathUtils.lerp(0.032, 0.112, energy)
       sigil.opacity = 0.62 + energy * 0.20
+      terrain.update(seconds, reduced)
       scenery.update(seconds, energy, reduced)
     },
   }

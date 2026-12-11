@@ -3,5 +3,4 @@
 .unit-effect-gain { border-color: #548183; }
 .stat-gain { font-variant-numeric: tabular-nums; font-weight: 750; }
 .player-impact-tag { display: grid; justify-items: center; gap: 4px; padding: 6px 10px; background: #372326f2; box-shadow: 0 3px 16px #160b12a6, 0 0 15px #ff7f6d66; }
-.player-impact-tag strong { color: var(--stat-down); font-size: clamp(22px, 4vw, 34px); }
-.hero-impact-tag strong { font-size: clamp(20px, 3vw, 27px); }
+.player-impact-tag strong { color: var(--stat-down); font-size: clamp(20px, 3vw, 27px); }

@@ -1,6 +1,7 @@
-import { hasRace, unitRaces, units, unitTier } from '@autobattler/content'
+import { hasRace, units, unitTier } from '@autobattler/content'
 import type { EffectValue, Race, UnitDefinition } from '@autobattler/content'
 import type { Keyword, ShopOffer } from '@autobattler/protocol'
+import type { CombatEffects } from './combat.ts'
 import type { OwnedUnit } from './recruit.ts'
 import type { QuestProgress, QuestReward } from './season3-reward-data.ts'
 
@@ -93,6 +94,7 @@ export type RecruitAction =
   | { kind: 'addOffer'; count?: EffectValue; filter: RecruitFilter; attack?: EffectValue; health?: EffectValue }
   | { kind: 'choiceBuff'; mode: 'conviction' | 'goldSpent' }
   | { kind: 'copyAttack'; neighbors: true }
+  | { kind: 'matchHighestStats'; multiplier: EffectValue }
   | { kind: 'prizeEffect'; id: string }
   | { kind: 'copyOpponent' | 'resetHeroPower' | 'tierShop' | 'opponentsShop' | 'buddyQuest' | 'stealGems' | 'goldenDeathrattles' | 'swapStats' }
 
@@ -108,6 +110,7 @@ export interface ShopAura {
 
 export interface SeasonUnitRecruitEffects {
   battlecry?: RecruitActions
+  battlecryMultiplier?: EffectValue
   target?: TargetFilter
   triggers?: { trigger: RecruitTrigger; action: RecruitActions; filter?: TriggerFilter }[]
   turnStart?: RecruitActions
@@ -197,6 +200,7 @@ export interface SeasonRecruitState {
   heroCharges?: number
   convictionAttack?: number
   convictionHealth?: number
+  portalClosed?: true
   combatMemory?: Record<string, number>
   turn?: { spent: number; bought: number; piratesBought: number; played: number; refreshed: number; round?: number; battlecries?: number }
   quests?: QuestProgress[]
@@ -205,7 +209,7 @@ export interface SeasonRecruitState {
 }
 
 export function recruitEffectsFor(value: Pick<RecruitTarget, 'unitId'> | UnitDefinition): SeasonUnitRecruitEffects | undefined {
-  const definition: UnitDefinition & { recruitEffects?: unknown } = 'unitId' in value ? units[value.unitId] : value
+  const definition = 'unitId' in value ? units[value.unitId] : value
   return definition?.recruitEffects as SeasonUnitRecruitEffects | undefined
 }
 
@@ -213,53 +217,23 @@ export function creationEffectsFor(unit: Pick<OwnedUnit, 'creation'>) {
   return unit.creation ? [unit.creation.primary, unit.creation.secondary].flatMap(id => recruitEffectsFor(units[id]) ?? []) : []
 }
 
-export function rawUnitId(value: Pick<RecruitTarget, 'unitId'>): string {
-  return units[value.unitId]?.sourceId ?? value.unitId
-}
-
 export function hasBattlecry(value: (Pick<RecruitTarget, 'unitId'> & Pick<OwnedUnit, 'creation'>) | UnitDefinition): boolean {
-  const definition = 'unitId' in value ? units[value.unitId] : value
   const creation = 'unitId' in value ? value.creation : undefined
-  return Boolean(definition?.effects?.battlecry || recruitEffectsFor(definition)?.battlecry ||
+  return Boolean(recruitEffectsFor(value)?.battlecry ||
     creation && [creation.primary, creation.secondary].some(unitId => hasBattlecry(units[unitId])))
 }
 
 export function hasDeathrattle(value: Pick<OwnedUnit, 'unitId' | 'creation' | 'deathrattles'>): boolean {
-  const definition = units[value.unitId]
-  return Boolean(definition?.effects?.deathrattle || ('deathrattles' in value && value.deathrattles?.length) ||
-    (value.creation && [value.creation.primary, value.creation.secondary].some(unitId => hasDeathrattle({ unitId }))) ||
-    (definition as UnitDefinition & { combatEffects?: { deathrattle?: unknown } })?.combatEffects?.deathrattle ||
-    definition?.text.includes('亡语'))
+  const effects = units[value.unitId]?.combatEffects as CombatEffects | undefined
+  return Boolean(effects?.deathrattle?.length || value.deathrattles?.length ||
+    value.creation && [value.creation.primary, value.creation.secondary].some(unitId => hasDeathrattle({ unitId })))
 }
 
 export function targetMatches(filter: TargetFilter, target: RecruitTarget): boolean {
   const definition = units[target.unitId]
   return (!filter.race || hasRace(definition, filter.race)) &&
     (!filter.races || filter.races.some(race => hasRace(definition, race))) &&
-    (!filter.excludeIds || !filter.excludeIds.includes(rawUnitId(target))) &&
+    (!filter.excludeIds || !filter.excludeIds.includes(target.unitId)) &&
     (!filter.nongolden || !target.golden) && (!filter.buddy || Boolean(definition.buddy)) &&
     (filter.maxTier === undefined || unitTier(target) <= filter.maxTier) && (!filter.deathrattle || hasDeathrattle(target))
-}
-
-export function differentRaceUnits<T extends Pick<RecruitTarget, 'unitId'>>(allies: T[], limit: number): T[] {
-  const byRace = new Map<Race, T>()
-  const candidates = (unit: T) => unitRaces(units[unit.unitId])
-
-  function assign(unit: T, visited: Set<Race>): boolean {
-    for (const race of candidates(unit)) {
-      if (visited.has(race)) continue
-      visited.add(race)
-      const other = byRace.get(race)
-      if (other && !assign(other, visited)) continue
-      byRace.set(race, unit)
-      return true
-    }
-    return false
-  }
-
-  for (const unit of allies) {
-    if (byRace.size >= limit) break
-    assign(unit, new Set())
-  }
-  return [...byRace.values()]
 }

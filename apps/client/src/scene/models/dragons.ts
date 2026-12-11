@@ -1,6 +1,6 @@
-import { Color } from 'three'
+import { Color, CubicInterpolant } from 'three'
 import type { Group } from 'three'
-import type { Blueprint, Point, Sculpt } from '../sculpt'
+import type { Blueprint, Finish, Point, Sculpt } from '../sculpt'
 
 const sides = [-1, 1] as const
 const ivory = 0xefd8af
@@ -14,55 +14,80 @@ type WingShape = {
   tips: readonly ProfilePoint[]
   fold: number
   sweep: number
+  finish?: Finish
 }
 type WingRay = readonly [control: Point, tip: Point]
+type HeadSection = readonly [z: number, width: number, top: number, bottom: number]
 
-function scalePlate(s: Sculpt, parent: Group, color: number, at: Point, size: Point, rotation: Point): void {
+function scalePlate(s: Sculpt, parent: Group, color: number, at: Point, size: Point, rotation: Point, finish: Finish = 'matte'): void {
   const plate = s.group(parent, at, rotation)
   const outline = [[0.81, 0.57, -0.17], [0.38, 1, 0.28], [-0.27, 0.83, 0.73], [-0.94, 0.08, 0.55]]
   s.ribbon(plate, color, outline.map(([along, width, crest]) => [-1, 0, 1].map((across): Point => [
     across * width * size[0], (along + Math.abs(across) * 0.1) * size[1], (crest - Math.abs(across) * 0.53) * size[2],
-  ])), 'matte', size[2] * 0.46)
+  ])), finish, size[2] * 0.46)
 }
 
 function scaledTorso(s: Sculpt, hide: Hide, center: Point, radii: Point, pitch = 0): void {
-  s.ellipsoid(s.root, hide.skin, center, radii, [pitch, 0, 0])
+  s.ellipsoid(s.root, hide.skin, center, radii, [pitch, 0, 0], 'hide')
   const flank = s.group(s.root, center, [pitch, 0, 0])
-  const upper = new Color(hide.skin).lerp(new Color(hide.scale), 0.53).lerp(new Color(hide.belly), 0.22).getHex()
-  const lower = new Color(hide.skin).lerp(new Color(hide.scale), 0.72).getHex()
-  const outline = [[0.96, 0.48, -0.20], [0.56, 1, 0.28], [-0.19, 0.83, 0.79], [-0.95, 0.09, 0.43]]
-  // Stagger the two rows and follow the ellipsoid so each scale emerges from the hide.
+  const upper = new Color(hide.scale).lerp(new Color(hide.skin), 0.27).getHex()
+  const lower = new Color(hide.scale).lerp(new Color(hide.skin), 0.55).getHex()
+  const outline = [[0.99, 0.37, -0.26], [0.63, 0.87, 0.19], [0.12, 1, 0.64], [-0.55, 0.69, 0.72], [-1, 0.06, 0.16]]
   for (const side of sides) {
-    for (const [angle, offset, width, color] of [[0.93, 0.04, 0.22, upper], [1.31, -0.08, 0.17, lower]]) {
-      for (const location of [-0.55, -0.26, 0.03, 0.32]) {
-        const rows = outline.map(([along, span, crest]) => [-1, 0, 1].map((across): Point => {
-          const axial = location + offset + 0.18 * along
-          const azimuth = angle + across * span * width - 0.10 * along
+    for (const [angle, width, color, locations] of [[0.81, 0.29, upper, [-0.49, -0.12, 0.27]],
+      [1.31, 0.22, lower, [-0.35, 0.055]]] as const) {
+      for (const location of locations) {
+        const rows = outline.map(([along, span, crest]) => [-1, -0.5, 0, 0.5, 1].map((across): Point => {
+          const axial = location + 0.24 * along - 0.04 * across * across
+          const azimuth = angle + across * span * width - 0.12 * along
           const ring = Math.sqrt(1 - axial * axial)
-          const lift = 0.053 * (crest - Math.abs(across) * 0.31)
+          const lift = 0.061 * (crest - Math.abs(across) * 0.36)
           return [side * Math.sin(azimuth) * (radii[0] * ring + lift), Math.cos(azimuth) * (radii[1] * ring + lift), radii[2] * axial]
         }))
-        s.ribbon(flank, color, rows, 'matte', 0.02)
+        s.ribbon(flank, color, rows, 'hide', 0.023)
       }
     }
   }
 }
 
 function dragonEye(s: Sculpt, head: Group, hide: Hide, side: number, width: number, z: number, round: boolean): void {
-  const socket = s.group(head, [side * (width * 0.79 + 0.013), 0.103, z], [-0.19, side * 0.60, side * (round ? 0.13 : 0.35)])
-  const span = Math.min(0.117, width * 0.37)
-  const height = span * (round ? 0.86 : 0.67)
-  s.ellipsoid(socket, mouth, [0, 0, 0], [span, height, 0.055])
-  s.ellipsoid(socket, hide.eye, [0, -height * 0.13, 0.036], [span * 0.75, height * 0.68, 0.031], undefined, 'glow')
-  s.ellipsoid(socket, mouth, [0, -height * 0.07, 0.062], [span * (round ? 0.27 : 0.15), height * 0.57, 0.013])
-  s.facet(socket, 0xfff2d7, [-span * 0.24, height * 0.19, 0.064], [span * 0.17, height * 0.17, 0.009])
-  const inner = -side * span
-  const outer = side * span
-  s.ribbon(socket, hide.scale, [
-    [[inner * 0.89, height * 0.53, 0.015], [0, height * 0.86, 0.024], [outer * 1.28, height * 0.64, 0.001]],
-    [[inner * 0.98, height * 0.35, 0.042], [0, height * 0.57, 0.066], [outer * 1.24, height * 0.32, 0.029]],
-    [[inner * 0.92, height * 0.19, 0.025], [0, height * 0.43, 0.056], [outer * 1.15, height * 0.12, 0.022]],
-  ], 'matte', 0.025)
+  const socket = s.group(head, [side * width * 0.79, 0.108, z], [-0.13, side * 0.68, side * (round ? 0.10 : 0.26)])
+  const span = Math.min(0.109, width * 0.36)
+  const height = span * (round ? 0.81 : 0.57)
+  s.ellipsoid(socket, mouth, [0, 0, 0.010], [span, height, 0.041])
+  s.ellipsoid(socket, hide.eye, [0, -height * 0.10, 0.039], [span * 0.73, height * 0.72, 0.019], undefined, 'glow')
+  s.ellipsoid(socket, mouth, [-side * span * 0.10, -height * 0.09, 0.055], [span * (round ? 0.25 : 0.14), height * 0.57, 0.009])
+  const columns = [-1, -0.57, 0, 0.57, 1]
+  s.ribbon(socket, hide.scale, [1, 0.56, 0].map(row => columns.map((u): Point => {
+    const arch = 1 - u * u
+    return [span * (u * (1.08 + 0.23 * row) + side * 0.08 * row),
+      height * (0.10 + arch * 0.54 + u * side * 0.16 + row * (0.55 + arch * 0.53)),
+      0.009 + arch * 0.046 - row * 0.049]
+  })), 'hide', 0.033)
+  s.ribbon(socket, hide.skin, [0, 1].map(row => columns.map((u): Point => {
+    const arch = 1 - u * u
+    return [span * u * (1.03 + 0.15 * row), height * (-0.16 - arch * (0.61 + row * 0.31)),
+      0.006 + arch * 0.038 - row * 0.032]
+  })), 'hide', 0.019)
+}
+
+function headHull(s: Sculpt, parent: Group, color: number, width: number, sections: readonly HeadSection[]) {
+  const profile = new CubicInterpolant(Float32Array.from(sections.map(([z]) => z)),
+    Float32Array.from(sections.flatMap(([, breadth, top, bottom]) => [breadth, top, bottom])), 3)
+  const surface = (z: number, angle: number, lift = 0): Point => {
+    const [breadth, top, bottom] = profile.evaluate(z)
+    const x = Math.sin(angle)
+    const y = Math.cos(angle)
+    return [Math.sign(x) * Math.abs(x) ** 0.84 * (width * breadth + lift),
+      (top + bottom) * 0.5 + Math.sign(y) * Math.abs(y) ** 0.7 * ((top - bottom) * 0.5 + lift), z]
+  }
+  const rings = sections.flatMap(([z], i) => {
+    if (i === sections.length - 1) return [z]
+    const step = (sections[i + 1][0] - z) / 3
+    return [z, z + step, z + step * 2]
+  })
+  s.ribbon(parent, color, rings.map(z => Array.from({ length: 33 }, (_, i) => surface(z, (i / 16 - 1) * Math.PI))), 'hide', 0.014)
+  return surface
 }
 
 function fang(s: Sculpt, parent: Group, root: Point, tip: Point, width: number): void {
@@ -78,31 +103,45 @@ function dragonHead(s: Sculpt, position: Point, hide: Hide, shape: HeadShape) {
   const { width, muzzle, gape, teeth = 3, roundEyes = false } = shape
   const head = s.joint(s.root, 'head', position)
   const jaw = s.joint(head, 'jaw', [0, -0.13, -0.055])
-  s.ellipsoid(head, hide.skin, [0, 0, -0.055], [width, 0.233, 0.277])
-  s.ellipsoid(head, hide.scale, [0, 0.038, muzzle * 0.47], [width * 0.86, 0.132, muzzle * 0.61], [0.12, 0, 0])
-  s.ellipsoid(head, mouth, [0, -0.098 - gape * 0.25, muzzle * 0.47], [width * 0.79, 0.047 + gape * 0.32, muzzle * 0.53])
-  s.ellipsoid(jaw, hide.belly, [0, -gape * 0.72, muzzle * 0.53 + 0.04], [width * 0.81, 0.078, muzzle * 0.54], [gape, 0, 0])
-  s.ellipsoid(jaw, mouth, [0, 0.046 - gape * 0.72, muzzle * 0.51 + 0.04], [width * 0.72, 0.032, muzzle * 0.47], [gape, 0, 0])
+  const upper = headHull(s, head, hide.skin, width, [
+    [-0.33, 0.08, 0.034, -0.067], [-0.22, 0.67, 0.158, -0.143], [-0.095, 0.97, 0.227, -0.196],
+    [0.045, 1, 0.213, -0.148], [muzzle * 0.46, 0.84, 0.151, -0.092], [muzzle * 0.77, 0.70, 0.137, -0.086],
+    [muzzle * 0.96, 0.57, 0.104, -0.073], [muzzle * 1.06, 0.35, 0.068, -0.061], [muzzle * 1.075, 0.08, 0.018, -0.042],
+  ])
+  const drop = gape * 0.67
+  const lower = headHull(s, jaw, hide.belly, width, [
+    [-0.145, 0.23, 0.076, -0.061], [-0.054, 0.77, 0.056 - drop * 0.23, -0.087 - drop * 0.23],
+    [muzzle * 0.32 + 0.055, 0.81, 0.054 - drop * 0.69, -0.085 - drop * 0.76],
+    [muzzle * 0.69 + 0.055, 0.69, 0.058 - drop, -0.067 - drop],
+    [muzzle * 0.96 + 0.055, 0.46, 0.055 - drop, -0.037 - drop],
+    [muzzle * 1.045 + 0.055, 0.09, 0.027 - drop, -0.012 - drop],
+  ])
+  s.ellipsoid(head, mouth, [0, -0.125 - gape * 0.32, muzzle * 0.41], [width * 0.70, 0.042 + gape * 0.39, muzzle * 0.59])
+  s.ellipsoid(jaw, mouth, [0, 0.047 - drop, muzzle * 0.56 + 0.055], [width * 0.60, 0.030, muzzle * 0.44])
+
+  const bridge = new Color(hide.scale).lerp(new Color(hide.skin), 0.38).getHex()
+  s.ribbon(head, bridge, [[0.07, 0.13], [0.18, 0.44], [0.34, 0.65], [0.52, 0.72], [0.73, 0.74],
+    [0.91, 0.62], [1.04, 0.35]].map(([z, span]) => [-1, -0.5, 0, 0.5, 1].map(u =>
+    upper(z * muzzle, span * u, 0.012 + 0.019 * (1 - u * u)))), 'hide', 0.017)
 
   for (const side of sides) {
-    s.ellipsoid(head, hide.skin, [side * width * 0.75, -0.055, 0.05], [width * 0.37, 0.102, 0.144], [0, side * 0.23, 0])
-    dragonEye(s, head, hide, side, width, muzzle * 0.17 + 0.113, roundEyes)
-    scalePlate(s, head, hide.scale, [side * width * 0.90, -0.018, 0.075], [0.112, 0.088, 0.057], [0.08, side * 0.95, side * 1.14])
-    scalePlate(s, head, hide.skin, [side * width * 0.68, 0.113, muzzle * 0.72], [0.075, 0.056, 0.046], [-0.66, side * 0.60, -side * 0.51])
-    s.ellipsoid(head, mouth, [side * width * 0.49, 0.090, muzzle * 0.88], [0.036, 0.016, 0.033], [-0.48, side * 0.37, 0])
-    s.ribbon(head, hide.skin, [
-      [[side * width * 0.96, -0.015, muzzle * 0.16], [side * width * 0.95, -0.063, muzzle * 0.19]],
-      [[side * width * 0.86, -0.028, muzzle * 0.53], [side * width * 0.83, -0.078, muzzle * 0.56]],
-      [[side * width * 0.71, -0.023, muzzle * 0.83], [side * width * 0.67, -0.066, muzzle * 0.85]],
-      [[side * width * 0.39, -0.024, muzzle * 1.01], [side * width * 0.37, -0.046, muzzle * 1.012]],
-    ], 'matte', 0.026)
-    for (let tooth = 0; tooth < teeth; tooth++) {
-      const z = muzzle * (0.31 + tooth * 0.58 / teeth)
-      const x = side * width * (0.73 - tooth * 0.18 / teeth)
-      const canine = tooth === teeth - 1
-      fang(s, head, [x, -0.056, z], [x * 0.95, -0.115 - gape * (canine ? 0.48 : 0.23), z + 0.018], canine ? 0.033 : 0.021)
-      fang(s, jaw, [x, 0.044 - gape * 0.72, z + 0.072], [x * 0.94, 0.084 - gape * 0.72, z + 0.062], 0.021)
+    dragonEye(s, head, hide, side, width, muzzle * 0.14 + 0.108, roundEyes)
+    s.ribbon(head, bridge, [[-0.154, 1.40, 0.15], [-0.075, 1.64, 0.35], [0.018, 1.77, 0.39],
+      [0.092, 1.90, 0.27], [muzzle * 0.48, 2.10, 0.09]].map(([z, angle, span]) => [-1, 0, 1].map(u =>
+      upper(z, side * (angle + span * u), 0.012 + 0.036 * (1 - u * u)))), 'hide', 0.026)
+    s.ribbon(head, mouth, [[0.77, 0.90, 0.024], [0.85, 1.00, 0.104], [0.91, 1.01, 0.088],
+      [0.98, 0.95, 0.016]].map(([z, angle, span]) => [-1, 1].map(u =>
+      upper(z * muzzle, side * (angle + span * u), 0.012))), 'matte', 0.010)
+    const upperTeeth = teeth > 3 ? [0.38, 0.62, 0.85] : [0.57, 0.83]
+    for (const t of upperTeeth) {
+      const [x, y, z] = upper(muzzle * t, side * 2.28)
+      const canine = t > 0.8
+      fang(s, head, [x, y + 0.009, z], [x * 0.94, y - (canine ? 0.063 + gape * 0.22 : 0.045 + gape * 0.14), z - 0.013],
+        canine ? 0.034 : 0.023)
     }
+    if (gape < 0.08) continue
+    const [x, y, z] = lower(muzzle * 0.53 + 0.055, side * 0.87)
+    fang(s, jaw, [x, y - 0.007, z], [x * 0.96, y + 0.053, z - 0.016], 0.025)
   }
   return { head, jaw }
 }
@@ -110,20 +149,21 @@ function dragonHead(s: Sculpt, position: Point, hide: Hide, shape: HeadShape) {
 function dragonLeg(s: Sculpt, hide: Hide, side: number, hip: Point, foot: Point, bulk: number) {
   const leg = s.joint(s.root, 'leg', hip, side)
   const ankle: Point = [foot[0] - hip[0], foot[1] - hip[1], foot[2] - hip[2]]
-  const hock: Point = [ankle[0] * 0.64, ankle[1] * 0.57, ankle[2] * 0.5 - 0.12]
-  s.ellipsoid(leg, hide.skin, [hock[0] * 0.47, hock[1] * 0.47, hock[2] * 0.45], [bulk * 1.17, -ankle[1] * 0.35, bulk * 1.19], [0.21, 0, side * 0.14])
-  s.tube(leg, hide.skin, [[0, 0, 0], hock, ankle], [bulk, bulk * 0.72, bulk * 0.49])
+  const hock: Point = [ankle[0] * 0.74, ankle[1] * 0.63, ankle[2] * 0.61 - bulk * 0.59]
+  s.tube(leg, hide.skin, [[-side * bulk * 0.13, bulk * 0.32, 0],
+    [ankle[0] * 0.33, ankle[1] * 0.23, ankle[2] * 0.23 + bulk * 0.24], hock, ankle],
+  [bulk * 1.01, bulk * 1.13, bulk * 0.74, bulk * 0.56], 'hide')
   const [hx, hy, hz] = hock
   scalePlate(s, leg, hide.scale, [hx + side * bulk * 0.37, hy + bulk * 0.15, hz + bulk * 0.61],
-    [bulk * 0.65, bulk * 0.66, bulk * 0.51], [-0.32, side * 0.41, -side * 0.33])
+    [bulk * 0.70, bulk * 0.86, bulk * 0.44], [-0.32, side * 0.41, -side * 0.33], 'hide')
   const [x, y, z] = ankle
-  s.ellipsoid(leg, hide.skin, [x, y, z + 0.035], [bulk * 0.94, 0.081, bulk * 1.12])
-  scalePlate(s, leg, hide.scale, [x, y + 0.066, z + bulk * 0.44], [bulk * 0.54, bulk * 0.57, bulk * 0.32], [-1.38, 0, 0])
+  s.ellipsoid(leg, hide.skin, [x, y, z + 0.044], [bulk * 0.98, 0.081, bulk * 1.15], [0.09, side * 0.12, 0], 'hide')
   for (const digit of [-1, 0, 1]) {
     const toe = x + digit * bulk * 0.62
     const tip = z + bulk * (digit === 0 ? 1.39 : 1.16)
-    s.ellipsoid(leg, hide.scale, [toe, y - 0.017, tip - 0.065], [bulk * 0.33, 0.056, 0.093], [0, digit * 0.15, 0])
-    s.tube(leg, ivory, [[toe, y - 0.009, tip], [toe + digit * 0.018, y - 0.033, tip + 0.049], [toe + digit * 0.024, y - 0.063, tip + 0.058]], [bulk * 0.23, bulk * 0.15, 0.003])
+    s.ellipsoid(leg, hide.skin, [toe - digit * bulk * 0.08, y - 0.015, tip - 0.060],
+      [bulk * 0.37, 0.060, 0.098], [0.13, digit * 0.22, 0], 'hide')
+    s.tube(leg, ivory, [[toe, y - 0.009, tip], [toe + digit * 0.018, y - 0.033, tip + 0.049], [toe + digit * 0.024, y - 0.063, tip + 0.058]], [bulk * 0.23, bulk * 0.15, 0.003], 'hide')
   }
   return leg
 }
@@ -137,7 +177,7 @@ function fourPaws(s: Sculpt, hide: Hide, front: Point, rear: Point, bulk: readon
 
 function scaledTail(s: Sculpt, hide: Hide, position: Point, path: readonly Point[], radii: readonly number[]) {
   const tail = s.joint(s.root, 'tail', position)
-  s.tube(tail, hide.skin, path, radii)
+  s.tube(tail, hide.skin, path, radii, 'hide')
   for (let i = 1; i < path.length - 1; i++) {
     const [x, y, z] = path[i]
     const radius = radii[i]
@@ -146,7 +186,7 @@ function scaledTail(s: Sculpt, hide: Hide, position: Point, path: readonly Point
     const yaw = Math.atan2(next[0] - previous[0], next[2] - previous[2])
     const pitch = Math.atan2(next[1] - previous[1], Math.hypot(next[0] - previous[0], next[2] - previous[2]))
     scalePlate(s, tail, hide.scale, [x, y + radius * 0.86, z], [radius * 0.83, radius * 1.45, radius * 0.66],
-      [-Math.PI / 2 - pitch * Math.cos(yaw) * 0.64, 0, yaw])
+      [-Math.PI / 2 - pitch * Math.cos(yaw) * 0.64, 0, yaw], 'hide')
   }
   return tail
 }
@@ -162,30 +202,31 @@ function alongRay(wrist: Point, [control, tip]: WingRay, t: number): Point {
   ]
 }
 
-function wingPanel(s: Sculpt, wing: Group, wrist: Point, first: WingRay, second: WingRay, color: number, scallop: number, vein?: number): void {
+function wingPanel(s: Sculpt, wing: Group, wrist: Point, first: WingRay, second: WingRay, color: number,
+  scallop: number, finish: Finish, vein?: number): void {
   const [, firstTip] = first
   const [, secondTip] = second
   const width = Math.hypot(firstTip[0] - secondTip[0], firstTip[1] - secondTip[1])
-  const camber = 0.12 * Math.min(0.68, width)
+  const camber = 0.16 * Math.min(0.61, width)
   const surface = (along: number, across: number, lift = 0): Point => {
     const midspan = Math.sin(Math.PI * across)
-    const reach = along - scallop * along ** 2 * midspan
+    const reach = along - scallop * along ** 2.5 * midspan ** 1.18
     const a = alongRay(wrist, first, reach)
     const b = alongRay(wrist, second, reach)
     return [
       a[0] + (b[0] - a[0]) * across,
       a[1] + (b[1] - a[1]) * across,
-      a[2] + (b[2] - a[2]) * across - camber * Math.sin(Math.PI * along * 0.84) * midspan + lift,
+      a[2] + (b[2] - a[2]) * across - camber * Math.sin(Math.PI * along * 0.91) * midspan + lift,
     ]
   }
-  // The wrist joint covers the narrow first row where the rays meet.
-  const rows = [0.027, 0.22, 0.43, 0.63, 0.83, 1].map(along => [0, 0.24, 0.5, 0.76, 1].map(across => surface(along, across)))
-  s.ribbon(wing, color, rows, 'matte', 0.023)
+  const rows = [0.025, 0.16, 0.33, 0.51, 0.69, 0.86, 1].map(along =>
+    [0, 0.14, 0.30, 0.50, 0.70, 0.86, 1].map(across => surface(along, across)))
+  s.ribbon(wing, color, rows, finish, 0.015)
   if (vein !== undefined) {
-    const branch = [[0.25, 0.08, 0.038], [0.44, 0.32, 0.036], [0.63, 0.53, 0.022], [0.82, 0.68, 0.005]]
+    const branch = [[0.19, 0.07, 0.040], [0.33, 0.18, 0.046], [0.52, 0.44, 0.048], [0.68, 0.62, 0.030], [0.83, 0.73, 0.004]]
     s.ribbon(wing, vein, branch.map(([along, across, halfWidth]) => [
-      surface(along, across - halfWidth, 0.021), surface(along, across + halfWidth, 0.021),
-    ]), 'matte', 0.009)
+      surface(along, across - halfWidth, 0.012), surface(along, across, 0.019), surface(along, across + halfWidth, 0.012),
+    ]), finish, 0.008)
   }
 }
 
@@ -193,26 +234,27 @@ function webbedWing(s: Sculpt, side: number, position: Point, rib: number, membr
   const wing = s.joint(s.root, 'wing', position, side, [shape.fold, side * shape.sweep, 0])
   const [wristX, wristY] = shape.wrist
   const wrist: Point = [side * wristX, wristY, 0.028]
-  const arm: WingRay = [[wrist[0] * 0.48, wristY * 0.78, 0.062], [0, 0, -0.008]]
-  const digits = shape.tips.map(([x, y]): WingRay => [
-    [side * (wristX * 0.47 + x * 0.53), wristY * 0.47 + y * 0.53, 0.031], [side * x, y, -0.009],
+  const arm: WingRay = [[wrist[0] * 0.42, wristY * 0.72, 0.106], [0, 0, -0.008]]
+  const digits = shape.tips.map(([x, y], index): WingRay => [
+    [side * (wristX + (x - wristX) * 0.62 + 0.055), wristY + (y - wristY) * 0.29, 0.068 - index * 0.024], [side * x, y, -0.009],
   ])
-  const trailing: WingRay = [[side * (wristX * 0.53 + 0.012), wristY * 0.51 - 0.074, -0.013], [side * 0.025, -0.15, -0.022]]
+  const trailing: WingRay = [[side * (wristX * 0.52 + 0.010), wristY * 0.46 - 0.086, -0.052], [side * 0.025, -0.15, -0.022]]
   const rays = [...digits, trailing, arm]
   const web = new Color(membrane)
   const boneColor = new Color(rib)
-  const shaded = web.clone().lerp(boneColor, 0.22).getHex()
-  const branch = web.clone().lerp(boneColor, 0.59).getHex()
+  const shaded = web.clone().lerp(boneColor, 0.16).getHex()
+  const branch = web.clone().lerp(boneColor, 0.36).getHex()
+  const finish = shape.finish ?? 'hide'
   for (let i = 1; i < rays.length; i++) {
     const betweenDigits = i < digits.length
     wingPanel(s, wing, wrist, rays[i - 1], rays[i], i % 2 ? membrane : shaded,
-      betweenDigits ? 0.25 : 0.13, betweenDigits ? branch : undefined)
+      betweenDigits ? 0.31 : 0.12, finish, betweenDigits ? branch : undefined)
   }
-  s.tube(wing, rib, [arm[1], alongRay(wrist, arm, 0.48), wrist], [0.093, 0.068, 0.048])
+  s.tube(wing, rib, [arm[1], alongRay(wrist, arm, 0.67), alongRay(wrist, arm, 0.35), wrist], [0.105, 0.076, 0.056, 0.047], finish)
   for (const ray of digits) {
-    s.tube(wing, rib, [wrist, alongRay(wrist, ray, 0.50), ray[1]], [0.046, 0.027, 0.007])
+    s.tube(wing, rib, [wrist, alongRay(wrist, ray, 0.35), alongRay(wrist, ray, 0.72), ray[1]], [0.043, 0.029, 0.017, 0.006], finish)
   }
-  s.tube(wing, ivory, [wrist, [wrist[0] + side * 0.046, wristY + 0.064, 0.05], [wrist[0] + side * 0.073, wristY + 0.062, 0.014]], [0.039, 0.025, 0.003])
+  s.tube(wing, ivory, [wrist, [wrist[0] + side * 0.046, wristY + 0.064, 0.05], [wrist[0] + side * 0.073, wristY + 0.062, 0.014]], [0.039, 0.025, 0.003], finish)
   return wing
 }
 
@@ -521,7 +563,7 @@ export const dragons: Record<string, Blueprint> = {
         dragonLeg(s, hide, side, [side * 0.215, 0.765, 0.193], [side * 0.315, 0.298, 0.501], 0.114)
         dragonLeg(s, hide, side, [side * 0.22, 0.584, -0.351], [side * 0.26, 0.233, -0.301], 0.126)
         const wing = webbedWing(s, side, [side * 0.248, 0.974, -0.2], hide.skin, 0x619de3, {
-          wrist: [0.586, 0.465], tips: [[0.94, 0.355], [0.78, -0.134], [0.554, -0.353], [0.303, -0.368]], fold: 0.89, sweep: 0.33,
+          wrist: [0.586, 0.465], tips: [[0.94, 0.355], [0.78, -0.134], [0.554, -0.353], [0.303, -0.368]], fold: 0.89, sweep: 0.33, finish: 'matte',
         })
         for (const [x, y, angle] of [[0.353, 0.303, 0.73], [0.577, 0.405, 0.48], [0.699, 0.273, -0.41], [0.545, 0.167, -0.25]]) {
           s.facet(wing, silver, [side * x, y, 0.051], [0.054, 0.139, 0.047], [0, 0, -side * angle], 'trim')

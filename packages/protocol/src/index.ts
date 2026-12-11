@@ -1,12 +1,14 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
 export const HERO_OPTIONS_PER_SEAT = 3
 export const HOST_SEAT = 0
-export const LEGACY_PLAYER_COUNT = 4
+
+export const arenaIds = ['grassland', 'desert', 'machine-city'] as const
+export type ArenaId = (typeof arenaIds)[number]
 
 export const minionRaces = [
   'BEAST', 'DEMON', 'DRAGON', 'ELEMENTAL', 'MECHANICAL', 'MURLOC', 'NAGA', 'PIRATE', 'QUILBOAR', 'UNDEAD',
@@ -85,16 +87,15 @@ const shopActionSchema = z.strictObject({ canBuy: z.boolean(), play: shopPlaySch
 const textOption = z.strictObject({ id, label: z.string() })
 const choiceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ id, kind: z.literal('discover'), title: z.string().optional(), options: z.array(z.strictObject({ id, unitId: id })).min(1).max(3) }),
-  z.strictObject({ id, kind: z.literal('adapt'), options: z.array(z.strictObject({ id, label: z.string() })).length(3) }),
   z.strictObject({ id, kind: z.literal('options'), title: z.string().optional(), options: z.array(textOption).min(1).max(4) }),
 ])
 
 const unitEffectSchema = z.strictObject({
   trigger: z.enum([
     'battlecry', 'deathrattle', 'combatStart', 'onSummon', 'onDamage', 'onAllyDeath', 'onAllyKill', 'onShieldLost',
-    'overkill', 'reborn', 'cleave', 'windfury', 'poisonous', 'shield', 'attackMultiplier', 'attackTarget', 'aura', 'heroImmune',
-    'onPlay', 'onHeroDamage', 'turnStart', 'turnEnd', 'discover', 'adapt', 'magnetic', 'sell', 'transform',
-    'summonMultiplier', 'battlecryMultiplier', 'deathrattleMultiplier',
+    'reborn', 'cleave', 'windfury', 'poisonous', 'shield', 'attackTarget', 'aura', 'heroImmune',
+    'onPlay', 'onHeroDamage', 'turnStart', 'turnEnd', 'discover', 'magnetic', 'sell', 'transform',
+    'battlecryMultiplier', 'deathrattleMultiplier',
     'avenge', 'frenzy', 'onAttack', 'onAttacked', 'afterAttack', 'onReborn', 'spellcraft', 'onSpell',
     'onBuy', 'onRefresh', 'onUpgrade', 'onGain', 'onStatGain', 'buddy', 'heroPower',
   ]),
@@ -136,7 +137,8 @@ export const snapshotSchema = z.strictObject({
   phase: z.enum(['heroSelect', 'recruit', 'combat', 'finished']), phaseId, round: z.number().int().positive(),
   serverTime: z.number(), deadline: z.number().nullable(), battleStartedAt: z.number().nullable(),
   contentVersion: z.string(), rulesVersion: z.string(), protocolVersion: z.literal(PROTOCOL_VERSION),
-  activeRaces: z.array(minionRace).length(5).refine(races => new Set(races).size === races.length).optional(),
+  arenaId: z.enum(arenaIds),
+  activeRaces: z.array(minionRace).length(5).refine(races => new Set(races).size === races.length),
   you: z.strictObject({
     seat, gold: z.number().int().nonnegative(), upgradeCost: z.number().int().nonnegative().nullable(),
     frozen: z.boolean(), shop: z.array(z.strictObject({
@@ -166,7 +168,7 @@ export const snapshotSchema = z.strictObject({
     seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
     tier: z.number().int().positive(), rank: z.number().int().min(1).max(MAX_PLAYERS).nullable(), armor: stat.optional(),
     heroId: id.optional(), heroLocked: z.boolean().optional(),
-  })).refine(players => players.length === MAX_PLAYERS || players.length === LEGACY_PLAYER_COUNT),
+  })).length(MAX_PLAYERS),
   battle: battleSchema.nullable(),
 })
 

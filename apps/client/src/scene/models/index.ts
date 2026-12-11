@@ -24,13 +24,11 @@ const raceModels: Record<Race, string> = {
 }
 
 export function unitModelId(unitId: string): string | undefined {
-  if (blueprints.has(unitId)) return unitId
   const unit = Object.hasOwn(units, unitId) ? units[unitId] : undefined
   if (!unit) return undefined
-  const source = unit.sourceId ?? unitId
-  if (blueprints.has(source)) return source
-  const original = source.replace(/^BG\d*_/, '')
-  if (blueprints.has(original)) return original
+  if (blueprints.has(unitId)) return unitId
+  const modelId = unitId.replace(/^BG\d*_/, '')
+  if (blueprints.has(modelId)) return modelId
   return raceModels[hasRace(unit, 'ALL') ? 'ALL' : unitRaces(unit)[0] ?? 'NONE']
 }
 

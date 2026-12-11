@@ -141,7 +141,7 @@ const tokenIds = [
   'BG25_010t', 'BG25_309t', 'BG25_807t', 'BG25_807t2', 'BG25_807t3', 'BG25_HERO_100pt',
   'BG_AV_309t', 'BG_BOT_312t', 'BG_BRM_006t', 'BG_CFM_315t', 'BG_CFM_316t', 'BG_CS2_065',
   'BG_DMF_533t', 'BG_EX1_170', 'BG_EX1_554t', 'BG_EX1_556t', 'BG_ICC_026t', 'BG_RLK_833t',
-  'BGS_029', 'BGS_061t', 'BGS_115t', 'TB_BaconShop_HP_022t', 'TB_BaconShop_HP_033t', 'TB_BaconShop_HP_105t',
+  'BGS_029', 'BGS_061t', 'BGS_115t', 'TB_BaconShop_HP_033t', 'TB_BaconShop_HP_105t',
   // Darkmoon Prizes and the non-shop components available to Build-An-Undead.
   'BG_SCH_149', 'BG26_CFM_636', 'BG26_FP1_005', 'BG26_GIL_513', 'BG26_GIL_616', 'BG26_ICC_026',
   'BG26_ICC_027', 'BG26_ICC_028', 'BG26_ICC_065', 'BG26_LOOT_534', 'BG26_OG_248', 'BG26_RLK_117',
@@ -153,9 +153,6 @@ const tokenIds = [
 const attachmentIds = ['BG21_HERO_030p', 'BG22_HERO_001p_t1e']
 const attachedCombatEffects = {
   BG21_HERO_030p: { deathrattle: [{ kind: 'summon', pool: { tier: 'lowerThanSource' }, count: 1 }] },
-}
-const unitEffects = {
-  BG_LOE_077: { multipliers: { battlecry: [2, 3] } },
 }
 const specificSpellIds = new Set([
   'BG20_GEM', 'BG20_HERO_202pt', 'BG22_BuddySpell', 'BG22_BuddySpell_2', 'EX1_014t',
@@ -394,14 +391,14 @@ function unitDefinition(row, premium, isRecruit, attachment = false) {
   assert.ok(!isRecruit || row.tier >= 1 && row.tier <= 6, `${row.id} is missing its Tavern Tier`)
   assert.ok(!premium || premium.type === 'MINION' && Number.isInteger(premium.attack) && Number.isInteger(premium.health), `${row.id} has an invalid golden card`)
   return {
-    id: row.id, sourceId: row.id, dbfId: row.dbfId,
+    id: row.id, dbfId: row.dbfId,
     name: normalizeText(row.name), text: displayText(row.text, row.scriptData),
     tier: row.tier ?? 1, race: row.race ?? races[0] ?? 'NONE', ...(races.length > 0 && { races }),
     ...(extraRaces?.length && { requiredRaces: extraRaces, poolRaces: row.poolRaces }),
     attack: row.attack ?? 0, health: row.health ?? 1, keywords: normalKeywords,
     ...(row.cost !== undefined && { manaCost: row.cost }), ...(row.legendary && { legendary: true }),
     ...(row.buddy && { buddy: true }), ...(row.golden && { nativeGolden: true }),
-    ...(unitEffects[row.id] && { effects: unitEffects[row.id] }),
+    ...(row.prizeTier && { prizeTier: row.prizeTier }),
     ...(recruit && { recruitEffects: recruit }),
     ...(combat && { combatEffects: combat }),
     ...(attachment && { attachment: true }),
@@ -417,7 +414,7 @@ function unitDefinition(row, premium, isRecruit, attachment = false) {
   }
 }
 
-function validateShopEffects(rows, cardsByDbfId) {
+function validateMinionEffects(rows, cardsByDbfId) {
   const missing = new Set()
   for (const row of rows) {
     const recruit = recruitEffects[row.id]
@@ -431,13 +428,13 @@ function validateShopEffects(rows, cardsByDbfId) {
       if (mechanics.has('FRENZY') && !combat?.hooks?.some(hook => hook.frenzy)) missing.add(`${row.id} Frenzy`)
       if (card.startOfCombatTag && !combat?.hooks?.some(hook => hook.trigger === 'combatStart')) missing.add(`${row.id} Start of Combat`)
       if (card.spellcraftDbfId && !recruit?.spellcraft) missing.add(`${row.id} Spellcraft`)
-      if (text && !recruit && !combat && !unitEffects[row.id] &&
+      if (text && !recruit && !combat &&
           !(row.races?.includes('ALL') && /^This has all minion types[.!]?$/i.test(text))) {
         missing.add(`${row.id} text`)
       }
     }
   }
-  assert.equal(missing.size, 0, `Season 3 recruit effects missing: ${[...missing].join(', ')}`)
+  assert.equal(missing.size, 0, `Season 3 minion effects missing: ${[...missing].join(', ')}`)
 }
 
 function validateEffectReferences(value, units, spells) {
@@ -500,7 +497,7 @@ function validateSource(source) {
   }
 }
 
-export function importSeason3(check) {
+function importSeason3(check) {
   const source = JSON.parse(readFileSync(sourceFile, 'utf8'))
   validateSource(source)
   const byId = new Map(source.cards.map(row => [row.id, row]))
@@ -554,12 +551,12 @@ export function importSeason3(check) {
   const unitIds = new Set([...recruits, ...buddies, ...tokens].map(row => row.id))
   const spellIds = new Set(source.spells)
   for (const id of [...source.rules.undeadCreation.primary, ...source.rules.undeadCreation.secondary]) assert.ok(unitIds.has(id), `Missing Undead component ${id}`)
-  for (const id of [...Object.keys(recruitEffects), ...Object.keys(combatEffects), ...Object.keys(attachedCombatEffects), ...Object.keys(unitEffects)]) {
+  for (const id of [...Object.keys(recruitEffects), ...Object.keys(combatEffects), ...Object.keys(attachedCombatEffects)]) {
     assert.ok(unitIds.has(id), `No generated Season 3 unit for effect ${id}`)
   }
   for (const id of Object.keys(spellEffects)) assert.ok(spellIds.has(id), `No generated Season 3 spell for effect ${id}`)
   validateEffectReferences([recruitEffects, combatEffects, attachedCombatEffects, spellEffects], unitIds, spellIds)
-  validateShopEffects(roster, byDbf)
+  validateMinionEffects([...roster, ...source.cards.filter(row => buddyIds.has(row.id) || row.prizeTier && unitIds.has(row.id))], byDbf)
 
   const outputs = {
     'src/season3-recruits.json': recruits,

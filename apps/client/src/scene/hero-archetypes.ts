@@ -1,8 +1,8 @@
-import { season3HeroById } from '@autobattler/content'
-import type { HeroId } from '@autobattler/content'
+import { heroes } from '@autobattler/content'
+import type { HeroModelId } from './hero-models.ts'
 
-// Official heroes share the sculpt and attack profile of a legacy hero with a similar silhouette or theme.
-const groups: Partial<Record<HeroId, readonly string[]>> = {
+// Official heroes use a sculpt and attack profile with a matching silhouette or theme.
+const groups: Partial<Record<HeroModelId, readonly string[]>> = {
   ashBinder: [
     'BG20_HERO_282', 'BG25_HERO_100', 'BG25_HERO_103', 'TB_BaconShop_HERO_08', 'TB_BaconShop_HERO_29',
     'TB_BaconShop_HERO_35', 'TB_BaconShop_HERO_37', 'TB_BaconShop_HERO_59', 'TB_BaconShop_HERO_92', 'TB_BaconShop_HERO_93',
@@ -37,8 +37,8 @@ const groups: Partial<Record<HeroId, readonly string[]>> = {
   warehouseBroker: ['BG20_HERO_103', 'BG24_HERO_100', 'TB_BaconShop_HERO_41'],
 }
 
-const archetypes = new Map(Object.entries(groups).flatMap(([model, ids]) => ids.map(id => [id, model as HeroId] as const)))
+const archetypes = new Map(Object.entries(groups).flatMap(([model, ids]) => ids.map(id => [id, model as HeroModelId] as const)))
 
-export function heroArchetype(id: string): HeroId | undefined {
-  return archetypes.get(id) ?? (Object.hasOwn(season3HeroById, id) ? 'towerGuard' : undefined)
+export function heroArchetype(id: string): HeroModelId | undefined {
+  return Object.hasOwn(heroes, id) ? archetypes.get(id) ?? 'towerGuard' : undefined
 }

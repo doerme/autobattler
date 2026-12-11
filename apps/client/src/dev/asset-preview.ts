@@ -24,7 +24,7 @@ const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitio
   Object.keys(definitions).map(id => [id, file])))
 const sources = import.meta.glob<string>([
   '../scene/models/*.ts', '../scene/hero-models.ts', '../scene/hero-effects.ts', '../unit-effects.ts',
-  '../../../../packages/content/src/{heroes.ts,recruits.json,non-shop.json,season3-heroes.json,season3-recruits.json,season3-non-shop.json}',
+  '../../../../packages/content/src/season3-{heroes,recruits,non-shop}.json',
 ], { query: '?raw', import: 'default' })
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -49,7 +49,7 @@ const dom = {
   sourceContent: element('asset-source-content'),
 }
 
-const defaults = { unit: catalog.unit.find(asset => asset.id === 'CFM_315') ?? catalog.unit[0], hero: catalog.hero[0] }
+const defaults = { unit: catalog.unit.find(asset => asset.id === 'BG_CFM_315') ?? catalog.unit[0], hero: catalog.hero[0] }
 const query = new URLSearchParams(location.search)
 const initialId = query.get('asset')?.toLowerCase()
 let selected = [...catalog.unit, ...catalog.hero].find(asset => asset.id.toLowerCase() === initialId)
@@ -62,15 +62,14 @@ let modelAvailable = false
 const poseButtons = new Map<Pose, HTMLButtonElement>()
 
 function assetMeta(asset: PreviewAsset, withStats = false): string {
-  const season = asset.seasonal ? '第 3 赛季' : ''
   if (asset.type === 'hero') {
-    const races = asset.races.map(race => raceNames[race]).join(' / ')
-    return [season, races, heroPowerLabel(asset), withStats && asset.health !== undefined && `${asset.health} 生命 / ${asset.armor ?? 0} 护甲`]
+    const races = asset.requiredRaces?.map(race => raceNames[race]).join(' / ')
+    return [races, heroPowerLabel(asset), withStats && `${asset.health} 生命 / ${asset.armor} 护甲`]
       .filter(Boolean).join(' · ')
   }
   const category = asset.buddy ? `伙伴 · ${asset.tier} 阶` : asset.token ? '衍生物' : `${asset.tier} 阶`
   const { attack, health } = baseUnitStats(asset, asset.nativeGolden || (withStats && golden))
-  return [season, unitRaceLabel(asset), category, withStats && `${attack} 攻击 / ${health} 生命`]
+  return [unitRaceLabel(asset), category, withStats && `${attack} 攻击 / ${health} 生命`]
     .filter(Boolean).join(' · ')
 }
 
@@ -87,8 +86,8 @@ function updateFilters(): void {
   dom.units.setAttribute('aria-pressed', String(units))
   dom.heroes.setAttribute('aria-pressed', String(!units))
   const options = units
-    ? [['', '全部随从'], ['buddy', '伙伴'], ['token', '衍生物'], ['season3', '第 3 赛季']]
-    : [['', '全部英雄'], ['active', '主动技能'], ['passive', '被动技能'], ['season3', '第 3 赛季']]
+    ? [['', '全部随从'], ['buddy', '伙伴'], ['token', '衍生物']]
+    : [['', '全部英雄'], ['active', '主动技能'], ['passive', '被动技能']]
   dom.filter.replaceChildren(...options.map(([value, text]) => new Option(text, value)))
   const races = raceFilters.filter(race => catalog[selected.type].some(asset => assetHasRace(asset, race)))
   dom.race.replaceChildren(new Option('不限种族', ''), ...races.map(race =>
@@ -117,10 +116,9 @@ function renderCatalog(): void {
   const race = dom.race.value as Race | ''
   const filter = dom.filter.value
   const assets = catalog[selected.type].filter(asset => {
-    const match = `${asset.name} ${asset.id} ${asset.type === 'unit' ? asset.sourceId ?? '' : ''}`.toLowerCase().includes(search)
+    const match = `${asset.name} ${asset.id}`.toLowerCase().includes(search)
     if (!match || (race && !assetHasRace(asset, race))) return false
     if (!filter) return true
-    if (filter === 'season3') return asset.seasonal
     if (asset.type === 'hero') return asset.kind === filter
     return filter === 'buddy' ? !!asset.buddy : asset.token
   })
@@ -229,8 +227,8 @@ function renderSelection(): void {
   dom.modelSource.hidden = unit && !modelFile
   dom.modelSource.onclick = () => void showSource(unit ? `../scene/models/${modelFile}.ts` : '../scene/hero-models.ts')
   dom.effectSource.onclick = () => void showSource(unit ? '../unit-effects.ts' : '../scene/hero-effects.ts')
-  const file = unit ? (asset.token || asset.buddy ? 'non-shop.json' : 'recruits.json') : asset.seasonal ? 'heroes.json' : 'heroes.ts'
-  dom.dataSource.onclick = () => void showSource(`../../../../packages/content/src/${asset.seasonal ? 'season3-' : ''}${file}`)
+  const file = unit ? (asset.token || asset.buddy ? 'season3-non-shop.json' : 'season3-recruits.json') : 'season3-heroes.json'
+  dom.dataSource.onclick = () => void showSource(`../../../../packages/content/src/${file}`)
 
   let message = ''
   try {

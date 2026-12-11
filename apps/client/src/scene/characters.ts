@@ -1,5 +1,5 @@
 import {
-  Box3, Group, InstancedMesh, MathUtils, Mesh, Texture, Vector3,
+  Box3, Group, InstancedMesh, MathUtils, Mesh, MeshStandardMaterial, Texture, Vector3,
 } from 'three'
 import type { BufferGeometry, Material, Object3D } from 'three'
 import { characterMaterials } from './character-materials.ts'
@@ -66,7 +66,7 @@ function freeGeometry(root: Object3D): void {
 }
 
 export class CharacterLibrary {
-  private readonly finishes = characterMaterials()
+  private finishes?: ReturnType<typeof characterMaterials>
   private readonly assets = new Map<Blueprint, CharacterAsset>()
   private readonly modelFor: (id: string) => Blueprint | undefined
 
@@ -78,7 +78,7 @@ export class CharacterLibrary {
     const blueprint = this.modelFor(unitId)
     if (!blueprint) return undefined
 
-    const { materials, gold } = this.finishes
+    const { materials, gold } = (this.finishes ??= characterMaterials())
     const asset = this.assets.get(blueprint) ?? prepareAsset(blueprint, materials)
     // Update insertion order so eviction starts with the least recently used model.
     this.assets.delete(blueprint)
@@ -94,10 +94,8 @@ export class CharacterLibrary {
   dispose(): void {
     for (const asset of this.assets.values()) freeGeometry(asset.root)
     this.assets.clear()
-    const { materials, gold, environment } = this.finishes
-    for (const material of Object.values(materials)) material.dispose()
-    gold.dispose()
-    environment.dispose()
+    this.finishes?.dispose()
+    this.finishes = undefined
   }
 
   private evict(): void {
@@ -133,7 +131,10 @@ export class Character {
     const skin = asset.root.clone()
     skin.traverse(object => {
       if (object.name === 'cast' || object.name === 'impact') this.sockets.set(object.name, object)
-      if (object instanceof Mesh && object.material === trim) this.ornaments.push(object)
+      if (object instanceof Mesh) {
+        if (object.material instanceof MeshStandardMaterial) object.castShadow = object.receiveShadow = true
+        if (object.material === trim) this.ornaments.push(object)
+      }
       const joint = object.userData.joint as JointSpec | undefined
       if (joint && object instanceof Group) {
         const { x, y, z } = object.rotation

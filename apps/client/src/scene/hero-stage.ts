@@ -1,6 +1,8 @@
 import { CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Vector3 } from 'three'
 import type { Material } from 'three'
 import { makeContactShadow, makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
+import { arenaGroundHeight } from './arena-terrain'
+import type { ArenaTheme } from './arena-themes'
 import { CharacterLibrary, disposeVisualResources } from './characters.ts'
 import type { Character } from './characters.ts'
 import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
@@ -30,15 +32,21 @@ export function heroStrikeProgress(since: number): number {
     : MathUtils.lerp(0.44, 1, smooth((since + HERO_TRAVEL_MS) / (HERO_TRAVEL_MS + HERO_FOLLOW_THROUGH_MS)))
 }
 
-function pedestal(side: Side) {
+function pedestal(side: Side, theme: ArenaTheme) {
   const stand = new Group()
   const color = side === 'near' ? NEAR_COLOR : FAR_COLOR
+  const { x, y, z } = home[side]
+  const foundationDepth = y - arenaGroundHeight(theme.id, x, z) + 0.06
+  const foundation = new Mesh(new CylinderGeometry(1.08, 1.25, foundationDepth, 10), new MeshStandardMaterial({
+    color: theme.stone, roughness: 0.84, metalness: theme.id === 'machine-city' ? 0.43 : 0.09,
+  }))
+  foundation.position.y = 0.025 - foundationDepth / 2
   const footing = new Mesh(new CylinderGeometry(1.03, 1.17, 0.18, 10), new MeshStandardMaterial({
-    color: 0x2c3044, roughness: 0.61, metalness: 0.3,
+    color: theme.stone, roughness: 0.68, metalness: 0.24,
   }))
   footing.position.y = 0.091
   const rim = new Mesh(new CylinderGeometry(0.97, 1.04, 0.074, 10), new MeshStandardMaterial({
-    color: 0x9d774a, roughness: 0.38, metalness: 0.57,
+    color: theme.trim, roughness: 0.48, metalness: 0.48,
   }))
   rim.position.y = 0.204
   const face = new Mesh(new CylinderGeometry(0.90, 0.97, 0.04, 10), new MeshStandardMaterial({
@@ -52,7 +60,7 @@ function pedestal(side: Side) {
   shadow.rotation.x = -Math.PI / 2
   const ring = makeRing(0.79, 0.858, color, 0.72)
   ring.position.y = 0.279
-  stand.add(footing, rim, face, shadow, ring)
+  stand.add(foundation, footing, rim, face, shadow, ring)
   for (let i = 0; i < 10; i += 1) {
     const theta = (i + 0.5) * Math.PI / 5
     const notch = new Mesh(new CylinderGeometry(0.038, 0.048, 0.035, 4), new MeshBasicMaterial({ color }))
@@ -68,6 +76,11 @@ export class HeroStage {
   private readonly figures: Partial<Record<Side, Figure>> = {}
   private readonly source = new Vector3()
   private readonly target = new Vector3()
+  private readonly theme: ArenaTheme
+
+  constructor(theme: ArenaTheme) {
+    this.theme = theme
+  }
 
   get visible() { return !!(this.figures.near || this.figures.far) }
   get paired() { return !!(this.figures.near && this.figures.far) }
@@ -86,7 +99,7 @@ export class HeroStage {
       if (!character) continue
       const group = new Group()
       group.position.copy(home[side])
-      const stand = pedestal(side)
+      const stand = pedestal(side, this.theme)
       group.add(stand, character.model)
       const ghostMaterials = next.ghost ? this.tintGhost(character) : []
       this.figures[side] = { view: next, character, group, stand, ghostMaterials }

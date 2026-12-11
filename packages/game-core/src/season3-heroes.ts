@@ -1,4 +1,4 @@
-import { hasRace, heroAvailable, season3BuddyDiscovery, season3HeroById, season3UnitId, undeadCreationOptions, units, unitRaces, unitTier } from '@autobattler/content'
+import { hasRace, heroAvailable, season3BuddyDiscovery, heroes, undeadCreationOptions, units, unitRaces, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import type { HeroPowerView, Keyword, RecruitChoice, ShopOffer, UnitEffect, UnitView } from '@autobattler/protocol'
 import { combatOpponent, recruitsFor } from './index.ts'
@@ -77,7 +77,9 @@ export interface SeasonHeroOps {
   releaseOffer(offer: ShopOffer): void
   offerCopies(offer: ShopOffer): number
   offerStats(offer: ShopOffer): { attack: number; health: number; keywords: Keyword[] }
+  replace(target: OwnedUnit | ShopOffer, unitId: string): void
   swapOffer(unit: OwnedUnit, offer: ShopOffer, bonus: number): void
+  closePortal(purchased: OwnedUnit): OwnedUnit[]
   triggerBattlecry(unit: OwnedUnit): void
   attachDeathrattle(unit: OwnedUnit, unitId: string): void
   createUndead(primary: string, secondary: string): boolean
@@ -87,13 +89,12 @@ export interface SeasonHeroOps {
 
 export const heroProgress = (player: Player): SeasonHeroProgress => player.seasonHero ??= {}
 const heroId = (player: Player) => player.seasonHero?.savedPower ?? player.heroId
-const skill = (player: Player) => season3HeroById[heroId(player) ?? '']
+const skill = (player: Player) => heroes[heroId(player) ?? '']
 const board = (player: Player) => player.board.filter(unit => unit !== null)
 const owned = (player: Player) => [...board(player), ...player.bench]
 const offers = (player: Player) => player.shop.filter(offer => offer !== null)
-const sourceId = (unit: { unitId: string }) => units[unit.unitId].sourceId ?? unit.unitId
 const isRace = (unit: { unitId: string }, race: MinionRace) => hasRace(units[unit.unitId], race)
-const heroName = (id: string | undefined) => id && season3HeroById[id]?.name
+const heroName = (id: string | undefined) => id && heroes[id]?.name
 const coin = 'TB_BaconShop_HP_008a'
 const banana = 'EX1_014t'
 const bigBanana = 'BGS_Treasures_000'
@@ -188,8 +189,8 @@ const copiedPowerExclusions = new Set(['BG20_HERO_202', 'BG22_HERO_201', 'BG24_H
   'TB_BaconShop_HERO_33', 'TB_BaconShop_HERO_34', 'TB_BaconShop_HERO_40', 'TB_BaconShop_HERO_93'])
 
 function offerPowers(state: MatchState, player: Player, count: number, heroIds?: readonly string[]) {
-  const available = Object.values(season3HeroById).filter(hero => !copiedPowerExclusions.has(hero.id) &&
-    (!heroIds || heroIds.includes(hero.id)) && hero.id !== player.heroId && heroAvailable(hero, state.activeRaces!))
+  const available = Object.values(heroes).filter(hero => !copiedPowerExclusions.has(hero.id) &&
+    (!heroIds || heroIds.includes(hero.id)) && hero.id !== player.heroId && heroAvailable(hero, state.activeRaces))
   choice(state, player, 'power', '选择英雄技能', sample(state, available, count).map(hero => ({
     id: hero.id, label: `${hero.powerName} · ${hero.description}`,
   })))
@@ -207,10 +208,10 @@ export function seasonHeroGameStart(state: MatchState, player: Player, ops: Seas
   if (!skill(player)) return
   switch (heroId(player)) {
     case 'BG24_HERO_100': ops.offerQuest(); break
-    case 'TB_BaconShop_HERO_33': ops.gain(season3UnitId('TB_BaconShop_HP_033t')); break
-    case 'TB_BaconShop_HERO_93': ops.gain(season3UnitId('TB_BaconShop_HP_105t')); break
+    case 'TB_BaconShop_HERO_33': ops.gain('TB_BaconShop_HP_033t'); break
+    case 'TB_BaconShop_HERO_93': ops.gain('TB_BaconShop_HP_105t'); break
     case 'TB_BaconShop_HERO_40': {
-      const unused = Object.keys(season3HeroById).filter(id => state.players.every(other => other.heroId !== id))
+      const unused = Object.keys(heroes).filter(id => state.players.every(other => other.heroId !== id))
       offerPowers(state, player, 3, unused)
       break
     }
@@ -238,11 +239,11 @@ export function seasonHeroTurnStart(state: MatchState, player: Player, ops: Seas
   if (player.heroId === 'BG20_HERO_202') {
     delete progress.savedPower
     delete progress.totalUses
-    const options = Math.max(2, ...board(player).filter(unit => sourceId(unit) === 'BG20_HERO_202_Buddy').map(unit => unit.golden ? 4 : 3))
+    const options = Math.max(2, ...board(player).filter(unit => unit.unitId === 'BG20_HERO_202_Buddy').map(unit => unit.golden ? 4 : 3))
     offerPowers(state, player, options)
   }
   if (heroId(player) === 'TB_BaconShop_HERO_12') {
-    progress.rotationRace = randomChoice(state, state.activeRaces!.filter(race => race !== progress.rotationRace))
+    progress.rotationRace = randomChoice(state, state.activeRaces.filter(race => race !== progress.rotationRace))
   }
   if (heroId(player) === 'TB_BaconShop_HERO_16' && state.round === 3) {
     discover(state, player, exactTier(state, 3), 'keep', { reserve: true, remainingTiers: [3] })
@@ -261,7 +262,7 @@ export function seasonHeroTurnStart(state: MatchState, player: Player, ops: Seas
   }
   if (heroId(player) === 'BG20_HERO_283' && progress.flight?.arrives === state.round) {
     const { id } = progress.flight
-    const repetitions = Math.max(1, ...board(player).filter(unit => sourceId(unit) === 'BG20_HERO_283_Buddy').map(unit => unit.golden ? 3 : 2))
+    const repetitions = Math.max(1, ...board(player).filter(unit => unit.unitId === 'BG20_HERO_283_Buddy').map(unit => unit.golden ? 3 : 2))
     if (id === 'westfall' && board(player)[0]) buff(player, ops, board(player)[0], 2 * repetitions, 2 * repetitions)
     if (id === 'ironforge') player.gold += 2 * repetitions
     if (id === 'plaguelands') discover(state, player, exactTier(state, player.tier), 'keep', { reserve: true, remainingTiers: Array(repetitions - 1).fill(player.tier) })
@@ -319,7 +320,7 @@ export function seasonHeroRefreshed(state: MatchState, player: Player, ops: Seas
       if (!best) break
       const copy = ops.addOffer(best.unitId, undefined, best, false)
       if (copy) best.frozen = copy.frozen = true
-      const buddy = board(player).filter(unit => sourceId(unit) === 'BG22_HERO_004_Buddy').reduce((sum, unit) => sum + (unit.golden ? 2 : 1), 0)
+      const buddy = board(player).filter(unit => unit.unitId === 'BG22_HERO_004_Buddy').reduce((sum, unit) => sum + (unit.golden ? 2 : 1), 0)
       for (const offer of copy ? [best, copy] : [best]) buffOffer(offer, player.tier * buddy, player.tier * buddy)
       break
     }
@@ -331,7 +332,7 @@ export function seasonHeroBeforeBuy(player: Player): { attackBonus: number; heal
   const attack = progress?.bonusAttack ?? 0
   if (!attack) return { attackBonus: 0, healthBonus: 0 }
   delete progress!.bonusAttack
-  const buddy = board(player).filter(unit => sourceId(unit) === 'BG20_HERO_102_Buddy').reduce((sum, unit) => sum + (unit.golden ? 2 : 1), 0)
+  const buddy = board(player).filter(unit => unit.unitId === 'BG20_HERO_102_Buddy').reduce((sum, unit) => sum + (unit.golden ? 2 : 1), 0)
   return { attackBonus: attack, healthBonus: attack * buddy }
 }
 
@@ -342,16 +343,20 @@ export function seasonHeroBought(state: MatchState, player: Player, offer: ShopO
   if (heroId(player) === 'TB_BaconShop_HERO_18' && isRace(offer, 'PIRATE')) progress.pirateDiscount = (progress.pirateDiscount ?? 0) + 1
   if (heroId(player) === 'TB_BaconShop_HERO_43' && hasBattlecry(offer)) {
     progress.playCount = (progress.playCount ?? 0) + 1
-    if (progress.playCount === 5) ops.gain(season3UnitId('BG_LOE_077'))
+    if (progress.playCount === 5) ops.gain('BG_LOE_077')
   }
-  if (heroId(player) === 'BG20_HERO_280') {
+  if (heroId(player) === 'BG20_HERO_280' && !player.season?.portalClosed) {
     const level = progress.questLevel ?? 0
-    if (level < 3 && progress.bought >= level + 3) {
-      const beneficiaries = level === 0 ? owned(player).filter(unit => progress.acquisitions!.includes(unit.id)) : owned(player)
-      for (const unit of new Set([...beneficiaries, purchased])) buff(player, ops, unit, 2, 2)
+    if (progress.bought >= level + 3) {
       progress.questLevel = level + 1
+      if (level === 2) {
+        const allies = ops.closePortal(purchased)
+        heroEffect(player, allies.map(unit => ({ id: unit.id, attackGain: 2, healthGain: 2 })))
+        return
+      }
+      const allies = new Set([...owned(player), purchased])
+      for (const unit of allies) if (level > 0 || progress.acquisitions!.includes(unit.id)) buff(player, ops, unit, 2, 2)
     }
-    if (level >= 3) buff(player, ops, purchased, 2, 2)
   }
   if (offer.ticket && heroId(player) === 'TB_BaconShop_HERO_90') {
     progress.tickets = (progress.tickets ?? 0) + 1
@@ -366,7 +371,7 @@ export function seasonHeroPlayed(player: Player, unit: OwnedUnit, ops: SeasonHer
     progress.playCount = (progress.playCount ?? 0) + 1
     if (progress.playCount % 3 === 0) {
       buff(player, ops, unit, 2, 2)
-      const bonus = board(player).filter(ally => sourceId(ally) === 'TB_BaconShop_HERO_60_Buddy')
+      const bonus = board(player).filter(ally => ally.unitId === 'TB_BaconShop_HERO_60_Buddy')
         .reduce((sum, ally) => sum + (ally.golden ? 2 : 1), 0)
       if (bonus) for (const ally of owned(player)) buff(player, ops, ally, bonus, bonus)
     }
@@ -453,8 +458,10 @@ function discoverLastWarband(state: MatchState, player: Player, lost: UnitView[]
   return discover(state, player, lost.map(unit => units[unit.unitId]), 'keep', { title: '选择一名出局玩家的随从', warband: lost })
 }
 
-export function seasonHeroPlayerEliminated(player: Player, warband: UnitView[]) {
-  if (heroId(player) === 'TB_BaconShop_HERO_70' && warband.length) (heroProgress(player).eliminatedBoards ??= []).push(warband)
+export function seasonHeroPlayerEliminated(player: Player, warband: UnitView[], ops: SeasonHeroOps) {
+  if (heroId(player) !== 'TB_BaconShop_HERO_70') return
+  if (warband.length) (heroProgress(player).eliminatedBoards ??= []).push(warband)
+  else ops.addSpell('TB_BaconShop_HP_080t')
 }
 
 const flightPaths = [
@@ -576,17 +583,24 @@ export function seasonHeroPowerFor(state: MatchState, player: Player, ops: Seaso
   if (state.phase !== 'recruit') return undefined
   const current = skill(player)
   const progress = player.seasonHero
+  if (current?.id === 'BG20_HERO_280') {
+    const level = progress?.questLevel ?? 0
+    const complete = !!player.season?.portalClosed
+    const name = complete || level === 2 ? '关闭传送门' : level === 1 ? '汲取动力' : current.powerName
+    const target = level === 2 ? '本局对战中的所有随从' : level === 1 ? '你手牌和战场上的随从' : '这三个随从'
+    const description = complete ? '被动：本局对战中，你的随从获得+2/+2。'
+      : `被动：在一回合内购买${level + 3}个随从，使${target}获得+2/+2。（还剩${Math.max(0, level + 3 - (progress?.bought ?? 0))}个）`
+    return { used: false, canUse: false, passive: true, targetIds: [], name, description }
+  }
   if (current?.id === 'TB_BaconShop_HERO_94' ||
       (current?.id === 'BG20_HERO_283' && progress?.flight) ||
-      (current?.id === 'TB_BaconShop_HERO_11' && (progress?.killCount ?? 0) >= 25) ||
-      (current?.id === 'BG20_HERO_280' && (progress?.questLevel ?? 0) >= 3)) {
+      (current?.id === 'TB_BaconShop_HERO_11' && (progress?.killCount ?? 0) >= 25)) {
     const flight = progress?.flight
     const [name, description] = current.id === 'TB_BaconShop_HERO_94' ? [current.powerName,
       `被动：每4个回合，发现一个暗月奖品。还剩${4 - state.round % 4}个回合。`]
       : current.id === 'BG20_HERO_283' ? [flightPaths.find(path => path.id === flight!.id)!.label.split(' · ')[0],
         `航行中，还剩${flight!.arrives - state.round}个回合。`]
-      : current.id === 'TB_BaconShop_HERO_11' ? ['萨弗拉斯', '被动：在你的回合结束时，使你最左边和最右边的随从获得+3/+3。']
-      : [current.powerName, '被动：本局对战中，你的随从获得+2/+2。']
+      : ['萨弗拉斯', '被动：在你的回合结束时，使你最左边和最右边的随从获得+3/+3。']
     return { used: false, canUse: false, passive: true, targetIds: [], name, description }
   }
   const hero = activePower(player)
@@ -596,7 +610,7 @@ export function seasonHeroPowerFor(state: MatchState, player: Player, ops: Seaso
   const id = hero.id
   const once = id === 'TB_BaconShop_HERO_41' || id === 'TB_BaconShop_HERO_68'
   const uses = id === 'TB_BaconShop_HERO_58' ? 2 : id === 'BG21_HERO_020'
-    ? 1 + board(player).filter(unit => sourceId(unit) === 'BG21_HERO_020_Buddy').reduce((n, unit) => n + (unit.golden ? 2 : 1), 0) : 1
+    ? 1 + board(player).filter(unit => unit.unitId === 'BG21_HERO_020_Buddy').reduce((n, unit) => n + (unit.golden ? 2 : 1), 0) : 1
   const used = (progress?.usesThisTurn ?? 0) >= uses || (once && !!progress?.totalUses)
   const cost = heroCost(state, player, hero.cost)
   const targetIds = availableTargets(state, player, ops)
@@ -625,8 +639,10 @@ function replaceSlots(player: Player, ops: SeasonHeroOps, unitsToOffer: readonly
   for (const unitId of unitsToOffer) ops.addOffer(unitId, undefined, undefined, false)
 }
 
-function nextWarband(state: MatchState, player: Player) {
-  return combatOpponent(state, player.seat)?.board.flatMap(unit => unit ? [unit] : []) ?? []
+function nextOpponentLastWarband(state: MatchState, player: Player) {
+  const opponent = combatOpponent(state, player.seat)
+  if (!opponent) return []
+  return 'kind' in opponent ? opponent.lastCombat?.warband ?? [] : opponent.board.filter(unit => unit !== null)
 }
 
 function useUntargetedPower(state: MatchState, player: Player, id: string, ops: SeasonHeroOps): boolean {
@@ -647,7 +663,10 @@ function useUntargetedPower(state: MatchState, player: Player, id: string, ops: 
       for (const unit of sample(state, board(player), count)) buff(player, ops, unit, attack, health)
       return true
     }
-    case 'BG21_HERO_010': return discover(state, player, nextWarband(state, player).map(unit => units[unit.unitId]), 'keep')
+    case 'BG21_HERO_010': {
+      const warband = combatOpponent(state, player.seat)?.board ?? []
+      return discover(state, player, warband.flatMap(unit => unit ? [units[unit.unitId]] : []), 'keep')
+    }
     case 'BG22_HERO_000': return choice(state, player, 'aim', '选择瞄准位置', aimOptions)
     case 'BG22_HERO_001': return choice(state, player, 'element', '选择一种元素', elementOptions)
     case 'BG22_HERO_007': {
@@ -656,7 +675,7 @@ function useUntargetedPower(state: MatchState, player: Player, id: string, ops: 
       return applied
     }
     case 'BG23_HERO_303': {
-      const warband = nextWarband(state, player)
+      const warband = nextOpponentLastWarband(state, player)
       const correct = randomChoice(state, warband)
       const decoy = randomChoice(state, recruitsFor(state).filter(unit => unit.tier <= player.tier && !warband.some(ally => ally.unitId === unit.id)))
       if (!decoy) return false
@@ -765,7 +784,7 @@ export function resolveSeasonHeroChoice(state: MatchState, player: Player, ops: 
     case 'power': {
       progress!.savedPower = optionId
       if (optionId === 'TB_BaconShop_HERO_49' && player.upgradeCost !== null) player.upgradeCost += 1
-      if (optionId === 'TB_BaconShop_HERO_12') progress!.rotationRace = randomChoice(state, state.activeRaces!)
+      if (optionId === 'TB_BaconShop_HERO_12') progress!.rotationRace = randomChoice(state, state.activeRaces)
       break
     }
     case 'flight': progress!.flight = { id: optionId, arrives: state.round + flightPaths.find(option => option.id === optionId)!.turns }; break
@@ -775,7 +794,7 @@ export function resolveSeasonHeroChoice(state: MatchState, player: Player, ops: 
     case 'guess': {
       if (optionId === pending.correct) {
         ops.addSpell(coin)
-        for (const unit of board(player)) if (sourceId(unit) === 'BG23_HERO_303_Buddy' && optionId !== 'none') {
+        for (const unit of board(player)) if (unit.unitId === 'BG23_HERO_303_Buddy' && optionId !== 'none') {
           for (let i = 0; i < (unit.golden ? 2 : 1); i += 1) ops.gain(optionId)
         }
       }
@@ -884,7 +903,7 @@ function useTargetedPower(state: MatchState, player: Player, id: string, targetI
     }
     case 'BG20_HERO_301': {
       const targets = board(player).filter(ally => ally !== unit)
-      const count = sourceId(unit!) === 'BG20_HERO_301_Buddy' ? unit!.golden ? 3 : 2 : 1
+      const count = unit!.unitId === 'BG20_HERO_301_Buddy' ? unit!.golden ? 3 : 2 : 1
       ops.take(unit!)
       for (const ally of sample(state, targets, count)) buff(player, ops, ally, unit!.attack, unit!.health)
       player.gold += 1
@@ -906,7 +925,7 @@ function useTargetedPower(state: MatchState, player: Player, id: string, targetI
       }
       return true
     }
-    case 'BG21_HERO_030': ops.attachDeathrattle(unit!, season3UnitId('BG21_HERO_030p')); return true
+    case 'BG21_HERO_030': ops.attachDeathrattle(unit!, 'BG21_HERO_030p'); return true
     case 'BG25_HERO_103': progress.targetId = targetId; return true
     case 'TB_BaconShop_HERO_01': buff(player, ops, unit!, 2 * progress.bought!, progress.bought!); return true
     case 'TB_BaconShop_HERO_02': return discover(state, player, exactTier(state, data.tier + 1), 'replace', { targetId, reserve: true })
@@ -920,26 +939,11 @@ function useTargetedPower(state: MatchState, player: Player, id: string, targetI
     case 'TB_BaconShop_HERO_39': buff(player, ops, unit!, 0, state.round - (progress.lastPowerRound ?? 0)); return true
     case 'TB_BaconShop_HERO_41': ops.makeGolden(unit!); return true
     case 'TB_BaconShop_HERO_58': {
-      const tierShift = Number(board(player).some(ally => sourceId(ally) === 'TB_BaconShop_HERO_58_Buddy'))
-      const replacement = randomChoice(state, exactTier(state, Math.min(6, data.tier + tierShift)))
+      const tierShift = Math.max(0, ...board(player).filter(ally => ally.unitId === 'TB_BaconShop_HERO_58_Buddy')
+        .map(ally => ally.golden ? 2 : 1))
+      const replacement = randomChoice(state, exactTier(state, Math.min(6, unitTier(unit ?? offer!) + tierShift)))
       if (!replacement) return false
-      if (offer) {
-        const slot = player.shop.indexOf(offer)
-        ops.releaseOffer(offer)
-        ops.addOffer(replacement.id, slot)
-      } else {
-        unit!.unitId = replacement.id
-        unit!.golden = false
-        unit!.attack = replacement.attack
-        unit!.health = replacement.health
-        unit!.keywords = [...(replacement.keywords ?? [])]
-        delete unit!.deathrattles
-        if (unit!.copies && state.pool[data.id] !== undefined) state.pool[data.id] += unit!.copies
-        for (const [id, count] of Object.entries(unit!.extraCopies ?? {})) state.pool[id] += count
-        unit!.copies = 1
-        delete unit!.extraCopies
-        state.pool[replacement.id] -= 1
-      }
+      ops.replace(unit ?? offer!, replacement.id)
       return true
     }
     case 'TB_BaconShop_HERO_62': {
@@ -955,15 +959,15 @@ function useTargetedPower(state: MatchState, player: Player, id: string, targetI
     }
     case 'TB_BaconShop_HERO_67': {
       ops.take(unit!)
-      const buddy = board(player).find(ally => sourceId(ally) === 'TB_BaconShop_HERO_67_Buddy')
-      if (buddy) player.gold += data.tier * (buddy.golden ? 2 : 1)
-      discover(state, player, exactTier(state, Math.max(1, data.tier - 1)), 'keep', { reserve: true, count: 2 })
+      const tier = unitTier(unit!)
+      for (const ally of board(player)) if (ally.unitId === 'TB_BaconShop_HERO_67_Buddy') player.gold += tier * (ally.golden ? 2 : 1)
+      discover(state, player, exactTier(state, Math.max(1, tier - 1)), 'keep', { reserve: true, count: 2 })
       return true
     }
     case 'TB_BaconShop_HERO_71': {
       const selected = randomChoice(state, offers(player))!
-      const buddy = board(player).find(ally => sourceId(ally) === 'TB_BaconShop_HERO_71_Buddy')
-      const bonus = buddy ? player.tier * (buddy.golden ? 2 : 1) : 0
+      const bonus = board(player).filter(ally => ally.unitId === 'TB_BaconShop_HERO_71_Buddy')
+        .reduce((sum, ally) => sum + player.tier * (ally.golden ? 2 : 1), 0)
       ops.swapOffer(unit!, selected, bonus)
       return true
     }

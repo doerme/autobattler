@@ -1,5 +1,6 @@
+import { Color } from 'three'
 import type { Group } from 'three'
-import type { Blueprint, Point, Sculpt } from '../sculpt'
+import type { Blueprint, Finish, Point, Sculpt } from '../sculpt'
 
 const sides = [-1, 1] as const
 const horizontal: Point = [Math.PI / 2, 0, 0]
@@ -8,15 +9,15 @@ const ivory = 0xffe5ac
 const leather = 0x493028
 const steel = 0x506278
 
-function torso(s: Sculpt, at: Point, width: number, color: number, tilt: Point = [0, 0, 0]): Group {
+function torso(s: Sculpt, at: Point, width: number, color: number, tilt: Point = [0, 0, 0], finish?: Finish): Group {
   const body = s.group(s.root, at, tilt)
-  s.ellipsoid(body, color, [0, 0.04, 0], [width, 0.34, width * 0.65])
-  s.ellipsoid(body, color, [0, -0.24, 0.02], [width * 0.76, 0.21, width * 0.58])
+  s.ellipsoid(body, color, [0, 0.04, 0], [width, 0.34, width * 0.65], undefined, finish)
+  s.ellipsoid(body, color, [0, -0.24, 0.02], [width * 0.76, 0.21, width * 0.58], undefined, finish)
   return body
 }
 
 function boot(s: Sculpt, side: number, hip: Point, knee: Point, foot: Point,
-  trousers: number, hide: number, width = 0.13): void {
+  trousers: number, hide: number, width = 0.13): Group {
   const leg = s.joint(s.root, 'leg', hip, side)
   s.tube(leg, trousers, [[0, 0, 0], knee, foot], [width * 1.14, width, width * 0.79])
   const shoe = s.group(leg, foot)
@@ -33,6 +34,7 @@ function boot(s: Sculpt, side: number, hip: Point, knee: Point, foot: Point,
     [[-width * 0.91, 0.018, 0.105], [0, 0.047, 0.132], [width * 0.91, 0.018, 0.105]],
     [[-width * 0.79, 0.015, 0.128], [0, 0.031, 0.149], [width * 0.79, 0.015, 0.128]],
   ], 'matte', 0.019)
+  return leg
 }
 
 function reach(s: Sculpt, body: Group, side: number, shoulder: Point, elbow: Point, palm: Point,
@@ -52,21 +54,81 @@ function reach(s: Sculpt, body: Group, side: number, shoulder: Point, elbow: Poi
   return s.group(arm, palm)
 }
 
+function portraitEye(s: Sculpt, head: Group, radii: Point, side: number, skin: number, eyes: number, crease: number): void {
+  const [w, h, d] = radii
+  const eye = s.group(head, [side * w * 0.45, h * 0.154, d * 0.85], [0, side * 0.36, side * 0.07])
+  const profile = [
+    [-1, -0.06, -0.19, 0.021], [-0.54, 0.66, -0.51, 0.078], [0, 0.81, -0.67, 0.09],
+    [0.54, 0.52, -0.51, 0.064], [1, 0.06, -0.08, 0.022],
+  ]
+  const point = (x: number, y: number, z: number): Point => [side * w * 0.235 * x, h * 0.10 * y, d * z]
+  s.ellipsoid(eye, crease, [0, 0, d * 0.022], [w * 0.255, h * 0.114, d * 0.059])
+  s.ribbon(eye, eyes, [
+    profile.map(([x, upper, , z]) => point(x, upper, z)),
+    profile.map(([x, upper, lower, z]) => point(x, (upper + lower) * 0.5, z + 0.027 * (1 - Math.abs(x)))),
+    profile.map(([x, , lower, z]) => point(x, lower, z)),
+  ], 'matte', d * 0.025)
+  s.ellipsoid(eye, 0x302630, point(-0.08, 0.04, 0.112), [w * 0.077, h * 0.068, d * 0.03])
+  s.ribbon(eye, skin, [
+    profile.map(([x, upper, , z]) => point(x * 1.19, upper + 1.4, z - 0.097)),
+    profile.map(([x, upper, , z]) => point(x * 1.06, upper + 0.56, z + 0.022)),
+    profile.map(([x, upper, , z]) => point(x, upper - 0.03, z + 0.008)),
+  ], 'hide', d * 0.066)
+  s.ribbon(eye, skin, [
+    profile.map(([x, , lower, z]) => point(x, lower + 0.04, z + 0.006)),
+    profile.map(([x, , lower, z]) => point(x * 1.08, lower - 0.4, z + 0.014)),
+    profile.map(([x, , lower, z]) => point(x * 1.21, lower - 1.07, z - 0.034)),
+  ], 'hide', d * 0.06)
+}
+
 function portrait(s: Sculpt, body: Group, at: Point, skin: number, radii: Point,
   turn: Point = [0, 0, 0], eyes = 0xffedc8): Group {
   const head = s.joint(body, 'head', at, 0, turn)
   const [w, h, d] = radii
-  s.ellipsoid(head, skin, [0, 0, 0], radii)
-  s.ellipsoid(head, skin, [0, -h * 0.33, d * 0.3], [w * 0.76, h * 0.63, d * 0.79])
-  s.ellipsoid(head, 0x42252e, [0, -h * 0.49, d * 0.98], [w * 0.35, h * 0.09, d * 0.1])
-  s.ellipsoid(head, skin, [0, -h * 0.06, d], [w * 0.25, h * 0.28, d * 0.34])
+  const crease = new Color(skin).lerp(new Color(0x42252e), 0.71).getHex()
+  const lip = new Color(skin).lerp(new Color(0x995251), 0.35).getHex()
+  s.ellipsoid(head, skin, [0, h * 0.08, -d * 0.09], [w, h * 0.92, d * 0.91], undefined, 'hide')
+  s.ellipsoid(head, skin, [0, -h * 0.40, d * 0.08], [w * 0.84, h * 0.56, d * 0.74], undefined, 'hide')
+  // Cross-sections from the forehead down, with the orbital recess above the cheekbone.
+  const face = [
+    [0.78, 0.58, [0.65, 0.62, 0.50, 0.32, -0.09]],
+    [0.51, 0.79, [0.85, 0.84, 0.77, 0.61, -0.08]],
+    [0.27, 0.94, [0.96, 0.91, 0.79, 0.65, -0.08]],
+    [0.12, 0.94, [0.97, 0.90, 0.79, 0.64, -0.08]],
+    [-0.12, 0.94, [0.98, 0.96, 0.99, 0.84, -0.06]],
+    [-0.36, 0.86, [1.01, 0.99, 0.90, 0.73, -0.04]],
+    [-0.58, 0.79, [0.99, 0.97, 0.85, 0.63, 0.03]],
+    [-0.79, 0.66, [0.94, 0.92, 0.80, 0.58, 0.12]],
+    [-0.91, 0.41, [0.74, 0.72, 0.65, 0.51, 0.23]],
+    [-0.91, 0.29, [0.26, 0.25, 0.24, 0.21, 0.15]],
+  ] as const
+  s.ribbon(head, skin, face.map(([y, width, depth]) => [-1, -0.82, -0.54, -0.27, 0, 0.27, 0.54, 0.82, 1]
+    .map((x, column): Point => [w * width * x, h * y, d * depth[Math.abs(column - 4)]])), 'hide', d * 0.08)
+  const nose = [
+    [0.38, 0.127, 0.87, 0.99], [0.17, 0.142, 0.90, 1.11], [-0.025, 0.192, 0.97, 1.31],
+    [-0.116, 0.246, 0.96, 1.26], [-0.205, 0.154, 0.95, 1.02],
+  ]
+  s.ribbon(head, skin, nose.map(([y, width, edge, bridge]) => [-1, -0.5, 0, 0.5, 1].map((x): Point => [
+    w * width * x, h * y, d * (edge + (bridge - edge) * (1 - x * x)),
+  ])), 'hide', d * 0.12)
+  const mouth = [[-0.43, -0.472, 0.938], [-0.21, -0.495, 1.013], [0, -0.484, 1.032],
+    [0.21, -0.495, 1.013], [0.43, -0.46, 0.944]]
+  s.ribbon(head, lip, [
+    mouth.map(([x, y, z]): Point => [w * x, h * (y + 0.051), d * (z - 0.025)]),
+    mouth.map(([x, y, z]): Point => [w * x, h * (y - 0.028), d * (z + 0.016)]),
+    mouth.map(([x, y, z]): Point => [w * x * 0.89, h * (y - 0.11), d * (z - 0.027)]),
+  ], 'hide', d * 0.058)
+  s.ribbon(head, crease, [0.014, -0.019].map(edge => mouth.map(([x, y, z]): Point => [
+    w * x, h * (y + edge * (1 - Math.abs(x))), d * (z + 0.025),
+  ])), 'matte', d * 0.021)
   for (const side of sides) {
-    s.ellipsoid(head, skin, [side * w * 0.94, -h * 0.03, 0], [w * 0.25, h * 0.34, d * 0.31])
-    s.ellipsoid(head, 0x33252d, [side * w * 0.43, h * 0.19, d * 0.91], [w * 0.30, h * 0.17, d * 0.14],
-      [0, side * 0.16, side * 0.18])
-    s.ellipsoid(head, eyes, [side * w * 0.43, h * 0.152, d * 1.008], [w * 0.218, h * 0.101, d * 0.067],
-      [0, side * 0.15, side * 0.13])
-    s.ellipsoid(head, 0x201d27, [side * w * 0.397, h * 0.154, d * 1.064], [w * 0.092, h * 0.099, d * 0.035])
+    s.ellipsoid(head, skin, [side * w * 0.94, -h * 0.045, -d * 0.05], [w * 0.22, h * 0.29, d * 0.25],
+      [0.19, side * 0.32, -side * 0.17], 'hide')
+    s.ellipsoid(head, lip, [side * w * 1.025, -h * 0.034, d * 0.114], [w * 0.096, h * 0.152, d * 0.085],
+      [0.19, side * 0.42, -side * 0.17], 'hide')
+    s.ellipsoid(head, crease, [side * w * 0.126, -h * 0.146, d * 1.196], [w * 0.052, h * 0.026, d * 0.027],
+      [0.36, side * 0.25, side * 0.19])
+    portraitEye(s, head, radii, side, skin, eyes, crease)
   }
   return head
 }
@@ -74,9 +136,9 @@ function portrait(s: Sculpt, body: Group, at: Point, skin: number, radii: Point,
 function pointedEars(s: Sculpt, head: Group, skin: number, x: number, y: number, length: number): void {
   for (const side of sides) {
     s.tube(head, skin, [[side * x * 0.82, y, 0], [side * (x + length * 0.58), y + length * 0.4, -0.045],
-      [side * (x + length), y + length * 0.89, -0.077]], [0.086, 0.059, 0.007])
+      [side * (x + length), y + length * 0.89, -0.077]], [0.086, 0.059, 0.007], 'hide')
     s.ellipsoid(head, 0x9f6665, [side * (x + length * 0.36), y + length * 0.31, 0.019],
-      [0.105, 0.035, 0.029], [0, 0, side * 0.59])
+      [0.105, 0.035, 0.029], [0, 0, side * 0.59], 'hide')
   }
 }
 
@@ -108,53 +170,71 @@ function gorget(s: Sculpt, body: Group, color: number, border: number, width: nu
 
 function tabard(s: Sculpt, body: Group, at: Point, width: number, length: number, cloth: number, edging: number): void {
   const panel = s.group(body, at)
-  const rows = [[0, 1, 0.0, 0.012, 0.002], [0.34, 0.94, 0.04, 0.010, 0.023], [0.63, 0.90, -0.02, 0.012, 0.024],
-    [0.81, 0.93, -0.05, 0.024, 0.028]] as const
-  const shape = rows.map(([y, spread, drift, z, fold], index) => [-1, -0.55, 0, 0.55, 1].map((x): Point => [
-    (x * spread + drift) * width, -length * (y + (index === 3 ? 0.19 * (1 - Math.abs(x)) : 0)),
-    z + fold * (1 - Math.abs(x)) + (Math.abs(x) === 0.55 ? 0.010 : 0),
+  const rows = [[0, 1, 0, 0.002, 0.014], [0.28, 0.96, 0.025, 0.008, 0.027], [0.57, 0.87, -0.025, 0.016, 0.041],
+    [0.81, 0.93, -0.05, 0.03, 0.048]] as const
+  const crossSection = [[-1, 0.09, 0], [-0.66, 0.54, 0.07], [-0.31, 0.29, 0.134],
+    [0.04, 1, 0.19], [0.39, 0.76, 0.112], [0.71, 0.31, 0.052], [1, 0.08, 0.012]]
+  const shape = rows.map(([y, spread, drift, z, fold], index) => crossSection.map(([x, rise, hem]): Point => [
+    (x * spread + drift) * width, -length * (y + (index === rows.length - 1 ? hem : 0)), z + fold * rise,
   ]))
-  s.ribbon(panel, edging, shape, 'matte', 0.027)
+  s.ribbon(panel, edging, shape, 'cloth', 0.024)
   s.ribbon(panel, cloth, shape.map((row, index) => row.map(([x, y, z]): Point => [x * 0.82,
-    y * (index === 3 ? 0.93 : 1), z + 0.014])), 'matte', 0.017)
+    y * (index === rows.length - 1 ? 0.96 : 1), z + 0.013])), 'cloth', 0.016)
 }
 
 function pauldron(s: Sculpt, body: Group, at: Point, size: Point, side: number, plate: number, border: number,
   shellFinish: 'metal' | 'trim' = 'metal'): void {
   const guard = s.group(body, at, [0.08, side * 0.23, -side * 0.22])
   const [width, height, depth] = size
-  s.ellipsoid(guard, shellFinish === 'trim' ? border : steel, [0, -height * 0.19, 0],
-    [width * 0.9, height * 0.84, depth * 0.76], undefined, shellFinish)
-  s.ribbon(guard, plate, [
-    [[-0.70, 0.46, -0.52], [0, 0.94, -0.67], [0.68, 0.60, -0.51]],
-    [[-0.77, 0.73, 0.26], [-0.03, 1.02, 0.43], [0.92, 0.35, 0.30]],
-    [[-0.78, 0.03, 0.74], [0, 0.45, 0.95], [0.88, -0.29, 0.64]],
-    [[-0.67, -0.37, 0.61], [-0.03, -0.10, 0.92], [0.74, -0.51, 0.59]],
-  ].map(row => row.map(([x, y, z]): Point => [side * x * width, y * height, z * depth])), shellFinish, 0.045)
-  s.ribbon(guard, border, [
-    [[-0.71, 0.11, 0.74], [0, 0.32, 0.97], [0.83, -0.21, 0.71]],
-    [[-0.72, -0.24, 0.69], [0, -0.06, 0.96], [0.77, -0.46, 0.65]],
-  ].map(row => row.map(([x, y, z]): Point => [side * x * width, y * height, z * depth])), 'trim', 0.022)
-  s.facet(guard, border, [side * width * 0.49, height * 0.30, depth * 0.87], [0.037, 0.041, 0.021],
-    [0, side * 0.35, side * 0.16], 'trim')
+  const contour = (rows: number[][][]): Point[][] => rows.map(row => row.map(([x, y, z]): Point =>
+    [side * x * width, y * height, z * depth]))
+  s.ellipsoid(guard, shellFinish === 'trim' ? 0x886144 : steel, [0, -height * 0.23, -depth * 0.06],
+    [width * 0.85, height * 0.76, depth * 0.75], undefined, shellFinish)
+  s.ribbon(guard, plate, contour([
+    [[-0.65, 0.37, -0.63], [-0.33, 0.67, -0.74], [0.18, 0.75, -0.74], [0.62, 0.63, -0.63], [0.79, 0.29, -0.47]],
+    [[-0.80, 0.62, -0.11], [-0.39, 0.92, -0.19], [0.10, 1.02, -0.20], [0.57, 0.82, -0.13], [0.93, 0.41, 0.01]],
+    [[-0.83, 0.45, 0.40], [-0.40, 0.80, 0.53], [0.10, 0.91, 0.58], [0.58, 0.60, 0.52], [0.96, 0.23, 0.38]],
+    [[-0.78, -0.09, 0.70], [-0.40, 0.18, 0.89], [0.10, 0.34, 0.98], [0.57, 0.09, 0.86], [0.91, -0.25, 0.65]],
+  ]), shellFinish, 0.047)
+  s.ribbon(guard, plate, contour([
+    [[-0.76, -0.05, 0.65], [-0.40, 0.16, 0.83], [0.10, 0.30, 0.88], [0.54, 0.09, 0.82], [0.87, -0.20, 0.58]],
+    [[-0.65, -0.47, 0.61], [-0.36, -0.33, 0.79], [0.10, -0.20, 0.86], [0.49, -0.43, 0.76], [0.74, -0.58, 0.54]],
+  ]), shellFinish, 0.039)
+  s.ribbon(guard, border, contour([
+    [[-0.79, 0.08, 0.70], [-0.40, 0.32, 0.88], [0.10, 0.50, 0.95], [0.58, 0.25, 0.85], [0.94, -0.11, 0.65]],
+    [[-0.78, -0.13, 0.72], [-0.40, 0.12, 0.91], [0.10, 0.29, 1.00], [0.57, 0.04, 0.88], [0.91, -0.30, 0.66]],
+  ]), 'trim', 0.024)
+  for (const [x, y, z] of [[-0.43, 0.47, 0.84], [0.60, 0.40, 0.82]]) {
+    s.disc(guard, border, [side * x * width, y * height, z * depth], [0.019, 0.026, 0.024],
+      [Math.PI / 2 - 0.38, side * 0.16, 0], 'trim')
+  }
 }
 
 function shield(s: Sculpt, hand: Group, outline: readonly (readonly [number, number])[], at: Point,
   tilt: Point, rim: number, face: number): Group {
   const board = s.group(hand, at, tilt)
-  s.relief(board, rim, outline, 0.09, [0, 0, 0], undefined, 'trim')
-  s.relief(board, face, outline.map(([x, y]) => [x * 0.84, y * 0.87] as const), 0.067, [0, 0, 0.052],
-    undefined, 'metal')
+  s.relief(board, steel, outline.map(([x, y]) => [x * 0.965, y * 0.965]), 0.079, [0, 0, -0.009], undefined, 'metal')
+  const perimeter = [...outline, outline[0]]
+  const rimProfile = [[0.98, 0.004], [1.01, 0.036], [0.97, 0.065], [0.87, 0.078], [0.81, 0.056]]
+  s.ribbon(board, rim, perimeter.map(([x, y]) => rimProfile.map(([r, z]): Point => [x * r, y * r, z])), 'trim', 0.024)
+  const faceProfile = [[0.83, 0.058], [0.64, 0.084], [0.30, 0.101], [0.075, 0.106]]
+  s.ribbon(board, face, perimeter.map(([x, y]) => faceProfile.map(([r, z]): Point => [x * r, y * r, z])), 'metal', 0.018)
+  s.bevel(board, face, [0, 0, 0.092], [0.057, 0.072, 0.043], undefined, 'metal')
+  s.tube(board, leather, [[-0.119, -0.032, -0.058], [-0.042, -0.047, -0.095],
+    [0.046, -0.031, -0.097], [0.119, 0.012, -0.058]], [0.028, 0.025, 0.025, 0.028])
   for (const [x, y] of outline) {
-    s.facet(board, rim, [x * 0.79, y * 0.81, 0.094], [0.021, 0.026, 0.014], [0, 0, x * -1.8], 'trim')
+    s.disc(board, rim, [x * 0.895, y * 0.895, 0.087], [0.012, 0.019, 0.016], horizontal, 'trim')
   }
   return board
 }
 
 function pole(s: Sculpt, holder: Group, wood: number, lower: number, upper: number, width = 0.045): void {
-  s.tube(holder, wood, [[-0.014, lower, 0], [0, 0, 0], [0.023, upper, 0]], [width * 0.8, width, width * 0.87])
-  for (const y of [lower + 0.045, -0.094, 0.105, upper - 0.045]) {
-    s.disc(holder, gold, [0, y, 0], [width * 1.23, width * 1.23, 0.043], undefined, 'trim')
+  s.tube(holder, wood, [[0, lower, 0], [0, 0, 0], [0.013, upper, 0]], [width * 0.86, width, width * 0.91])
+  const gripProfile = [[1.03, -0.106], [1.17, -0.083], [1.13, 0.075], [1.18, 0.084], [1.06, 0.107]]
+  s.lathe(holder, leather, [0, 0, 0], gripProfile.map(([r, y]) => [width * r, y]))
+  const ferruleProfile = [[0.89, -0.032], [1.16, -0.026], [1.33, -0.013], [1.29, 0.014], [1.11, 0.025], [0.89, 0.032]]
+  for (const [x, y] of [[0, lower + 0.028], [0, -0.105], [0.003, 0.105], [0.011, upper - 0.024]]) {
+    s.lathe(holder, gold, [x, y, 0], ferruleProfile.map(([r, rise]) => [width * r, rise]), undefined, 'trim')
   }
 }
 
@@ -281,21 +361,21 @@ export const people: Record<string, Blueprint> = {
       const fur = 0xccc8be
       boot(s, -1, [-0.194, 0.864, 0.017], [-0.088, -0.32, 0.067], [-0.075, -0.727, 0.088], coat, steel)
       boot(s, 1, [0.198, 0.864, 0], [0.084, -0.327, 0.014], [0.08, -0.727, -0.124], coat, steel)
-      const body = torso(s, [0, 1.18, 0], 0.395, coat, [0.025, 0.11, -0.029])
+      const body = torso(s, [0, 1.18, 0], 0.395, coat, [0.025, 0.11, -0.029], 'cloth')
       s.relief(body, plate, [[-0.339, 0.22], [-0.16, 0.31], [0.17, 0.31], [0.344, 0.22], [0.237, -0.16],
         [0.01, -0.26], [-0.245, -0.142]], 0.091, [0, 0, 0.226], undefined, 'metal')
       s.relief(body, coat, [[-0.334, 0.231], [0.34, 0.22], [0.415, -0.53], [0.28, -0.692], [-0.37, -0.64]],
-        0.064, [0, -0.14, -0.211], [0.32, 0, -0.07])
+        0.064, [0, -0.14, -0.211], [0.32, 0, -0.07], 'cloth')
       gorget(s, body, plate, gold, 0.246)
       tabard(s, body, [0, 0.05, 0.3], 0.131, 0.66, coat, gold)
       s.facet(body, 0xffed91, [0, 0.027, 0.352], [0.085, 0.119, 0.034], undefined, 'trim')
       const head = s.joint(body, 'head', [0, 0.462, 0.03], 0, [0.041, -0.16, 0])
-      s.ellipsoid(head, fur, [0, 0.016, 0], [0.218, 0.232, 0.183])
-      s.ellipsoid(head, 0x857c83, [0, -0.087, 0.158], [0.162, 0.116, 0.206], [0.19, 0, 0])
+      s.ellipsoid(head, fur, [0, 0.016, 0], [0.218, 0.232, 0.183], undefined, 'hide')
+      s.ellipsoid(head, 0x857c83, [0, -0.087, 0.158], [0.162, 0.116, 0.206], [0.19, 0, 0], 'hide')
       s.ellipsoid(head, 0x292530, [0, -0.027, 0.32], [0.084, 0.055, 0.058])
       for (const side of sides) {
         s.tube(head, fur, [[side * 0.119, 0.135, -0.026], [side * 0.187, 0.245, -0.032], [side * 0.229, 0.342, -0.067]],
-          [0.084, 0.054, 0.013])
+          [0.084, 0.054, 0.013], 'hide')
         s.tube(head, 0x9a797b, [[side * 0.138, 0.172, 0.028], [side * 0.186, 0.237, 0.013], [side * 0.214, 0.29, -0.03]],
           [0.039, 0.031, 0.006])
         s.ellipsoid(head, 0x52434d, [side * 0.111, 0.064, 0.143], [0.069, 0.043, 0.052], [0.02, side * 0.28, side * 0.28])
@@ -963,39 +1043,89 @@ export const people: Record<string, Blueprint> = {
       const blue = 0x3c6094
       const plate = 0xadb8c5
       const skin = 0xe1a585
-      boot(s, -1, [-0.169, 0.785, 0], [-0.069, -0.296, 0.225], [-0.102, -0.65, 0.284], blue, steel, 0.136)
-      boot(s, 1, [0.171, 0.784, -0.028], [0.117, -0.285, -0.106], [0.144, -0.647, -0.222], blue, steel, 0.133)
-      const body = torso(s, [0, 1.083, 0.029], 0.359, plate, [0.131, -0.236, 0.112])
-      s.ellipsoid(body, blue, [0, 0.07, -0.073], [0.368, 0.354, 0.18])
+      for (const [side, hip, knee, foot, width] of [
+        [-1, [-0.169, 0.785, 0], [-0.069, -0.296, 0.225], [-0.102, -0.65, 0.284], 0.136],
+        [1, [0.171, 0.784, -0.028], [0.117, -0.285, -0.106], [0.144, -0.647, -0.222], 0.133],
+      ] as const) {
+        const leg = boot(s, side, hip, knee, foot, blue, steel, width)
+        const [x, y, z] = knee
+        s.ribbon(leg, plate, [
+          [[x - 0.071, y + 0.063, z + 0.091], [x, y + 0.095, z + 0.118], [x + 0.077, y + 0.056, z + 0.089]],
+          [[x - 0.111, y - 0.015, z + 0.066], [x, y - 0.012, z + 0.154], [x + 0.111, y - 0.029, z + 0.061]],
+          [[x - 0.088, y - 0.095, z + 0.066], [x, y - 0.117, z + 0.147], [x + 0.083, y - 0.109, z + 0.061]],
+        ], 'metal', 0.035)
+        const [ankleX, ankleY, ankleZ] = foot
+        s.ribbon(leg, steel, [
+          [[x - 0.095, y - 0.073, z + 0.063], [x, y - 0.087, z + 0.13], [x + 0.091, y - 0.081, z + 0.062]],
+          [[ankleX - 0.079, ankleY + 0.168, ankleZ + 0.057], [ankleX, ankleY + 0.179, ankleZ + 0.136],
+            [ankleX + 0.076, ankleY + 0.159, ankleZ + 0.058]],
+          [[ankleX - 0.073, ankleY + 0.069, ankleZ + 0.081], [ankleX, ankleY + 0.063, ankleZ + 0.143],
+            [ankleX + 0.069, ankleY + 0.061, ankleZ + 0.077]],
+        ], 'metal', 0.031)
+      }
+      const body = torso(s, [0, 1.083, 0.029], 0.359, blue, [0.131, -0.236, 0.112], 'cloth')
+      s.ellipsoid(body, blue, [0, 0.07, -0.073], [0.368, 0.354, 0.18], undefined, 'cloth')
+      for (const side of sides) {
+        s.ribbon(body, plate, [
+          [[0.092, 0.218, 0.18], [0.221, 0.269, 0.158], [0.309, 0.204, 0.106]],
+          [[0.087, 0.133, 0.219], [0.22, 0.159, 0.224], [0.356, 0.09, 0.115]],
+          [[0.09, -0.045, 0.22], [0.211, -0.03, 0.222], [0.318, -0.092, 0.106]],
+          [[0.083, -0.164, 0.198], [0.175, -0.157, 0.184], [0.247, -0.182, 0.112]],
+        ].map(row => row.map(([x, y, z]): Point => [side * x, y, z])), 'metal', 0.059)
+        s.ribbon(body, steel, [
+          [[0.106, -0.148, 0.212], [0.202, -0.136, 0.169], [0.286, -0.136, 0.091]],
+          [[0.101, -0.222, 0.219], [0.198, -0.216, 0.179], [0.264, -0.215, 0.101]],
+          [[0.095, -0.295, 0.226], [0.186, -0.282, 0.191], [0.252, -0.26, 0.109]],
+        ].map(row => row.map(([x, y, z]): Point => [side * x, y, z])), 'metal', 0.043)
+        s.disc(body, gold, [side * 0.202, 0.171, 0.251], [0.015, 0.021, 0.019],
+          [Math.PI / 2 - 0.23, side * 0.18, 0], 'trim')
+      }
       gorget(s, body, plate, gold, 0.229)
       belt(s, body, 0.315, blue, gold)
-      tabard(s, body, [0, 0.14, 0.228], 0.158, 0.764, 0xe2e3cd, 0xcba65a)
+      tabard(s, body, [0, 0.14, 0.24], 0.158, 0.764, 0xe2e3cd, 0xcba65a)
       s.relief(body, blue, [[-0.044, 0.118], [0.044, 0.118], [0.044, 0.044], [0.113, 0.044], [0.113, -0.013],
         [0.044, -0.013], [0.044, -0.152], [-0.044, -0.152], [-0.044, -0.013], [-0.113, -0.013], [-0.113, 0.044],
-        [-0.044, 0.044]], 0.027, [0, -0.017, 0.283])
+        [-0.044, 0.044]], 0.020, [0, -0.017, 0.28], [-0.14, 0, 0], 'cloth')
       const head = portrait(s, body, [0.005, 0.461, 0.05], skin, [0.188, 0.212, 0.161], [-0.08, -0.14, -0.053])
       s.ellipsoid(head, 0x994932, [0, 0.073, -0.047], [0.207, 0.196, 0.154])
       s.tube(head, 0xba693a, [[0.07, 0.181, 0.1], [-0.037, 0.171, 0.157], [-0.15, 0.08, 0.123],
         [-0.181, -0.141, 0.01]], [0.063, 0.057, 0.056, 0.009])
       s.tube(head, 0x9d4c35, [[0.078, 0.162, -0.128], [0.184, 0.037, -0.166], [0.172, -0.202, -0.192]], [0.069, 0.061, 0.012])
-      s.relief(head, gold, [[-0.166, 0.045], [-0.184, 0.174], [-0.093, 0.129], [0, 0.186], [0.099, 0.129],
-        [0.181, 0.175], [0.16, 0.051], [0, 0.081]], 0.037, [0, 0, 0.143], undefined, 'trim')
+      s.ribbon(head, gold, [
+        [[-0.189, 0.147, 0.053], [-0.14, 0.121, 0.127], [-0.081, 0.131, 0.167], [0, 0.181, 0.164],
+          [0.086, 0.132, 0.145], [0.148, 0.145, 0.119], [0.183, 0.163, 0.051]],
+        [[-0.171, 0.058, 0.091], [-0.133, 0.065, 0.155], [-0.072, 0.086, 0.177], [0, 0.083, 0.173],
+          [0.087, 0.076, 0.155], [0.142, 0.063, 0.119], [0.172, 0.069, 0.061]],
+      ], 'trim', 0.025)
       s.facet(head, 0x83c5f3, [0, 0.123, 0.176], [0.039, 0.044, 0.021], undefined, 'glow')
       const braced = reach(s, body, -1, [-0.305, 0.148, 0], [-0.1, -0.163, 0.197], [0.067, -0.096, 0.363], plate, steel, 0.12)
       const kite = shield(s, braced, [[-0.274, 0.255], [-0.19, 0.352], [0.196, 0.352], [0.271, 0.247],
         [0.232, -0.078], [0.124, -0.311], [0, -0.436], [-0.117, -0.321], [-0.226, -0.082]],
       [-0.034, 0.013, 0.094], [-0.21, -0.29, 0.13], gold, blue)
-      s.torus(kite, gold, [0, 0.072, 0.114], 0.132, 0.026, undefined, 'trim')
-      s.facet(kite, 0xffe1a0, [0, 0.068, 0.136], [0.098, 0.182, 0.053], undefined, 'glow')
+      s.disc(kite, steel, [0, 0.072, 0.105], [0.111, 0.143, 0.051], horizontal, 'metal')
+      s.torus(kite, gold, [0, 0.072, 0.129], 0.122, 0.018, undefined, 'trim')
+      s.facet(kite, 0xffe1a0, [0, 0.068, 0.145], [0.089, 0.169, 0.047], undefined, 'glow')
       for (const x of [-0.162, 0.162]) {
         s.facet(kite, ivory, [x, 0.213, 0.105], [0.044, 0.061, 0.028], undefined, 'trim')
       }
       const grip = reach(s, body, 1, [0.298, 0.163, -0.029], [0.158, -0.182, -0.104], [0.219, -0.177, 0.091], blue, steel, 0.126)
+      s.ribbon(grip, plate, [
+        [[-0.137, 0.052, -0.192], [-0.059, 0.129, -0.205], [0.044, 0.063, -0.181]],
+        [[-0.108, 0.064, -0.107], [-0.031, 0.129, -0.106], [0.069, 0.058, -0.118]],
+        [[-0.092, 0.046, -0.039], [-0.014, 0.101, -0.023], [0.078, 0.033, -0.046]],
+      ], 'metal', 0.041)
       pauldron(s, body, [0.333, 0.252, -0.031], [0.185, 0.137, 0.192], 1, plate, gold)
       const mace = s.group(grip, [0.014, 0.035, 0.081], [0.34, -0.16, -0.42])
-      pole(s, mace, steel, -0.311, 0.333, 0.045)
-      s.facet(mace, plate, [0, 0.364, 0], [0.131, 0.146, 0.13], [0, 0.78, 0], 'metal')
-      s.torus(mace, gold, [0, 0.363, 0], 0.098, 0.024, horizontal, 'trim')
+      pole(s, mace, steel, -0.311, 0.253, 0.045)
+      s.lathe(mace, steel, [0, 0, 0], [[0.046, 0.208], [0.069, 0.242], [0.081, 0.302], [0.083, 0.412],
+        [0.064, 0.465], [0.05, 0.485], [0, 0.492]], undefined, 'metal')
+      for (const angle of [0.29, 1.86, 3.43, 5]) {
+        s.relief(mace, plate, [[0.047, -0.111], [0.091, -0.097], [0.128, -0.053], [0.116, 0.047],
+          [0.084, 0.107], [0.051, 0.116]], 0.031, [0, 0.359, 0], [0, angle, 0], 'metal')
+      }
+      for (const [y, radius] of [[0.245, 0.072], [0.463, 0.066]]) {
+        s.disc(mace, gold, [0, y, 0], [radius * 0.91, radius, 0.033], undefined, 'trim')
+      }
     },
   },
   ICC_807: { // Strongshell Scavenger

@@ -1,6 +1,6 @@
 import './style.css'
 import './recruit.css'
-import { CONTENT_VERSION, economy, hasRace, heroes, season3Heroes, season3Spells, units, unitTier } from '@autobattler/content'
+import { CONTENT_VERSION, economy, hasRace, heroRoster, heroes, season3Spells, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
   BOARD_SIZE, HAND_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
@@ -9,7 +9,7 @@ import type {
   BattleView, Command, CommandMessage, LobbyCommand, LobbySnapshot, Session, ShopOffer, ShopPlay, Snapshot, UnitEffect, UnitView,
 } from '@autobattler/protocol'
 import type { BattleScene } from './scene'
-import { arenaForRound, arenas } from './scene/arena-themes'
+import { arenaThemes, arenas } from './scene/arena-themes'
 import type { ArenaTheme } from './scene/arena-themes'
 import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
@@ -35,7 +35,7 @@ const dom = {
   lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
   heroSelection: element('hero-selection'), heroTitle: element('hero-title'), heroInstructions: element('hero-instructions'),
   heroTimer: element('hero-timer'), heroCards: element('hero-cards'), heroStatus: element('hero-status'), heroSeats: element('hero-seats'),
-  draftRaces: element('draft-races'), matchRaces: element('match-races'),
+  draftRaces: element('draft-races'), draftArenaMap: element('draft-arena-map'), matchRaces: element('match-races'),
   confirmHero: element<HTMLButtonElement>('confirm-hero'), confirmHeroLabel: element('confirm-hero-label'),
   heroPower: element('hero-power'), heroPowerName: element('hero-power-name'),
   heroPowerHealth: element('hero-power-health'), heroPowerArmor: element('hero-power-armor'), heroPowerSkill: element('hero-power-skill'),
@@ -52,7 +52,8 @@ const dom = {
   timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
-  arenaTitle: element('arena-title'), boardFrame: element('board-frame'), boardCount: element('board-count'), arenaMap: element('arena-map'),
+  matchArena: element('match-arena'), arenaTitle: element('arena-title'), arenaMap: element('arena-map'),
+  boardFrame: element('board-frame'), boardCount: element('board-count'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
   recruitHero: element('recruit-hero'),
@@ -89,7 +90,7 @@ if (import.meta.env.DEV) {
 }
 
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
-const previewUnits = ['ICC_038', 'CFM_315', 'BGS_027']
+const previewUnits = ['BGS_019', 'BG_CFM_315', 'BG21_022']
 const previewBoard: (UnitView | null)[] = Array<null>(BOARD_SIZE).fill(null)
 previewUnits.forEach((id, i) => {
   const unit = units[id]
@@ -99,7 +100,7 @@ previewUnits.forEach((id, i) => {
   }
 })
 
-const storageKey = 'autobattler-training-v1'
+const storageKey = `autobattler-room-v${PROTOCOL_VERSION}`
 const initialReport = '首场战斗结束后可在这里查看结果。'
 const invitePrefix = '#invite='
 const openedWithInvite = location.hash.startsWith(invitePrefix)
@@ -159,7 +160,7 @@ const invites = new Map<number, string>()
 const headerHelp = dom.help.parentElement!
 
 element('seat-total').textContent = String(MAX_PLAYERS)
-element('hero-total').textContent = String(season3Heroes.length)
+element('hero-total').textContent = String(heroRoster.length)
 element('arena-total').textContent = String(arenas.length)
 element('arena-gallery').append(...arenas.map(theme => {
   const button = document.createElement('button')
@@ -556,7 +557,7 @@ async function applyRoomState(state: RoomState) {
           const { BattleScene } = await loadArena()
           if (roomState !== state) return
           dom.scene.hidden = false
-          scene = new BattleScene(dom.scene, () => {}, reducedMotion)
+          scene = new BattleScene(dom.scene, arenaThemes[state.arenaId], () => {}, reducedMotion)
         } catch (error) {
           if (roomState !== state) return
           console.warn('3D scene unavailable.', error)
@@ -596,8 +597,7 @@ async function openArenaPreview(theme: ArenaTheme) {
   try {
     const { BattleScene } = await loadArena()
     if (!dom.preview.open || dom.previewStage.dataset.arena !== theme.id || previewScene) return
-    previewScene = new BattleScene(dom.previewScene, () => {}, reducedMotion)
-    previewScene.setTheme(theme)
+    previewScene = new BattleScene(dom.previewScene, theme, () => {}, reducedMotion)
     previewScene.setBoard(previewBoard)
   } catch (error) {
     if (!dom.preview.open || dom.previewStage.dataset.arena !== theme.id) return
@@ -621,7 +621,7 @@ function battleReport(state: Snapshot, battle: BattleView): BattleReport {
   const outcome = played
     ? (winner === seat ? `你战胜了${names(loser)}` : `${names(winner)}战胜了你`)
     : `${names(winner)}战胜了${names(loser)}`
-  const impact = battleImpact(state, battle, {})
+  const impact = battleImpact(state, battle)
   const damage = loser === battle.ghostSeat ? '' : `，造成 ${battle.playerDamage} 点伤害${impact?.armorLost ? `（护甲抵挡 ${impact.armorLost} 点）` : ''}`
   return {
     title: played ? (winner === seat ? '胜利' : '战败') : '战斗结束',
@@ -750,7 +750,7 @@ function syncArena(state: Snapshot, previous?: RoomState) {
     clearSelection()
     battlePhase = state.phaseId
     const battle = state.battle
-    const impact = battleImpact(state, battle, figures)
+    const impact = battleImpact(state, battle)
     pendingReport = battleReport(state, battle)
     const reduced = reducedMotion.matches
     const finish = () => {
@@ -870,18 +870,13 @@ function selectedSlot(): number | undefined {
 }
 
 function benchBattlecryTargets(state: Snapshot, unit: UnitView): readonly string[] {
-  if (state.you.benchPlayTargets) return state.you.benchPlayTargets[unit.id] ?? []
-  const battlecry = units[unit.unitId].effects?.battlecry
-  const target = battlecry?.kind === 'buff' ? battlecry.target : undefined
-  if (!target || typeof target !== 'object' || !('mode' in target) || target.mode !== 'chosen') return []
-  return state.you.board.flatMap(other => other && other.id !== unit.id && hasRace(units[other.unitId], target.race) ? [other.id] : [])
+  return state.you.benchPlayTargets?.[unit.id] ?? []
 }
 
 function canAttachMagnetic(state: Snapshot, unit: UnitView, target: UnitView | null): boolean {
   if (!target || !unit.keywords.includes('magnetic')) return false
-  const definition = units[unit.unitId]
-  const isMechaDemon = /^BG25_807t[23]?$/.test(definition.sourceId ?? definition.id)
-  if (state.activeRaces && !isMechaDemon && !state.you.board.includes(null)) return false
+  const isMechaDemon = /^BG25_807t[23]?$/.test(unit.unitId)
+  if (!isMechaDemon && !state.you.board.includes(null)) return false
   const host = units[target.unitId]
   return hasRace(host, 'MECHANICAL') || (isMechaDemon && hasRace(host, 'DEMON'))
 }
@@ -1090,12 +1085,11 @@ function unitDetails(unit: UnitView): string[] {
   return [...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean)
 }
 
-function renderActiveRaces(list: HTMLElement, races?: readonly MinionRace[]) {
-  list.hidden = !races?.length
-  const key = races?.join('/') ?? ''
+function renderActiveRaces(list: HTMLElement, races: readonly MinionRace[]) {
+  const key = races.join('/')
   if (list.dataset.races === key) return
   list.dataset.races = key
-  list.replaceChildren(...(races ?? []).map(race => {
+  list.replaceChildren(...races.map(race => {
     const item = document.createElement('li')
     item.dataset.race = race
     item.textContent = raceNames[race]
@@ -1658,8 +1652,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   const isNew = dom.choice.dataset.choiceId !== choice.id
   if (isNew) {
     dom.choice.dataset.choiceId = choice.id
-    dom.choiceTitle.textContent = choice.kind === 'adapt' ? '选择一项进化'
-      : choice.title ?? (choice.kind === 'discover' ? '发现一名随从' : '选择一项')
+    dom.choiceTitle.textContent = choice.title ?? (choice.kind === 'discover' ? '发现一名随从' : '选择一项')
     dom.choiceOptions.replaceChildren(...choice.options.map(option => {
       const button = document.createElement('button')
       button.type = 'button'
@@ -1668,7 +1661,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
         appendUnitCard(button, unit)
         button.setAttribute('aria-label', [unit.name, `${unit.attack} 攻击`, `${unit.health} 生命`, unit.text].filter(Boolean).join(' · '))
       } else {
-        button.className = 'quiet adapt-option'
+        button.className = 'quiet choice-option'
         button.textContent = option.label
       }
       button.addEventListener('click', () => send({ type: 'ChooseOption', choiceId: choice.id, optionId: option.id }))
@@ -1684,15 +1677,14 @@ function renderChoice(choice: Snapshot['you']['choice']) {
 
 function renderBench(state: Snapshot, enabled: boolean, models: RecruitModelSlot[], targets: ReadonlySet<string>) {
   const { bench, spells } = state.you
-  const capacity = state.activeRaces ? HAND_SIZE : BOARD_SIZE
-  const count = bench.length + (spells?.length ?? 0)
-  dom.benchCount.textContent = `${count} / ${capacity}`
-  dom.benchCount.setAttribute('aria-label', `手牌 ${count} / ${capacity}`)
-  dom.benchHint.textContent = count === capacity ? '手牌已满'
+  const spellCount = spells?.length ?? 0
+  const count = bench.length + spellCount
+  dom.benchCount.textContent = `${count} / ${HAND_SIZE}`
+  dom.benchCount.setAttribute('aria-label', `手牌 ${count} / ${HAND_SIZE}`)
+  dom.benchHint.textContent = count === HAND_SIZE ? '手牌已满'
     : enabled && bench.length ? '拖动或点选随从上阵' : ''
   const focusedId = (document.activeElement as HTMLElement | null)?.dataset.recruitId
-  dom.bench.toggleAttribute('data-shared-hand', capacity === HAND_SIZE)
-  const minionSlots = Math.max(bench.length, capacity - (spells?.length ?? 0))
+  const minionSlots = Math.max(bench.length, HAND_SIZE - spellCount)
   dom.bench.replaceChildren(...Array.from({ length: minionSlots }, (_, index) => {
     const unit = bench[index]
     if (!unit) {
@@ -1862,6 +1854,8 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroId
   const models: RecruitModelSlot[] = []
   dom.heroInstructions.textContent = locked ? `你已锁定${locked.name}。` : `从你的 ${selection?.offers.length ?? 3} 名候选中选择一名英雄。`
+  dom.heroSelection.dataset.arena = state.arenaId
+  dom.draftArenaMap.textContent = `本局战场 · ${arenaThemes[state.arenaId].name}`
   renderActiveRaces(dom.draftRaces, state.activeRaces)
   dom.heroCards.replaceChildren(...(selection?.offers ?? []).flatMap(id => {
     const hero = heroDefinition(id)
@@ -1890,15 +1884,11 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     models.push({ id: `hero-${hero.id}`, unitId: hero.id, golden: false, hero: true, element: model })
     const copy = document.createElement('span')
     copy.className = 'hero-card-copy'
-    copy.append(name)
-    if (hero.health !== undefined) {
-      const vitals = document.createElement('span')
-      vitals.className = 'hero-card-vitals'
-      vitals.append(icon('heart'), `${hero.health} 生命`)
-      if (hero.armor) vitals.append(icon('shield'), `${hero.armor} 护甲`)
-      copy.append(vitals)
-    }
-    copy.append(kind, description)
+    const vitals = document.createElement('span')
+    vitals.className = 'hero-card-vitals'
+    vitals.append(icon('heart'), `${hero.health} 生命`)
+    if (hero.armor) vitals.append(icon('shield'), `${hero.armor} 护甲`)
+    copy.append(name, vitals, kind, description)
     const mark = icon('check')
     mark.classList.add('hero-selected')
     card.append(model, copy, mark)
@@ -2094,7 +2084,7 @@ function renderBattle(state: Snapshot) {
   if ((placement || selection?.area === 'board') && (!joined || !recruiting || state.you.choice || player?.ready || player?.rank)) clearSelection()
   const battle = fighting ? state.battle : null
   const figures = heroesOnBoard(state)
-  const theme = arenaForRound(state.round)
+  const theme = arenaThemes[state.arenaId]
   const sides = battle ? battleSides(battle, state.you.seat) : undefined
   const board = battle && sides ? (flatBattleBoards ?? battle)[sides.near] : state.you.board
   const bench = state.you.bench
@@ -2114,8 +2104,7 @@ function renderBattle(state: Snapshot) {
   const magneticTargets = held ? board.flatMap(unit => unit && canAttachMagnetic(state, held, unit) ? [unit.id] : []) : []
   const targets = new Set(placement ? chosenTargets : magneticTargets)
   const destination = placement?.area === 'bench' ? placement.slot : placement && shopChoice?.kind === 'deploy' ? shopChoice.slot : undefined
-  scene?.setTheme(theme)
-  dom.boardFrame.dataset.arena = theme.id
+  dom.matchArena.dataset.arena = theme.id
   dom.boardFrame.toggleAttribute('data-recruit', recruiting)
   dom.stage.hidden = recruiting
   dom.stage.toggleAttribute('data-combat', !!battle)

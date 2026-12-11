@@ -1,4 +1,3 @@
-import type { HeroId } from '@autobattler/content'
 import type { Group } from 'three'
 import { heroArchetype } from './hero-archetypes.ts'
 import { sculptHeroHead } from './hero-heads.ts'
@@ -32,7 +31,7 @@ const looks = {
   shoalDispatcher: ['tunic', 0.40, 2.55, 1.14, [0x137f83, 0x315c6d, 0xd4b76a, 0x72b494, 0x205c6d], 0x72f3ec, attack('tide', '#179cde', '#b4fdfb', 0.37, 0.49, 0.23, 0.30)],
   ashBinder: ['robe', 0.40, 2.70, 0.86, [0x542e56, 0x362535, 0xc48a75, 0x9c606e, 0x311e31], 0xf77e96, attack('chain', '#d14679', '#ffbea7', 0.18, 0.18, 0.86, 0.41)],
   starSmith: ['robe', 0.42, 2.73, 0.86, [0x3a427d, 0x445772, 0xdcab58, 0x9c6a4d, 0x5b493a], 0x9fedff, attack('star', '#70a7ff', '#fff6c2', 0.62, 0.78, 0.17, -0.18)],
-  towerGuard: ['plate', 0.51, 2.55, 1.03, [0x415780, 0xe1e0cb, 0xc9a36d, 0xa56e50, 0x4e3e33], 0xb3dcff, attack('shield', '#659ad9', '#ebfaff', 0.02, -0.06, 0.24, -0.28)],
+  towerGuard: ['plate', 0.51, 2.55, 1.03, [0x3d5277, 0xc1bdac, 0xbc9b68, 0xa56e50, 0x4e3e33], 0xb3dcff, attack('shield', '#659ad9', '#ebfaff', 0.02, -0.06, 0.24, -0.28)],
   shieldWeaver: ['cloak', 0.36, 2.66, 0.74, [0x695587, 0x344b6b, 0x9aaede, 0xcea184, 0x54495f], 0xb1caff, attack('weave', '#a082ed', '#e9e7ff', 0.42, 0.57, -0.41, -0.37)],
   warehouseBroker: ['tunic', 0.46, 2.49, 1.04, [0x965943, 0x5d493b, 0xd5a65a, 0x9c6650, 0x4c3126], 0xf4ba69, attack('crate', '#ce8744', '#ffe1a4', 0.48, 0.15, 0.16, 0.21)],
   fogGuide: ['cloak', 0.34, 2.73, 0.79, [0x41465b, 0x355057, 0x91ada2, 0x9c8c81, 0x465153], 0xcdf5dc, attack('raven', '#7b9cb2', '#ddfee5', 0.60, 0.30, -0.82, 0.35)],
@@ -51,11 +50,13 @@ const looks = {
   sparkSalvager: ['tunic', 0.47, 2.50, 1.18, [0x53424c, 0x433537, 0xbe744e, 0x876456, 0x574141], 0xff9257, attack('coal', '#fa612e', '#ffdf9c', 0.61, 0.59, -0.86, -0.45)],
   twinRingSmith: ['plate', 0.56, 2.56, 0.99, [0x474365, 0x59727b, 0xd2a774, 0x9f775f, 0x3b313a], 0xc2efff, attack('rings', '#68c5cc', '#ffe2a9', 0.28, 0.38, 0.83, 0.46)],
   rainMerchant: ['cloak', 0.37, 2.60, 0.78, [0x406474, 0x314968, 0x9fafb1, 0xbf907f, 0x543c46], 0x92e9ff, attack('rain', '#43add6', '#d8f9ff', 0.49, 0.99, 0.55, -0.22)],
-} satisfies Record<HeroId, Look>
+} satisfies Record<string, Look>
+
+export type HeroModelId = keyof typeof looks
 
 const sides = [-1, 1] as const
 // Keep the heads of long-handled tools clear of hats and hair through the swing.
-const toolRotation: Partial<Record<HeroId, Point>> = {
+const toolRotation: Partial<Record<HeroModelId, Point>> = {
   frostPainter: [-0.15, 0.08, -0.34],
   rainMerchant: [-0.15, 0.32, -0.56],
   wellProspector: [-0.35, 0.27, -0.67],
@@ -137,7 +138,38 @@ function crate(s: Sculpt, g: Group, trim: number, glow: number) {
   s.torus(g, hide, [0, -0.012, 0.161], 0.034, 0.008)
 }
 
-function equipment(s: Sculpt, g: Group, id: HeroId, { cloth, plate, trim, light: glow }: HeroStyle): Point {
+function towerShield(s: Sculpt, g: Group, { cloth, plate, trim }: HeroStyle): Point {
+  const columns = [-1, -0.71, -0.36, 0, 0.36, 0.71, 1]
+  const rows = [
+    [0.425, 0.228, 0.034, 0.071, 0.011], [0.364, 0.258, 0.045, 0.091, 0.024],
+    [0.205, 0.249, 0.040, 0.113, 0.006], [0.005, 0.232, 0.033, 0.128, 0],
+    [-0.156, 0.194, 0.048, 0.098, -0.033], [-0.247, 0.123, 0.065, 0.059, -0.026],
+    [-0.323, 0.024, 0.078, 0.025, -0.008],
+  ].map(([y, w, z, rise, arch]) => columns.map((u): Point =>
+    [w * u, y + arch * (1 - Math.abs(u)), z + rise * (1 - Math.abs(u) ** 1.35)]))
+  s.ribbon(g, plate, rows, 'metal', 0.068)
+
+  const rim = [...rows[0], ...rows.slice(1).map(row => row[row.length - 1]), ...rows[rows.length - 1].slice(0, -1).reverse(),
+    ...rows.slice(1, -1).reverse().map(row => row[0]), rows[0][0]]
+  s.ribbon(g, trim, [rim.map(([x, y, z]): Point => [x * 0.92, 0.044 + (y - 0.044) * 0.96, z + 0.041]),
+    rim.map(([x, y, z]): Point => [x * 1.018, y, z + 0.026]), rim.map(([x, y, z]): Point => [x, y, z - 0.015])], 'trim', 0.022)
+
+  s.ribbon(g, cloth, rows.slice(1, -1).map(row => row.map(([x, y, z]): Point =>
+    [x * 0.73, 0.084 + (y - 0.084) * 0.79, z * 0.73 + 0.091])), 'metal', 0.018)
+  s.relief(g, trim, [[-0.121, 0.129], [-0.082, 0.129], [-0.082, 0.083], [-0.025, 0.083], [-0.025, 0.15],
+    [0.025, 0.15], [0.025, 0.083], [0.081, 0.083], [0.081, 0.129], [0.121, 0.129], [0.108, 0.041],
+    [0.089, 0.031], [0.077, -0.12], [-0.077, -0.12], [-0.089, 0.031], [-0.108, 0.041]],
+    0.024, [0, 0.074, 0.204], undefined, 'trim')
+  s.bevel(g, cloth, [0, 0.014, 0.227], [0.043, 0.091, 0.012], undefined, 'metal')
+  for (const side of sides) for (const [x, y, z] of [[0.217, 0.330, 0.118], [0.193, -0.099, 0.108]]) {
+    s.disc(g, plate, [side * x, y, z], [0.020, 0.028, 0.033], [Math.PI / 2, side * 0.38, 0], 'metal')
+  }
+  s.tube(g, hide, [[0, 0.137, 0.017], [0, 0.033, -0.053], [0, -0.115, 0.017]], 0.026)
+  return [0, 0.11, 0.174]
+}
+
+function equipment(s: Sculpt, g: Group, id: HeroModelId, style: HeroStyle): Point {
+  const { cloth, plate, trim, light: glow } = style
   switch (id) {
     case 'forgeForeman': {
       shaft(s, g, trim, -0.34, 0.53, 0.049)
@@ -172,7 +204,7 @@ function equipment(s: Sculpt, g: Group, id: HeroId, { cloth, plate, trim, light:
         [[0.021, 0.855, 0.019], [0.15, 0.857, -0.014], [0.302, 0.839, -0.05]],
         [[0.021, 0.765, 0.013], [0.16, 0.757, 0.016], [0.296, 0.749, -0.037]],
         [[0.021, 0.667, 0.02], [0.159, 0.691, 0.042], [0.264, 0.664, -0.011]],
-      ], 'matte', 0.022)
+      ], 'cloth', 0.022)
       return [0.16, 0.53, 0.11]
     }
     case 'mossTracker': {
@@ -206,17 +238,7 @@ function equipment(s: Sculpt, g: Group, id: HeroId, { cloth, plate, trim, light:
       s.facet(g, glow, [0, 0.55, 0], [0.089, 0.101, 0.09], undefined, 'glow')
       return [0, 0.55, 0.04]
     case 'towerGuard':
-      s.relief(g, trim, [[-0.25, 0.43], [0.25, 0.43], [0.22, -0.18], [0, -0.32], [-0.22, -0.18]], 0.09, [0, 0, 0.066], undefined, 'trim')
-      s.relief(g, plate, [[-0.196, 0.374], [0.196, 0.374], [0.163, -0.143], [0, -0.249], [-0.163, -0.143]], 0.048, [0, 0, 0.122], undefined, 'metal')
-      s.bevel(g, cloth, [0, 0.061, 0.168], [0.24, 0.312, 0.025])
-      s.bevel(g, trim, [0, -0.022, 0.192], [0.216, 0.035, 0.018], undefined, 'trim')
-      for (const x of [-0.076, 0, 0.076]) s.bevel(g, glow, [x, 0.065 + (x === 0 ? 0.039 : 0), 0.187],
-        [0.038, 0.163, 0.024], undefined, 'trim')
-      for (const side of sides) for (const y of [-0.123, 0.27]) {
-        s.disc(g, trim, [side * (y > 0 ? 0.17 : 0.132), y, 0.151], [0.025, 0.025, 0.025], floor, 'trim')
-      }
-      s.tube(g, hide, [[0, 0.137, 0.017], [0, 0.033, -0.053], [0, -0.115, 0.017]], 0.026)
-      return [0, 0.11, 0.174]
+      return towerShield(s, g, style)
     case 'shieldWeaver':
     case 'twinRingSmith':
       for (const side of sides) {
@@ -364,7 +386,7 @@ function equipment(s: Sculpt, g: Group, id: HeroId, { cloth, plate, trim, light:
   }
 }
 
-function sculpture(s: Sculpt, id: HeroId, look: Look) {
+function sculpture(s: Sculpt, id: HeroModelId, look: Look) {
   const [coat, width, , headTurn, [cloth, plate, trim, skin, hair], light] = look
   const style: HeroStyle = { coat, width, cloth, plate, trim, skin, hair, light }
   const hip = s.group(s.root, [0, 0.81, 0])
@@ -395,17 +417,17 @@ function sculpture(s: Sculpt, id: HeroId, look: Look) {
   s.socket(torso, 'impact', [0, 0.142, id === 'rampartWarden' ? 0.39 : 0.288])
 }
 
-const heroIds = Object.keys(looks) as HeroId[]
-export const heroBlueprints = new Map<string, Blueprint>(heroIds.map(id => {
+const modelIds = Object.keys(looks) as HeroModelId[]
+export const heroBlueprints = new Map<HeroModelId, Blueprint & { attack: HeroAttack }>(modelIds.map(id => {
   const look = looks[id]
-  return [id, { height: look[2], span: 2.34, motion: 'stride', build: sculpt => sculpture(sculpt, id, look) }]
+  return [id, { height: look[2], span: 2.34, motion: 'stride', build: sculpt => sculpture(sculpt, id, look), attack: look[6] }]
 }))
 
-export function heroBlueprint(id: string): Blueprint | undefined {
-  return heroBlueprints.get(heroArchetype(id) ?? id)
+export function heroBlueprint(id: string) {
+  const model = heroArchetype(id)
+  return model && heroBlueprints.get(model)
 }
 
 export function heroAttack(id: string): HeroAttack {
-  const model = heroArchetype(id) ?? id
-  return (Object.hasOwn(looks, model) ? looks[model as HeroId] : looks.towerGuard)[6]
+  return heroBlueprint(id)?.attack ?? looks.towerGuard[6]
 }

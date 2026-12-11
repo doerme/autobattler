@@ -1,4 +1,3 @@
-import { season3UnitId } from '@autobattler/content'
 import { HAND_SIZE } from '@autobattler/protocol'
 import type { CombatAction, CombatEffects, CombatHook, CombatSideOptions, CombatTargetName } from './combat.ts'
 import type { MatchState } from './index.ts'
@@ -51,23 +50,12 @@ function heroEffects(power: PowerState): HeroEffects | undefined {
   return fixed[heroId]
 }
 
-function resolveReferences(effects: HeroEffects | undefined): HeroEffects | undefined {
-  if (!effects?.hooks) return effects
-  return {
-    ...effects,
-    hooks: effects.hooks.map(entry => ({
-      ...entry,
-      actions: entry.actions.map(action => 'unitId' in action && action.unitId ? { ...action, unitId: season3UnitId(action.unitId) } : action),
-    })),
-  }
-}
-
 export function combatSideOptions(state: MatchState, player: Player): CombatSideOptions {
   const power = seasonHeroCombatOptions(state, player)
   const spells = player.season?.spells ?? []
   return {
     heroId: power.heroId,
-    heroEffects: resolveReferences(heroEffects(power)),
+    heroEffects: heroEffects(power),
     rewards: activeQuestRewards(player).flatMap(({ id }) => {
       const hooks = questCombatHooks[id]
       const aura = id === 'BG24_Reward_125' ? { target: 'allAllies' as const, attack: 4 }
@@ -78,6 +66,7 @@ export function combatSideOptions(state: MatchState, player: Player): CombatSide
     variables: { ...player.season?.combatMemory, tentacleSize: power.sales + (player.season?.combatMemory?.tentacleSize ?? 0), round: state.round },
     undeadAttack: player.season?.undeadAttack,
     eternalKnightDeaths: player.season?.knightDeaths,
+    portalClosed: player.season?.portalClosed,
     handSize: player.bench.length + spells.length,
     handLimit: HAND_SIZE,
     handUnitIds: player.bench.map(unit => unit.unitId),
