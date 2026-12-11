@@ -18,9 +18,10 @@ import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
 import { HeroStage } from './scene/hero-stage'
 import { PaintedFigure } from './scene/painted-figure'
 import { unitPortrait } from './harbor-content'
-import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackUnitStats } from './stat-display'
-import type { DisplayUnitStats } from './stat-display'
+import { createUnitStatBadges, initialUnitStats, renderUnitStatBadges, trackUnitStats } from './stat-display'
+import type { DisplayUnitStats, UnitStatBadges } from './stat-display'
 import { effectLook } from './unit-effects'
+import { passiveBadges, passiveSummary, renderPassiveBadges, unitPassives } from './unit-passives'
 
 export { battleSides } from './scene/battle-presentation'
 export type { PlayerImpact } from './scene/battle-presentation'
@@ -77,12 +78,9 @@ interface Actor {
   gilding: ReturnType<typeof makeRing>
   pulse: ReturnType<typeof makeRing>
   label: HTMLElement
-  attackLabel: HTMLElement
-  healthLabel: HTMLElement
-  attackNumber: HTMLElement
-  healthNumber: HTMLElement
+  badges: UnitStatBadges
   statValues: DisplayUnitStats
-  keywordLabel: HTMLElement
+  passiveLabel: HTMLElement
   reaction?: Effect
   retired?: Effect
   arrival?: Effect
@@ -235,7 +233,7 @@ export class BattleScene {
     this.renderer.setClearColor(theme.fog, 0)
     this.scene.add(this.arena.group, this.heroes.group, this.selection, ...this.playTargets)
     this.selection.visible = false
-    this.camera.position.set(3.82, 14.2, 20)
+    this.camera.position.set(0, 22, 11)
     this.camera.lookAt(0, 0.30, 0)
     this.camera.updateMatrixWorld(true)
 
@@ -261,7 +259,6 @@ export class BattleScene {
     if (this.combat) this.clearEffects()
     this.playback = undefined
     this.resolvedStrike = undefined
-    this.resetLens()
     this.combat = false
     this.arrange(board, offers, unitStats)
     this.setSelected(selectedSlot)
@@ -349,6 +346,7 @@ export class BattleScene {
     this.clearEffects()
     playback.terrainThrough = playback.duration
     this.advance(playback, playback.duration, { skipEffects: true, animateStats: false })
+    for (const actor of this.actors.values()) renderUnitStatBadges(actor.badges, actor.statValues, false)
     this.applyPlayerImpact(playback, false)
     this.draw(performance.now(), playback.duration, playback)
     this.finish(playback)
@@ -445,7 +443,7 @@ export class BattleScene {
     this.onSlot(this.slotAt(event.clientX, event.clientY))
   }
 
-  private resize(): void {
+  resize(): void {
     const width = this.host.clientWidth
     const height = this.host.clientHeight
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.65)
@@ -458,14 +456,13 @@ export class BattleScene {
     if (pixelRatio !== previousRatio) this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(width, height, false)
     this.effects.resize(width, height, pixelRatio)
-    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp(width / 42, 12, 19)}px`)
   }
 
   private frameCamera(): void {
     const { width, height } = this
     if (!width || !height) return
     const aspect = width / height
-    const halfHeight = this.heroes.visible ? Math.max(5.65, 11.35 / aspect) : Math.max(4.10, 9.48 / aspect)
+    const halfHeight = Math.max(this.heroes.visible ? 7.1 : 4.4, 9.48 / aspect)
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect
     this.camera.top = halfHeight + 0.48
@@ -473,6 +470,7 @@ export class BattleScene {
     this.camera.updateProjectionMatrix()
     const slotWidth = (SLOT_SPACING - 0.13) * width / (this.camera.right - this.camera.left)
     this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
+    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, 15)}px`)
   }
 
   private arrange(own: Array<UnitView | null>, enemy: Array<UnitView | null>,
@@ -484,7 +482,7 @@ export class BattleScene {
       for (let slot = 0; slot < BOARD_SIZE; slot += 1) {
         const unit = board[slot]
         if (!unit) continue
-        const actor = this.upsert(unit, slot, friendly, initialUnitStats(unit, unitStats?.get(unit.id)))
+        const actor = this.upsert(unit, slot, friendly, initialUnitStats(unit, unitStats?.get(unit.id)), false)
         actor.reaction = actor.arrival = actor.retired = undefined
         actor.move = undefined
         keep.add(unit.id)
@@ -567,44 +565,29 @@ export class BattleScene {
     const label = document.createElement('span')
     label.className = 'battle-scene-label'
     label.dataset.unitId = unit.id
-    label.title = [unitName(unit), ...unitCardText(unit)].join('\n')
     const definition = units[unit.unitId]
     if (definition) setUnitRace(label, definition)
-    const attackLabel = document.createElement('span')
-    attackLabel.className = 'battle-scene-attack'
-    const attackNumber = createStatNumber()
-    attackLabel.append(attackNumber)
-    const healthLabel = document.createElement('span')
-    healthLabel.className = 'battle-scene-health'
-    const healthNumber = createStatNumber()
-    healthLabel.append(healthNumber)
-    const keywordLabel = document.createElement('span')
-    keywordLabel.className = 'battle-scene-keywords'
-    label.append(attackLabel, healthLabel, keywordLabel)
+    const badges = createUnitStatBadges()
+    const passiveLabel = passiveBadges([], true)
+    label.append(badges.element, passiveLabel)
     this.labels.append(label)
 
     return {
       unit, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, character, shadow,
       shieldRing, shieldShell, gilding, pulse,
-      label, attackLabel, healthLabel, attackNumber, healthNumber, keywordLabel, statValues,
+      label, badges, passiveLabel, statValues,
     }
   }
 
   private stats(actor: Actor, animate = true): void {
     const { keywords } = actor.unit
     actor.statValues = trackUnitStats(actor.unit, actor.statValues)
-    const { attack, health } = actor.statValues
-    renderStatNumber(actor.attackNumber, attack, animate)
-    renderStatNumber(actor.healthNumber, health, animate)
-    setStatChange(actor.attackLabel, attack.change)
-    setStatChange(actor.healthLabel, health.change)
+    renderUnitStatBadges(actor.badges, actor.statValues, animate)
     actor.shieldRing.visible = actor.shieldShell.visible = keywords.includes('shield')
     actor.gilding.visible = actor.unit.golden
-    const poisonous = keywords.includes('poisonous')
-    const indicators = [poisonous && '毒', keywords.includes('taunt') && '嘲', keywords.includes('reborn') && '复']
-    actor.keywordLabel.textContent = indicators.filter(Boolean).join(' ')
-    actor.keywordLabel.hidden = !actor.keywordLabel.textContent
-    actor.label.classList.toggle('poisonous', poisonous)
+    const passives = unitPassives(actor.unit, this.combat)
+    renderPassiveBadges(actor.passiveLabel, passives)
+    actor.label.title = [unitName(actor.unit), passiveSummary(passives), ...unitCardText(actor.unit)].filter(Boolean).join('\n')
     actor.label.toggleAttribute('data-golden', actor.unit.golden)
     actor.character?.setGolden(actor.unit.golden)
   }
@@ -649,7 +632,8 @@ export class BattleScene {
           this.addArenaEffect(cue.event.effect, cue.time, duration, 'combat', !react)
         }
       } else {
-        this.apply(cue, cue.event, playback.ownSide, animateStats, react && cue.time + 300 >= elapsed)
+        const current = cue.time + 300 >= elapsed
+        this.apply(cue, cue.event, playback.ownSide, animateStats && current, react && current)
       }
     }
     this.clearRetiring(elapsed)
@@ -692,7 +676,6 @@ export class BattleScene {
           current.reaction = actor.reaction
         } else {
           actor.unit = updated
-          if (event.unit) actor.label.title = [unitName(updated), ...unitCardText(updated)].join('\n')
           this.stats(actor, animateStats)
         }
         if ((improved || current !== actor) && current.reaction?.at !== time) {
@@ -734,7 +717,6 @@ export class BattleScene {
   private finish(playback: Playback): void {
     if (this.playback !== playback) return
     this.playback = undefined
-    this.resetLens()
     this.clearEffects()
     playback.onFinish()
   }
@@ -752,7 +734,7 @@ export class BattleScene {
     const sinceImpact = (time - impact.at) / playback.scale
     if (sinceImpact < -(HERO_WINDUP_MS + HERO_TRAVEL_MS) || sinceImpact >= HERO_RECOVERY_MS) return
     const shot = this.heroes.strike(impact, this.projectHero)
-    const scale = this.width / (this.camera.right - this.camera.left) * this.camera.zoom
+    const scale = this.width / (this.camera.right - this.camera.left)
     if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact, shot.heroId)
   }
 
@@ -850,12 +832,6 @@ export class BattleScene {
     return forward
   }
 
-  private resetLens(): void {
-    if (this.camera.zoom === 1 && !this.camera.view?.enabled) return
-    this.camera.zoom = 1
-    this.camera.clearViewOffset()
-  }
-
   private readonly projectEffect = ({ position, height }: EffectAnchor) => ({
     foot: this.project(position, 0.06), head: this.project(position, height),
   })
@@ -884,15 +860,11 @@ export class BattleScene {
     const reduced = this.reducedMotion.matches || playback?.reduced === true
     const heroImpact = playback?.heroStrike ? playback.impact : undefined
     const since = heroImpact ? (time - heroImpact.at) / playback!.scale : Infinity
-    this.resetLens()
     this.heroes.pose(now, heroImpact ?? this.resolvedStrike, since, reduced)
-    if (heroImpact && playback && !reduced && since > -(HERO_WINDUP_MS + HERO_TRAVEL_MS) && since < HERO_RECOVERY_MS) {
-      if (!playback.heroCueStarted) {
-        this.effects.clear()
-        playback.heroCueStarted = true
-      }
-      const bias = this.heroes.lens(heroImpact, since, this.camera, this.projectHero, this.width, this.height)
-      if (bias && this.camera.zoom > 1) this.camera.setViewOffset(this.width, this.height, bias.x * this.width, bias.y * this.height, this.width, this.height)
+    if (heroImpact && playback && !reduced && !playback.heroCueStarted &&
+        since > -(HERO_WINDUP_MS + HERO_TRAVEL_MS) && since < HERO_RECOVERY_MS) {
+      this.effects.clear()
+      playback.heroCueStarted = true
     }
     this.onHeroAnchors?.(this.heroes.anchor('near', this.projectHero), this.heroes.anchor('far', this.projectHero))
     const strike = attack && !reduced ? 1 - smooth(Math.abs(phase - IMPACT) / 0.22) : 0

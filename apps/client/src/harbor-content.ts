@@ -33,6 +33,7 @@ export const cardDesign = (id: string) => cardDesigns.get(id)
 export const designName = (id: string) => cardDesign(id)?.name ?? units[id]?.name ?? id
 
 const terms = new Map(Object.entries({
+  '随从类型': '队员种族', '随从': '队员',
   '鲍勃的酒馆': '招募所', '酒馆': '招募所', '鲍勃': '店主', '鲜血宝石': '赤晶',
   '野兽': '林兽', '恶魔': '契魔', '元素': '元灵', '机械': '机偶', '鱼人': '贝民',
   '纳迦': '潮鳞', '海盗': '羽人', '野猪人': '晶角', '亡灵': '灯魂',

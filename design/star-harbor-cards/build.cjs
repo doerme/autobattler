@@ -18,7 +18,7 @@ const raceTerms = {
 const keywords = {taunt:'嘲讽', shield:'圣盾', poisonous:'剧毒', reborn:'复生',
   windfury:'风怒', megaWindfury:'超级风怒', charge:'冲锋', magnetic:'磁力', stealth:'潜行'};
 const sections = [
-  {source:'shop', origin:'商店随从', units:recruits},
+  {source:'shop', origin:'商店队员', units:recruits},
   {source:'buddy', origin:'英雄伙伴', units:nonShop.buddies},
   {source:'token', origin:'衍生物', units:nonShop.tokens},
 ];
@@ -71,7 +71,8 @@ function rulesFor(raw, unit, gold) {
     text = text.replaceAll(before, () => protect(after));
   }
   text = text.replace(/鲍勃的酒馆|酒馆/g,'招募所').replaceAll('鲍勃','店主')
-    .replaceAll('鲜血宝石','赤晶').replaceAll('尤格-萨隆','谜匣大师').replaceAll('暗月奖品','港集奖品');
+    .replaceAll('鲜血宝石','赤晶').replaceAll('尤格-萨隆','谜匣大师').replaceAll('暗月奖品','港集奖品')
+    .replaceAll('随从类型','队员种族').replaceAll('随从','队员');
   text = text.replace(/野猪人|野兽|恶魔|机械|鱼人|海盗|纳迦|元素|亡灵/g, word => raceTerms[word]);
   text = text.replace(/(友方的?|你的|其他|个|张|名|一|两|三|四|五|六|[0-9])龙(?![裔])/g,'$1龙裔')
     .replace(/(一|两|三|四|五|六|[0-9])条(?:友方的?)?龙(?![裔])/g,
@@ -91,7 +92,7 @@ const units = sections.flatMap(section => section.units.filter(unit => design.ha
     const races = tags.map(race => raceNames[race]);
     const filters = tags.includes('ALL') ? Object.values(raceNames).filter(race => race!=='中立') : races;
     const dynamic = unit.id === 'BG25_HERO_100pt';
-    const buildRule = '由两名组件随从合成。取两者中较高的阶级，攻击和生命分别相加，合并两者的关键词和技能。';
+    const buildRule = '由两名组件队员合成。取两者中较高的阶级，攻击和生命分别相加，合并两者的关键词和技能。';
     return {
       id:unit.id, name:draft.name, skill:draft.skill, intro:draft.intro, source:section.source,
       origin:unit.attachment ? '附加效果' : section.origin, races, filters,

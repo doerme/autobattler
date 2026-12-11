@@ -2,6 +2,7 @@ import { effectValue, hasRace, heroRoster, recruitUnits, units } from '@autobatt
 import type { EffectValue, HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
 import type { ArenaId, Keyword, UnitEffect } from '@autobattler/protocol'
 import { baseUnitStats } from '../presentation.ts'
+import { unitKeywords } from '../unit-passives.ts'
 import { arenas } from '../scene/arena-themes.ts'
 import type { ArenaTheme } from '../scene/arena-themes.ts'
 
@@ -58,10 +59,6 @@ export const arenaDemoEffects = {
   aoe: arenaEffect('cleave', 'damage', [{ id: TARGET }, ...arenaSplashTargets.map(({ id }) => ({ id }))]),
   buff: arenaEffect('battlecry', 'buff', [{ id: TARGET, attackGain: 2, healthGain: 2 }]),
   summon: arenaEffect('onSummon', 'summon', [{ id: TARGET }]),
-}
-
-export function unitKeywords(unit: UnitDefinition, golden: boolean): readonly Keyword[] {
-  return (golden ? unit.goldenKeywords ?? unit.keywords : unit.keywords) ?? []
 }
 
 function exampleUnit(race: Race, asset: PreviewUnit) {

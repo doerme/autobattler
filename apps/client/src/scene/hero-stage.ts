@@ -4,7 +4,7 @@ import { makeContactShadow, makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
 import { arenaGroundHeight } from './arena-terrain'
 import type { ArenaTheme } from './arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './characters.ts'
-import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
+import { HERO_FOLLOW_THROUGH_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
 import type { CombatHero, HeroSides, PlayerImpact } from './battle-presentation.ts'
 import { heroAttack, heroBlueprint } from './hero-models.ts'
 import { PaintedFigure } from './painted-figure'
@@ -22,7 +22,7 @@ interface Figure {
 }
 
 const sides = ['near', 'far'] as const
-const home = { near: new Vector3(-7.15, 0.03, 5.38), far: new Vector3(7.15, 0.03, -5.64) }
+const home = { near: new Vector3(0, 0.03, 5.8), far: new Vector3(0, 0.03, -5.8) }
 const angle = { near: 0.46, far: -0.48 }
 const smooth = (x: number) => MathUtils.smoothstep(x, 0, 1)
 const baseY = 0.29
@@ -168,30 +168,6 @@ export class HeroStage {
       else if (striking) character.sample('attack', heroStrikeProgress(since), idle, heroAttack(view.id))
       else character.sample('idle', 0, idle)
     }
-  }
-
-  lens(impact: PlayerImpact, since: number, camera: { zoom: number }, project: Project, width: number, height: number) {
-    const windup = smooth((since + HERO_TRAVEL_MS + HERO_WINDUP_MS) / HERO_WINDUP_MS)
-    const recovery = 1 - smooth(since / HERO_RECOVERY_MS)
-    let available = 1.125
-    const margin = 0.05
-    for (const side of sides) {
-      const figure = this.figures[side]
-      if (!figure) continue
-      const { max, min } = figure.character.bounds
-      for (const x of [min.x - 0.16, max.x + 0.16]) for (const y of [0, max.y + baseY + 0.17]) {
-        const anchor = project(this.source.copy(home[side]).add(this.target.set(x, y, 0)))
-        // Use the projection's center as the zoom pivot and keep each endpoint inside the frame.
-        available = Math.min(available, (0.5 - margin) / Math.max(0.01, Math.abs(anchor.x / width - 0.5)),
-          (0.5 - margin) / Math.max(0.01, Math.abs(anchor.y / height - 0.5)))
-      }
-    }
-    camera.zoom = 1 + Math.max(0, available - 1) * windup * recovery
-    const attacker = impact.near ? this.figures.far : this.figures.near
-    if (!attacker) return undefined
-    const midpoint = project(this.source.copy(attacker.group.position).add(this.target.set(0, 1.2, 0)))
-    const bias = (camera.zoom - 1) * (1 - smooth((since + HERO_TRAVEL_MS) / HERO_TRAVEL_MS) * 0.6) * 0.20
-    return { x: (midpoint.x / width - 0.5) * bias, y: (midpoint.y / height - 0.5) * bias }
   }
 
   anchor(side: Side, project: Project) {

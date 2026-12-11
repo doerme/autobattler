@@ -75,8 +75,8 @@ function render() {
   const visible = matches.slice(start, start + pageSize);
   controls.cards.replaceChildren(...visible.map(unit => fillCard(unit, useGold)));
   controls.results.textContent = matches.length
-    ? '共 ' + matches.length + ' 名随从，显示 ' + (start + 1) + '–' + (start + visible.length) + ' 名'
-    : '没有符合条件的随从';
+    ? '共 ' + matches.length + ' 名队员，显示 ' + (start + 1) + '–' + (start + visible.length) + ' 名'
+    : '没有符合条件的队员';
   controls.pagination.hidden = pages === 1;
   controls.page.textContent = currentPage + ' / ' + pages;
   controls.previous.disabled = currentPage === 1;

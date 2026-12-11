@@ -1,11 +1,7 @@
 import { season3Rewards, season3Spells, units } from '@autobattler/content'
-import type { Keyword, UnitEffect } from '@autobattler/protocol'
+import type { UnitEffect } from '@autobattler/protocol'
 import { cardDesign, harborHero, harborText } from './harbor-content'
-
-export const keywordNames: Record<Keyword, string> = {
-  taunt: '嘲讽', shield: '圣盾', poisonous: '剧毒', reborn: '复生', windfury: '风怒', megaWindfury: '超级风怒',
-  charge: '冲锋', magnetic: '磁力', stealth: '潜行',
-}
+import { keywordNames } from './unit-passives'
 
 const palettes = {
   gold: { color: '#ffd779', pattern: 'flare' },

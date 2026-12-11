@@ -253,7 +253,7 @@ TB_BaconShop_HERO_34_Buddy	针缝小卫·皮短	照损添衬	皮短替城门卫�
 TB_BaconShop_HERO_35_Buddy	轮盘陪侍·舌湾	卖牌转轮	舌湾在谜匣大师的摊上替顾客搓手。等有人领走他的值班牌，摊前那只轮盘便肯转上一圈。	place	bay shell person with jade skin beside large unmarked wheel in bronze fairground
 TB_BaconShop_HERO_36_Buddy	帽棚针匠·帽椿	卖单改帽	帽椿陪试帽舞者跑过几座旧集市。摊主每收回一件不要的货，他替自己那顶帽子再补一针。	portrait	human hatmaker with layered tan hats and spool, blue-lit theater booth
 TB_BaconShop_HERO_37_Buddy	蚀门执勤·阙燃	退门引契	阙燃替红契主挡着最常漏风的那扇门。离岗时他从旧签堆随便抽一张，把下一位契魔引来。	portrait	broken-halo purple guard at sealed door with leather armor and random blank contract slip
-TB_BaconShop_HERO_38_Buddy	果篮搬手·挠桃	加果添味	挠桃专替弯果园主端熟透的果盘。有人把果递给随从，他再从自己那份里挑一点给那个人。	action	forest monkey-round ears and moss scout apron sliding golden fruit over laden basket
+TB_BaconShop_HERO_38_Buddy	果篮搬手·挠桃	加果添味	挠桃专替弯果园主端熟透的果盘。有人把果递给队员，他再从自己那份里挑一点给那个人。	action	forest monkey-round ears and moss scout apron sliding golden fruit over laden basket
 TB_BaconShop_HERO_39_Buddy	堆砖监护·累瓦	添砖跟上	累瓦给叠台建筑师打下手，只管搬来对方刚放过的砖。别人往身上加一块，他也想照样试试。	object	human sandstone sentinel stack of balanced frames on ochre ledge
 TB_BaconShop_HERO_40_Buddy	熟路骑伴·松棠	带回同伴	松棠替云游领航官试过不少岔路。每次对方换了一套本领，他先把会那门手艺的伙伴领回来。	full	forest horse-ear adventurer in moss travel robe walking alongside green lantern path
 TB_BaconShop_HERO_42_Buddy	初任星图师·纱北	领队折费	纱北替宝图向导用同一把角尺看天。她把记好的近路交上去，为下一趟探险少算两枚开支。	object	human cartography apprentice pinning a marked route with two brass coins and compass

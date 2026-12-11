@@ -7,8 +7,9 @@ import { heroBlueprint, heroModelSource } from '../scene/hero-models.ts'
 import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.ts'
 import type { Pose } from '../scene/characters.ts'
 import type { Motion } from '../scene/sculpt.ts'
-import { effectLook, keywordNames } from '../unit-effects'
-import { arenaDemos, arenaPracticeUnitId, assetHasRace, catalog, effectPreviews, practiceUnitId, unitKeywords } from './asset-catalog.ts'
+import { effectLook } from '../unit-effects'
+import { keywordNames, unitKeywords } from '../unit-passives.ts'
+import { arenaDemos, arenaPracticeUnitId, assetHasRace, catalog, effectPreviews, practiceUnitId } from './asset-catalog.ts'
 import type { ArenaDemo, EffectPreview, PreviewAsset } from './asset-catalog.ts'
 import { AssetPreviewScene } from './asset-preview-scene'
 import '../scene/effect-layer.css'
@@ -112,7 +113,7 @@ function updateFilters(): void {
   dom.search.value = ''
   if (type === 'arena') return
   const options = units
-    ? [['', '全部随从'], ['buddy', '伙伴'], ['token', '衍生物']]
+    ? [['', '全部队员'], ['buddy', '伙伴'], ['token', '衍生物']]
     : [['', '全部英雄'], ['active', '主动技能'], ['passive', '被动技能']]
   dom.filter.replaceChildren(...options.map(([value, text]) => new Option(text, value)))
   const races = raceFilters.filter(race => catalog[type].some(asset => assetHasRace(asset, race)))
@@ -245,7 +246,7 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   const arena = asset.type === 'arena'
   dom.effectsPanel.hidden = arena
   dom.infoTitle.textContent = arena ? '场地信息' : '外观信息'
-  dom.detailLabel.textContent = arena ? '演示随从' : '外观'
+  dom.detailLabel.textContent = arena ? '演示队员' : '外观'
   if (arena) {
     const names = [arenaPracticeUnitId, practiceUnitId].map(designName)
     dom.detail.textContent = names.join('、')

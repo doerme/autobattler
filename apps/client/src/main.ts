@@ -1,4 +1,5 @@
 import './style.css'
+import '../../../design/star-harbor-cards/card-stats.css'
 import './recruit.css'
 import './harbor.css'
 import { CONTENT_VERSION, economy, hasRace, heroRoster, season3Spells, units, unitTier } from '@autobattler/content'
@@ -14,9 +15,11 @@ import { arenaThemes, arenas } from './scene/arena-themes'
 import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import { cardDesign, designName, harborHero as heroDefinition, harborText, unitPortrait } from './harbor-content'
-import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
-import type { DisplayStat, DisplayUnitStats } from './stat-display'
-import { effectGainNodes, effectGains, effectLook, effectTargetLook, keywordNames } from './unit-effects'
+import { heroPowerIcon, heroPowerIconId, heroPowerPassiveLabel, setHeroPowerIcon } from './hero-power-icons'
+import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
+import type { DisplayStat, DisplayUnitStats, StatLayout } from './stat-display'
+import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './unit-effects'
+import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
 import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -42,6 +45,8 @@ const dom = {
   enemyHero: element('enemy-hero'), enemyHeroName: element('enemy-hero-name'), enemyHeroHealth: element('enemy-hero-health'),
   enemyHeroArmor: element('enemy-hero-armor'), enemyHeroSkill: element('enemy-hero-skill'), enemyHeroDescription: element('enemy-hero-description'),
   useHeroPower: element<HTMLButtonElement>('use-hero-power'),
+  heroPowerDetails: element<HTMLDetailsElement>('hero-power-details'), heroActionName: element('hero-action-name'),
+  heroActionStatus: element('hero-action-status'), heroActionCost: element('hero-action-cost'), heroActionPrice: element('hero-action-price'),
   buddyControl: element('buddy-control'), buddyName: element('buddy-name'), buddyDescription: element('buddy-description'),
   buyBuddy: element<HTMLButtonElement>('buy-buddy'), spellHand: element('spell-hand'),
   questControl: element<HTMLDetailsElement>('quest-control'), questSummary: element('quest-summary'), questDescription: element('quest-description'),
@@ -72,7 +77,7 @@ const dom = {
   freeze: element<HTMLButtonElement>('freeze'), freezeLabel: element('freeze-label'), shopItems: element('shop-items'), shopHint: element('shop-hint'),
   download: element<HTMLButtonElement>('download'),
   unitPopover: element('unit-popover'), unitTitle: element('unit-popover-title'), unitMeta: element('unit-popover-meta'),
-  unitArt: element('unit-popover-art'), unitStats: element('unit-popover-stats'), unitDetails: element('unit-popover-details'), unitHint: element('unit-popover-hint'),
+  unitArt: element('unit-popover-art'), unitCover: element('unit-popover-cover'), unitDetails: element('unit-popover-details'), unitHint: element('unit-popover-hint'),
   unitAction: element<HTMLButtonElement>('unit-popover-action'), unitSell: element<HTMLButtonElement>('unit-popover-sell'),
   unitClose: element<HTMLButtonElement>('unit-popover-close'),
   reportPanel: element('report-panel'), reportOutcome: element('report-outcome'), report: element('report'),
@@ -193,7 +198,7 @@ function notify(message: string) {
 }
 
 function showRoomError(message = '') {
-  dom.roomErrorMessage.textContent = message
+  dom.roomErrorMessage.textContent = harborText(message)
   dom.roomError.hidden = !message
 }
 
@@ -243,7 +248,7 @@ function send(command: Command | LobbyCommand) {
     } else if (choice) return
     if (command.type === 'UseHeroPower') {
       const power = state.you.heroPower
-      if (!power?.canUse || !validTarget(power.targetIds, command.targetId)) return
+      if (!power || !canUseHeroPower(state) || !validTarget(power.targetIds, command.targetId)) return
       if (power.maxTargets === 2) {
         if (!command.secondTargetId || command.secondTargetId === command.targetId || !power.targetIds.includes(command.secondTargetId)) return
       } else if (command.secondTargetId !== undefined) return
@@ -427,7 +432,7 @@ function connect(value: Session) {
     const message = result.data
     if (message.type === 'Error') {
       serverError = message.message
-      notify(message.message)
+      notify(harborText(message.message))
       if (pending) {
         clearPending()
         render()
@@ -439,7 +444,7 @@ function connect(value: Session) {
         if (message.accepted) pending.accepted = true
         else clearPending()
       }
-      if (!message.accepted) notify(message.reason)
+      if (!message.accepted) notify(harborText(message.reason))
       if (!pending) render()
       return
     }
@@ -761,6 +766,12 @@ function canRecruit(): boolean {
     && player?.kind === 'human' && player.rank === null && !player.ready
 }
 
+function canUseHeroPower(state: Snapshot): boolean {
+  const power = state.you.heroPower
+  return !!power?.canUse && !power.passive && canRecruit() && !placement
+    && state.deadline !== null && state.deadline > performance.now() + clockOffset
+}
+
 function clearSelection() {
   selection = placement = undefined
   showUnitPopover = false
@@ -994,27 +1005,13 @@ function dropOn(slot?: number) {
   onSlot(slot)
 }
 
-function stats({ attack, health }: DisplayUnitStats) {
-  const line = document.createElement('span')
-  line.className = 'stats'
-  const power = document.createElement('span')
-  power.className = 'attack'
-  power.setAttribute('role', 'group')
-  power.append(createStatNumber(attack))
-  power.setAttribute('aria-label', `${attack.value} 攻击`)
-  setStatChange(power, attack.change)
-  const vitality = document.createElement('span')
-  vitality.className = 'health'
-  vitality.setAttribute('role', 'group')
-  vitality.append(createStatNumber(health))
-  vitality.setAttribute('aria-label', `${health.value} 生命`)
-  setStatChange(vitality, health.change)
-  line.append(power, vitality)
-  return line
+function definitionStats(unit: UnitDefinition, layout: StatLayout = 'compact') {
+  return createUnitStatBadges({ attack: { value: unit.attack }, health: { value: unit.health } }, layout).element
 }
 
-function unitStats(unit: UnitView) {
-  return stats(initialUnitStats(unit, unitStatHistory.get(unit.id)))
+function unitStats(unit: UnitView, layout: StatLayout = 'compact', animate = true) {
+  const tracked = animate ? unitStatHistory.get(unit.id) : undefined
+  return createUnitStatBadges(initialUnitStats(unit, tracked), layout).element
 }
 
 function unitMeta(unit: UnitDefinition, tier = unit.tier): string {
@@ -1301,13 +1298,16 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
       if (placement && target) button.setAttribute('aria-describedby', dom.placementHint.id)
       const action = target ? (magnetic ? ' · 磁力合体' : placement?.area === 'spell' ? ' · 选为法术目标' : ' · 选为战吼目标') : ''
       const name = unitName(unit)
-      button.setAttribute('aria-label', `${position} · ${name}${action} · ${unit.attack} 攻击 · ${unit.health} 生命`)
+      const passives = unitPassives(unit, !recruiting)
+      const summary = passiveSummary(passives)
+      button.title = [name, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
+      button.setAttribute('aria-label', [`${position} · ${name}${action}`, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
       const label = document.createElement('span')
       label.className = 'recruit-unit-name'
       label.textContent = name
       setUnitRace(button, units[unit.unitId])
       if (recruiting || !scene) button.append(unitModel(unit))
-      button.append(label, unitStats(unit))
+      button.append(label, passiveBadges(passives, true), unitStats(unit, 'compact', recruiting))
     } else {
       const label = document.createElement('span')
       label.className = 'slot-position'
@@ -1331,15 +1331,15 @@ function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Sna
   if (placement?.area === 'shop' && shopChoice) {
     const offer = state.you.shop[placement.shopSlot]!
     const name = unitName(shopUnit(offer))
-    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的随从，选定后购买并合体。`
+    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的队员，选定后购买并合体。`
       : `为「${name}」选择高亮的战吼目标，选定后购买并上场。`
   } else if (placement?.area === 'spell' && spell) {
     hint = `为「${harborText(spell.name)}」选择高亮的法术目标。`
   } else if (held) {
     const space = board.includes(null)
     if (placement?.area === 'bench') hint = `「${unitName(held)}」将上场到 ${placement.slot + 1} 号位，请选择高亮的战吼目标。`
-    else if (targets.size && space) hint = '选择空席位上场，或选择高亮的随从进行磁力合体。'
-    else if (targets.size) hint = '选择高亮的随从进行磁力合体。'
+    else if (targets.size && space) hint = '选择空席位上场，或选择高亮的队员进行磁力合体。'
+    else if (targets.size) hint = '选择高亮的队员进行磁力合体。'
     else if (space) hint = benchBattlecryTargets(state, held).length ? '先选择空席位，再选择战吼目标。' : '选择空席位上场。'
     else hint = '阵容已满，请先腾出一个席位。'
   }
@@ -1350,20 +1350,22 @@ function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition) {
   card.className = 'offer'
   setUnitRace(card, unit)
   const rule = cardDesign(unit.id)?.normal.rules ?? harborText(unit.text)
-  const visual = unitModel({ unitId: unit.id })
-  card.title = rule
+  const passives = unitPassives({ unitId: unit.id, keywords: unitKeywords(unit) })
+  const summary = passiveSummary(passives)
+  const cover = unitCover({ unitId: unit.id }, definitionStats(unit, 'cover'))
+  card.title = [summary, rule].filter(Boolean).join('\n')
   const role = document.createElement('small')
   role.textContent = unitMeta(unit)
   const name = document.createElement('strong')
   name.textContent = designName(unit.id)
-  card.append(visual, role, name)
+  card.setAttribute('aria-label', [name.textContent, `${unit.attack} 攻击`, `${unit.health} 生命`, summary, rule].filter(Boolean).join(' · '))
+  card.append(cover, name, role, passiveBadges(passives))
   if (rule) {
     const description = document.createElement('span')
     description.className = 'offer-effect'
     description.textContent = rule
     card.append(description)
   }
-  card.append(stats({ attack: { value: unit.attack }, health: { value: unit.health } }))
 }
 
 function shopUnit(offer: ShopOffer): UnitView {
@@ -1372,7 +1374,7 @@ function shopUnit(offer: ShopOffer): UnitView {
   const { attack, health } = baseUnitStats(unit, golden)
   return {
     id: offer.id, unitId: offer.unitId, golden,
-    keywords: offer.keywords ?? (golden ? unit.goldenKeywords ?? unit.keywords : unit.keywords) ?? [],
+    keywords: offer.keywords ?? [...unitKeywords(unit, golden)],
     attack: attack + (offer.attackBonus ?? 0), health: health + (offer.healthBonus ?? 0),
   }
 }
@@ -1386,6 +1388,15 @@ function unitModel(unit: Pick<UnitView, 'unitId'>) {
   setUnitArt(model, unit.unitId)
   model.setAttribute('aria-hidden', 'true')
   return model
+}
+
+function unitCover(unit: Pick<UnitView, 'unitId'>, badges: HTMLElement) {
+  const cover = document.createElement('span')
+  cover.className = 'unit-cover'
+  const model = unitModel(unit)
+  cover.classList.toggle('card-stat-cover', model.hasAttribute('data-model'))
+  cover.append(model, badges)
+  return cover
 }
 
 function setUnitArt(element: HTMLElement, id: string) {
@@ -1415,11 +1426,14 @@ function makeBenchSlot(unit: UnitView, target: boolean | undefined) {
     if (target) button.setAttribute('aria-describedby', dom.placementHint.id)
   }
   const label = unitName(unit)
-  button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
+  const passives = unitPassives(unit)
+  const summary = passiveSummary(passives)
+  button.title = [label, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
+  button.setAttribute('aria-label', [label, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
   const name = document.createElement('span')
   name.className = 'recruit-unit-name'
   name.textContent = label
-  button.append(unitModel(unit), name, unitStats(unit))
+  button.append(unitModel(unit), name, passiveBadges(passives, true), unitStats(unit))
   button.addEventListener('click', () => placement ? selectRecruitTarget(unit.id) : inspectUnit('bench', unit.id))
   return button
 }
@@ -1440,25 +1454,23 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   const name = document.createElement('h3')
   name.textContent = unitName(unit)
   name.title = name.textContent
+  const passives = unitPassives(unit)
+  const badges = passiveBadges(passives)
+  if (passives.length) badges.id = `shop-passives-${offer.id}`
   const meta = document.createElement('p')
   meta.className = 'shop-card-meta'
   meta.textContent = [unitMeta(definition), offer.ticket && '暗月奖券'].filter(Boolean).join(' · ')
-  const summary = document.createElement('div')
-  summary.className = 'shop-card-summary'
-  summary.append(meta, unitStats(unit))
-  identity.append(name, summary)
-  const body = document.createElement('div')
-  body.className = 'shop-card-body'
+  identity.append(name, badges, meta)
+  const cover = unitCover(unit, unitStats(unit, 'cover'))
   const details = document.createElement('p')
   details.className = 'shop-card-details'
   details.setAttribute('aria-labelledby', `shop-name-${offer.id}`)
   name.id = `shop-name-${offer.id}`
   details.textContent = unitDetails(unit).join('\n')
-  body.append(unitModel(unit), details)
 
   const actions = document.createElement('div')
   actions.className = 'shop-card-actions'
-  card.append(identity, body, actions)
+  card.append(cover, identity, details, actions)
   if (details.textContent && landscapeRecruit.matches) details.tabIndex = 0
   if (placement) {
     if (target) {
@@ -1467,7 +1479,7 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
       choose.className = 'quiet shop-target'
       choose.textContent = '选为目标'
       choose.setAttribute('aria-label', `选为目标 · ${unitName(unit)}`)
-      choose.setAttribute('aria-describedby', dom.placementHint.id)
+      choose.setAttribute('aria-describedby', [dom.placementHint.id, badges.id].filter(Boolean).join(' '))
       choose.addEventListener('click', () => selectRecruitTarget(offer.id))
       actions.append(choose)
       card.classList.add('targetable')
@@ -1505,6 +1517,10 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   play.className = 'primary shop-play'
   play.append('购买并上场', icon('arrow'))
   play.setAttribute('aria-label', `购买并上场 · ${name.textContent} · ${price} ${currency}`)
+  if (badges.id) {
+    buy.setAttribute('aria-describedby', badges.id)
+    play.setAttribute('aria-describedby', badges.id)
+  }
   play.disabled = !enabled || !availability?.play
   if (enabled && play.disabled) play.title = affordable ? '当前无法购买并上场' : cannotAfford
   play.addEventListener('click', () => startShopPlay(slot, offer.id))
@@ -1533,7 +1549,7 @@ function renderShop(state: Snapshot, enabled: boolean, targets: ReadonlySet<stri
   dom.freezeLabel.textContent = frozen ? '解冻' : '冻结'
   dom.freeze.setAttribute('aria-pressed', String(frozen))
   dom.shop.toggleAttribute('data-frozen', frozen)
-  const hint = shop.every(offer => !offer) ? '本轮随从已售罄'
+  const hint = shop.every(offer => !offer) ? '本轮队员已售罄'
     : shop.every(offer => !offer || (offer.costType !== 'health' && gold < (offer.cost ?? economy.buy))) ? '金币不足' : ''
   if (dom.shopHint.textContent !== hint) dom.shopHint.textContent = hint
   dom.shopHint.hidden = !hint
@@ -1580,9 +1596,11 @@ function renderEnemySlots(board?: Snapshot['you']['board']) {
     if (unit) {
       setUnitRace(slot, units[unit.unitId])
       const name = document.createElement('span')
+      name.className = 'recruit-unit-name'
       name.textContent = unitName(unit)
-      slot.title = [name.textContent, ...unitDetails(unit)].join('\n')
-      slot.append(name, unitStats(unit), unitModel(unit))
+      const passives = unitPassives(unit, true)
+      slot.title = [name.textContent, passiveSummary(passives), ...unitDetails(unit)].filter(Boolean).join('\n')
+      slot.append(unitModel(unit), name, passiveBadges(passives, true), unitStats(unit, 'compact', false))
     }
     return slot
   }))
@@ -1601,17 +1619,27 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   const isNew = dom.choice.dataset.choiceId !== choice.id
   if (isNew) {
     dom.choice.dataset.choiceId = choice.id
-    dom.choiceTitle.textContent = harborText(choice.title ?? (choice.kind === 'discover' ? '发现一名随从' : '选择一项'))
+    dom.choiceTitle.textContent = harborText(choice.title ?? (choice.kind === 'discover' ? '发现一名队员' : '选择一项'))
+    const choosingPower = choice.title === '选择英雄技能' || choice.title === '发现英雄技能'
     dom.choiceOptions.replaceChildren(...choice.options.map(option => {
       const button = document.createElement('button')
       button.type = 'button'
       if ('unitId' in option) {
         const unit = units[option.unitId]
         appendUnitCard(button, unit)
-        button.setAttribute('aria-label', [designName(unit.id), `${unit.attack} 攻击`, `${unit.health} 生命`, button.title].filter(Boolean).join(' · '))
       } else {
         button.className = 'quiet choice-option'
-        button.textContent = harborText(option.label)
+        const hero = choosingPower ? heroDefinition(option.id) : undefined
+        if (hero) {
+          button.classList.add('hero-power-option')
+          const copy = document.createElement('span')
+          const name = document.createElement('strong')
+          const description = document.createElement('span')
+          name.textContent = heroPowerLabel(hero)
+          description.textContent = hero.description
+          copy.append(name, description)
+          button.append(heroPowerIcon(hero.powerId, hero.kind === 'passive'), copy)
+        } else button.textContent = harborText(option.label)
       }
       button.addEventListener('click', () => send({ type: 'ChooseOption', choiceId: choice.id, optionId: option.id }))
       return button
@@ -1631,7 +1659,7 @@ function renderBench(state: Snapshot, enabled: boolean, targets: ReadonlySet<str
   dom.benchCount.textContent = `${count} / ${HAND_SIZE}`
   dom.benchCount.setAttribute('aria-label', `手牌 ${count} / ${HAND_SIZE}`)
   dom.benchHint.textContent = count === HAND_SIZE ? '手牌已满'
-    : enabled && bench.length ? '拖动或点选随从上阵' : ''
+    : enabled && bench.length ? '拖动或点选队员上阵' : ''
   const focusedId = (document.activeElement as HTMLElement | null)?.dataset.recruitId
   const minionSlots = Math.max(bench.length, HAND_SIZE - spellCount)
   dom.bench.replaceChildren(...Array.from({ length: minionSlots }, (_, index) => {
@@ -1736,10 +1764,11 @@ function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlac
   dom.unitTitle.textContent = unitName(unit)
   dom.unitMeta.textContent = unitMeta(definition, unitTier(unit))
   setUnitArt(dom.unitArt, unit.unitId)
-  dom.unitStats.replaceChildren(unitStats(unit))
+  dom.unitCover.classList.toggle('card-stat-cover', dom.unitArt.hasAttribute('data-model'))
+  dom.unitCover.replaceChildren(dom.unitArt, unitStats(unit, 'cover'))
   const design = cardDesign(unit.unitId)
   const rules = [design?.skill, ...unitDetails(unit)].filter(Boolean)
-  dom.unitDetails.replaceChildren(...rules.map(text => {
+  dom.unitDetails.replaceChildren(passiveBadges(unitPassives(unit)), ...rules.map(text => {
     const line = document.createElement('p')
     line.textContent = text ?? ''
     return line
@@ -1785,6 +1814,9 @@ function updateTimer() {
     dom.recruitProgress.value = progress
     dom.recruitTimer.style.setProperty('--remaining', `${progress * 100}%`)
     dom.recruitTimer.classList.toggle('urgent', seconds <= 10)
+    if (remaining === 0 && !dom.useHeroPower.hidden && !dom.useHeroPower.disabled) {
+      renderHeroPower(state, heroesOnBoard(state))
+    }
   }
 }
 
@@ -1809,7 +1841,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     name.textContent = hero.name
     const kind = document.createElement('span')
     kind.className = 'hero-card-kind'
-    kind.append(icon(hero.kind === 'active' ? 'spark' : 'shield'), heroPowerLabel(hero))
+    kind.append(heroPowerIcon(hero.powerId, hero.kind === 'passive'), heroPowerLabel(hero))
     const description = document.createElement('span')
     description.className = 'hero-card-description'
     description.textContent = hero.description
@@ -1888,26 +1920,55 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   setStatChange(hud.health, view.ghost ? undefined : health.change)
   const impact = !view.ghost && playerImpact?.seat === view.seat ? playerImpact : undefined
   renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
-  hud.skill.textContent = heroPowerLabel(hero, power?.name, power?.cost)
+  const name = harborText(power?.name ?? hero.powerName)
+  const id = heroPowerIconId(hero.powerId, power?.name)
+  const passive = power ? power.passive === true : hero.kind === 'passive'
+  const cost = passive ? undefined : power?.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
+  const showAction = !!power && !passive
+  const summaryIcon = hud.skill.querySelector<HTMLElement>('.hero-power-icon')!
+  summaryIcon.hidden = showAction
+  if (!showAction) setHeroPowerIcon(summaryIcon, id, passive)
+  const summaryName = hud.skill.querySelector<HTMLElement>('.hero-power-summary-name')!
+  const summaryStatus = hud.skill.querySelector<HTMLElement>('.hero-power-summary-status')!
+  summaryName.textContent = showAction ? '说明' : name
+  summaryStatus.textContent = passive ? heroPowerPassiveLabel(id) : cost === undefined ? '' : `${cost} 金币`
+  summaryStatus.hidden = showAction || !summaryStatus.textContent
   hud.description.textContent = harborText(power?.description ?? hero.description)
+  return { id, name, cost }
 }
 
 function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoard>) {
   const power = state.phase === 'recruit' ? state.you.heroPower : undefined
-  renderHeroIdentity(figures.near, 'near', power)
+  const skill = renderHeroIdentity(figures.near, 'near', power)
   renderHeroIdentity(figures.far, 'far')
-  const hero = heroDefinition(figures.near?.id)
-  const available = !!power?.canUse && canRecruit() && !placement
-  if (!available || !power?.targetIds.length) powerTarget = undefined
+  const available = canUseHeroPower(state)
+  const button = dom.useHeroPower
+  const buttonIcon = button.querySelector<HTMLElement>('.hero-power-icon')!
+  if (!available || !power?.targetIds.length || buttonIcon.dataset.powerIcon !== skill?.id) powerTarget = undefined
   if (powerTarget?.first && (power?.maxTargets !== 2 || !power.targetIds.includes(powerTarget.first))) powerTarget = {}
-  dom.useHeroPower.hidden = !hero || !power || !!power.passive
-  if (hero && power && !power.passive) {
-    const cost = power.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
-    const label = cost === undefined ? '使用技能' : `使用技能 · ${cost} 金币`
-    dom.useHeroPower.textContent = power.used ? '技能已用' : powerTarget ? '取消选择目标' : label
-    dom.useHeroPower.disabled = !available
-    if (power.targetIds.length) dom.useHeroPower.setAttribute('aria-expanded', String(!!powerTarget))
-    else dom.useHeroPower.removeAttribute('aria-expanded')
+  button.hidden = !skill || !power || !!power.passive
+  button.disabled = !available
+  if (skill && power && !power.passive) {
+    const { id, name, cost } = skill
+    let status = '暂不可用'
+    if (power.used) status = '技能已用'
+    else if (powerTarget) status = '取消选择目标'
+    else if (available) status = power.targetIds.length ? '选择目标' : '使用技能'
+    else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '金币不足'
+    button.dataset.state = powerTarget ? 'targeting' : available ? 'ready' : 'unavailable'
+    setHeroPowerIcon(buttonIcon, id, false)
+    dom.heroActionName.textContent = name
+    dom.heroActionStatus.textContent = status
+    dom.heroActionCost.hidden = cost === undefined
+    dom.heroActionPrice.textContent = cost === undefined ? '' : String(cost)
+    button.setAttribute('aria-label', cost === undefined ? `${name}，${status}` : `${name}，${status}，${cost} 金币`)
+  } else delete button.dataset.state
+  if (!button.hidden && power?.targetIds.length) {
+    button.setAttribute('aria-expanded', String(!!powerTarget))
+    button.setAttribute('aria-controls', dom.heroPowerTargets.id)
+  } else {
+    button.removeAttribute('aria-expanded')
+    button.removeAttribute('aria-controls')
   }
   const quests = state.phase === 'recruit' ? state.you.quests ?? [] : []
   const secrets = state.phase === 'recruit' ? state.you.secrets ?? [] : []
@@ -1936,9 +1997,8 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '招募所'))
   const first = powerTarget.first
   const needsTwo = power.maxTargets === 2
-  dom.heroTargetPrompt.textContent = !needsTwo ? '' : first
+  dom.heroTargetPrompt.textContent = !needsTwo ? '请选择一个目标。' : first
     ? `已选${targets.get(first)?.label ?? '第一个目标'}，请选择第二个目标。` : '请选择第一个目标。'
-  dom.heroTargetPrompt.hidden = !needsTwo
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroTarget
   dom.heroTargetOptions.replaceChildren(...power.targetIds.map(id => {
     const button = document.createElement('button')
@@ -1953,7 +2013,7 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
       button.setAttribute('aria-label', `${label} · ${unit.attack} 攻击 · ${unit.health} 生命`)
     } else button.textContent = '选择目标'
     button.addEventListener('click', () => {
-      if (!powerTarget) return
+      if (!powerTarget || !canUseHeroPower(state)) return
       if (needsTwo && !first) {
         powerTarget.first = id
         renderHeroPower(state, figures)
@@ -1976,7 +2036,7 @@ function renderBuddy(state: Snapshot, enabled: boolean) {
   const count = buddy.count + 1
   const buddyLabel = designName(unit.id)
   dom.buddyName.textContent = buddyLabel
-  dom.buddyDescription.textContent = [unitMeta(unit), `${unit.attack} 攻击 / ${unit.health} 生命`, cardDesign(unit.id)?.normal.rules ?? harborText(unit.text)].filter(Boolean).join('\n')
+  dom.buddyDescription.replaceChildren(unitMeta(unit), definitionStats(unit), cardDesign(unit.id)?.normal.rules ?? harborText(unit.text))
   dom.buyBuddy.disabled = taken || !enabled || !buddy.canBuy || !!placement
   dom.buyBuddy.textContent = taken ? '伙伴已领取' : `购买伙伴${count === 2 ? ' ×2' : ''} · ${buddy.cost} 金币`
   dom.buyBuddy.setAttribute('aria-label', taken ? `${buddyLabel} · 伙伴已领取` : `购买${buddyLabel} ×${count} · ${buddy.cost} 金币`)
@@ -2051,6 +2111,12 @@ function renderBattle(state: Snapshot) {
     dom.heroPower.querySelectorAll('details').forEach(details => { details.open = false })
     heroHost.append(dom.heroPower)
   }
+  const flatCombat = !!battle && !scene
+  if (flatCombat && dom.slots.parentElement !== dom.stage) {
+    dom.heroPower.before(dom.enemySlots, dom.slots)
+  } else if (!flatCombat && dom.slots.parentElement === dom.stage) {
+    dom.stage.after(dom.enemySlots, dom.slots)
+  }
 
   dom.arenaTitle.textContent = recruiting ? '上场阵容' : '战场'
   dom.arenaMap.textContent = theme.name
@@ -2075,7 +2141,7 @@ function renderBattle(state: Snapshot) {
   renderPlacement(state, held, board, targets, shopChoice, spell)
   renderShop(state, enabled, targets)
   renderSlots(board, enabled, held, targets, destination, !placement || shopChoice?.kind === 'magnetic')
-  renderEnemySlots(!scene && battle && sides ? (flatBattleBoards ?? battle)[sides.far] : undefined)
+  renderEnemySlots(flatCombat && sides ? (flatBattleBoards ?? battle)[sides.far] : undefined)
   const spells = state.you.spells ?? []
   dom.reserves.hidden = !recruiting && !bench.length && !spells.length
   renderBench(state, enabled, targets)
@@ -2085,6 +2151,7 @@ function renderBattle(state: Snapshot) {
   if (recruitMarks.size) renderRecruitMarks()
   updateTimer()
   renderUnitPopover(selected, enabled, board.includes(null) || targets.size > 0)
+  if (enteringPhase && battle) scene?.resize()
   if (enteringPhase && (document.activeElement === document.body || finished)) {
     dom.phase.focus({ preventScroll: true })
   }
@@ -2197,7 +2264,8 @@ dom.confirmHero.addEventListener('click', () => {
 dom.useHeroPower.addEventListener('click', () => {
   const state = gameState()
   const power = state?.you.heroPower
-  if (!state || !power?.canUse || !canRecruit()) return
+  if (!state || !power || !canUseHeroPower(state)) return
+  dom.heroPowerDetails.open = false
   if (!power.targetIds.length) {
     send({ type: 'UseHeroPower' })
     return
@@ -2207,6 +2275,11 @@ dom.useHeroPower.addEventListener('click', () => {
   if (powerTarget) dom.heroPower.querySelectorAll('details').forEach(details => { details.open = false })
   render()
   if (powerTarget) dom.heroTargetOptions.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+})
+dom.heroPowerDetails.addEventListener('toggle', () => {
+  if (!dom.heroPowerDetails.open || !powerTarget) return
+  powerTarget = undefined
+  render()
 })
 dom.buyBuddy.addEventListener('click', () => {
   clearSelection()
@@ -2268,8 +2341,8 @@ document.addEventListener('keydown', event => {
   cancelSelection()
 })
 document.addEventListener('click', event => {
-  if ((!selection && !placement) || event.target === dom.useHeroPower) return
-  if (event.composedPath().some(node => node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
+  if (!selection && !placement) return
+  if (event.composedPath().some(node => node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
       node === dom.spellHand || node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
 })

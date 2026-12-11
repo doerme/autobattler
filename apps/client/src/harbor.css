@@ -110,7 +110,6 @@ body {
 .shop[data-frozen] { background: linear-gradient(120deg, #284856, #1a3245 67%); }
 .shop-card, .offer, .slot, .recruit-unit { border-radius: 6px; }
 .shop-card { background: radial-gradient(at 50% 0%, color-mix(in srgb, var(--race-ink, #9eaab5) 17%, transparent), transparent 82%), #1a2440; }
-.shop-card-body .unit-model[data-model] { height: clamp(60px, 11dvh, 144px); }
 .unit-model[data-model] {
   display: block;
   width: 100%;
@@ -157,27 +156,6 @@ body {
 @keyframes harbor-flecks { to { background-position: 16px -56px, -23px -31px, 27px -39px; } }
 .stage-caption, .hero-hud { border-color: #c0a0807d; background: #151d36ec; }
 
-:is(.stats > span, .battle-scene-attack, .battle-scene-health)::before { display: none; }
-:is(.stats > .attack, .battle-scene-attack, .stats > .health, .battle-scene-health) {
-  min-width: 2.05em;
-  padding: .27em .27em .31em;
-  color: #28190e;
-  border: 0;
-  border-radius: 0;
-}
-:is(.stats > .attack, .battle-scene-attack) {
-  padding-inline-end: .56em;
-  background: linear-gradient(#ffe1af, #ce945f);
-  clip-path: polygon(0 50%, 15% 12%, 61% 12%, 61% 0, 73% 0, 73% 38%, 90% 38%, 90% 29%, 100% 29%, 100% 71%, 90% 71%, 90% 62%, 73% 62%, 73% 100%, 61% 100%, 61% 88%, 15% 88%);
-}
-:is(.stats > .health, .battle-scene-health) {
-  color: #102e30;
-  background: linear-gradient(#caf1d7, #7bbdae);
-  clip-path: polygon(50% 98%, 27% 80%, 10% 61%, 2% 39%, 3% 22%, 12% 8%, 25% 2%, 39% 6%, 50% 17%, 61% 6%, 75% 2%, 88% 8%, 97% 22%, 98% 39%, 90% 61%, 73% 80%);
-}
-:is(.stats > span, .battle-scene-attack, .battle-scene-health)[data-stat-change='up'] { filter: brightness(1.25); }
-:is(.stats > span, .battle-scene-attack, .battle-scene-health)[data-stat-change='down'] { filter: saturate(0.6); }
-
 @media (max-width: 650px) {
   .home-cover { min-height: clamp(510px, 130vw, 650px); }
   .cover-art { inset: 0 0 23%; background-position: 73% 37%; }
@@ -185,24 +163,10 @@ body {
   .cover-copy h1 { font-size: clamp(50px, 12.5vw, 74px); }
   .home-arenas ul { gap: 6px; }
   .home-arenas li { padding: 7px; }
-  .shop-card-body .unit-model[data-model] { height: clamp(56px, 19vw, 105px); }
-}
-@media (min-width: 800px) and (min-height: 570px) {
-  .shop-card-body:has(.unit-model[data-model]) { flex-direction: row; align-items: start; gap: 9px; }
-  .shop-card-body .unit-model[data-model] {
-    flex: 0 0 auto;
-    width: min(51%, clamp(76px, 13dvh, 116px));
-    height: auto;
-    aspect-ratio: 4 / 5;
-    background-position: center;
-  }
 }
 @media (max-width: 560px) {
   .hero-card-model { height: clamp(105px, 30vw, 146px); align-self: center; border-bottom: 0; }
   .hero-card-copy { padding: 8px; }
-}
-@media (orientation: landscape) and (max-height: 570px) {
-  .shop-card-body .unit-model[data-model] { height: clamp(32px, 8.8dvh, 51px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .stage::after { animation: none; }
