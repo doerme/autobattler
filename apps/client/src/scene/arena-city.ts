@@ -1,4 +1,7 @@
-import { InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry } from 'three'
+import {
+  Color, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, MathUtils, Matrix4, Mesh,
+  MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial, UniformsLib, UniformsUtils,
+} from 'three'
 import type { Group, Texture } from 'three'
 import { Sculpt } from './sculpt.ts'
 import type { Point } from './sculpt.ts'
@@ -392,9 +395,75 @@ function contactShadows(texture: Texture, footprints: readonly Footprint[]): Ins
   return shadows
 }
 
+function createSteam(vents: readonly Point[]) {
+  const plane = new PlaneGeometry()
+  const geometry = new InstancedBufferGeometry()
+  geometry.setIndex(plane.getIndex())
+  geometry.setAttribute('position', plane.getAttribute('position'))
+  geometry.setAttribute('uv', plane.getAttribute('uv'))
+  geometry.instanceCount = vents.length * 7
+  const outlets: number[] = []
+  const cycles: number[] = []
+  vents.forEach(([x, y, z], vent) => {
+    for (let i = 0; i < 7; i += 1) {
+      outlets.push(x, y, z)
+      cycles.push(i / 7 + vent * 0.47, (i % 3 - 1) * 0.21, 0.87 + ((i + vent) % 4) * 0.11)
+    }
+  })
+  geometry.setAttribute('outlet', new InstancedBufferAttribute(new Float32Array(outlets), 3))
+  geometry.setAttribute('cycle', new InstancedBufferAttribute(new Float32Array(cycles), 3))
+  plane.dispose()
+
+  const uniforms = UniformsUtils.merge([UniformsLib.fog, {
+    steamTime: { value: 0 }, steamPressure: { value: 0 }, steamColor: { value: new Color(0xc0d5d9) },
+  }])
+  const material = new ShaderMaterial({
+    fog: true, transparent: true, depthWrite: false, uniforms,
+    vertexShader: /* glsl */ `
+      #include <fog_pars_vertex>
+      attribute vec3 outlet;
+      attribute vec3 cycle;
+      uniform float steamTime;
+      uniform float steamPressure;
+      varying vec2 puff;
+      varying float opacity;
+
+      void main() {
+        float age = fract(steamTime * 0.34 + cycle.x);
+        vec3 center = outlet + vec3(age * (cycle.y + age * 0.67), age * (1.75 + steamPressure * 0.54), age * -0.28);
+        vec4 mvPosition = modelViewMatrix * vec4(center, 1.0);
+        mvPosition.xy += position.xy * (0.25 + age * 1.34) * cycle.z;
+        gl_Position = projectionMatrix * mvPosition;
+        puff = uv * 2.0 - 1.0;
+        opacity = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.32, 1.0, age)) * (0.17 + steamPressure * 0.11);
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      #include <fog_pars_fragment>
+      uniform vec3 steamColor;
+      varying vec2 puff;
+      varying float opacity;
+
+      void main() {
+        vec2 drift = vec2(puff.x + sin(puff.y * 5.0) * 0.13, puff.y + sin(puff.x * 4.5) * 0.07);
+        float body = 1.0 - smoothstep(0.08, 0.99, length(drift));
+        gl_FragColor = vec4(steamColor, body * body * opacity);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
+  })
+  const mesh = new Mesh(geometry, material)
+  mesh.frustumCulled = false
+  mesh.name = 'City steam'
+  return { mesh, uniforms }
+}
+
 export function createCityScenery(shadowMap: Texture | null): {
   group: Group
-  update(seconds: number, energy: number, reduced: boolean): void
+  update(seconds: number, energy: number, reduced: boolean, impulse?: number): void
 } {
   const s = new Sculpt()
   const street = s.group(s.root, [0, GROUND_Y, 0])
@@ -405,14 +474,21 @@ export function createCityScenery(shadowMap: Texture | null): {
     return { group: s.group(street, [x, 0, z], [0, yaw, 0]), width, depth }
   }
 
+  const vents: Point[] = []
+  const tower = (site: Footprint, height: number, enamel: number) => {
+    pressureTower(s, plot(site), height, enamel)
+    const [x, z, w, , yaw = 0] = site
+    vents.push([x - w * 0.12 * Math.cos(yaw), GROUND_Y + height * 0.98, z + w * 0.12 * Math.sin(yaw)])
+  }
+
   const rotors = pumpingStation(s, plot([-4.26, -6.66, 3.58, 1.82, 0.11]))
-  pressureTower(s, plot([-11.48, -4.99, 2.27, 2.05, -0.19]), 3.18, 0x4c6e7b)
+  tower([-11.48, -4.99, 2.27, 2.05, -0.19], 3.18, 0x4c6e7b)
   relayTower(s, plot([-8.39, -6.78, 1.89, 1.75, 0.10]), 2.66, blue)
-  pressureTower(s, plot([-0.96, -8.38, 1.73, 1.65, -0.13]), 2.39, steel)
+  tower([-0.96, -8.38, 1.73, 1.65, -0.13], 2.39, steel)
   relayTower(s, plot([2.16, -8.22, 1.91, 1.77, 0.15]), 2.68, 0x3f6474)
   rotors.push(turbineHall(s, plot([-10.71, -1.57, 2.32, 1.76, 0.18]), 2.33, 0.77))
   rotors.push(turbineHall(s, plot([10.60, -3.81, 2.44, 2.01, -0.19]), 2.43, -0.68))
-  pressureTower(s, plot([12.29, -6.72, 1.94, 1.84, -0.22]), 3.18, 0x3e5f73)
+  tower([12.29, -6.72, 1.94, 1.84, -0.22], 3.18, 0x3e5f73)
   relayTower(s, plot([13.37, -9.30, 2.17, 2.03, -0.12]), 3.86, steel)
 
   catwalk(s, street, [-11.23, 1.52, -5.29], [-8.85, 1.52, -6.64])
@@ -438,16 +514,20 @@ export function createCityScenery(shadowMap: Texture | null): {
   })
   group.name = 'Machine city perimeter'
   if (shadowMap) group.add(contactShadows(shadowMap, footprints))
+  const steam = createSteam(vents)
+  group.add(steam.mesh)
   group.traverse(object => {
     if (object instanceof Mesh) object.raycast = () => {}
   })
 
-  function update(seconds: number, energy: number, reduced: boolean): void {
+  function update(seconds: number, energy: number, reduced: boolean, impulse = 0): void {
     for (const rotor of rotors) {
       rotor.group.rotation.z = rotor.rest + (reduced ? 0 : (seconds * rotor.speed) % TURN)
     }
-    const flicker = reduced ? 0 : 0.038 * Math.sin(seconds * 1.36) + 0.12 * MathUtils.clamp(energy, 0, 1)
+    const flicker = reduced ? 0 : 0.038 * Math.sin(seconds * 1.36) + 0.12 * MathUtils.clamp(energy, 0, 1) + impulse * 0.11
     lights.color.setScalar(0.82 + flicker)
+    steam.uniforms.steamTime.value = reduced ? 0 : seconds
+    steam.uniforms.steamPressure.value = reduced ? 0 : energy + impulse * 0.64
   }
 
   update(0, 0, true)

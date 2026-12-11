@@ -5,6 +5,8 @@ import {
 } from 'three'
 import type { Group, Material, Texture } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ARENA_PULSE_LIMIT } from './arena-reactions.ts'
+import type { ArenaGustUniforms } from './arena-reactions.ts'
 import { Sculpt } from './sculpt.ts'
 import type { Point } from './sculpt.ts'
 
@@ -24,9 +26,83 @@ interface Instance {
 
 const turn = 2 * Math.PI
 const meadowGrass = [0x49673a, 0x5b793e, 0x6c8a49, 0x82934b]
+const deckGrassColors = [0x4b6b34, 0x648343, 0x7f984a, 0x8fa452]
 const meadowStone = [0x768176, 0x8a8c7d, 0xa2a08a, 0x67736c]
 const desertGrass = [0xa48653, 0xb3a06a, 0x978752, 0xc5aa70]
 const desertStone = [0xb88961, 0xcda275, 0xaa7454, 0xd5b286]
+const maxPlantLean = 0.88
+const plantDrop = 0.23
+
+const plantWind = /* glsl */ `
+  attribute float plantHeight;
+  uniform float arenaTime;
+  uniform float arenaWind;
+  uniform int arenaPulseCount;
+  uniform vec4 arenaPulses[${ARENA_PULSE_LIMIT}];
+  uniform vec4 arenaPulseDirections[${ARENA_PULSE_LIMIT}];
+
+  vec2 plantLean(vec2 root) {
+    float breeze = sin(dot(root, vec2(0.58, 0.32)) - arenaTime * 1.35);
+    float flutter = sin(dot(root, vec2(-1.19, 1.63)) + arenaTime * 3.95);
+    vec2 lean = (vec2(0.91, 0.41) * (0.075 + 0.10 * breeze) + vec2(-0.41, 0.91) * (0.045 * flutter)) * arenaWind;
+    for (int i = 0; i < arenaPulseCount; i++) {
+      vec4 pulse = arenaPulses[i];
+      if (pulse.w == 0.0 || pulse.z <= 0.0) continue;
+      vec2 delta = root - pulse.xy;
+      float distanceSquared = dot(delta, delta);
+      if (distanceSquared >= pulse.z * pulse.z) continue;
+
+      float distanceToPulse = sqrt(distanceSquared);
+      float reach = distanceToPulse / pulse.z;
+      vec4 motion = arenaPulseDirections[i];
+      // Delay the initial bend by distance, then let the blades spring partway back.
+      float phase = motion.z - 0.38 * reach;
+      float push = smoothstep(0.0, 0.11, phase) * (1.0 - smoothstep(0.15, 0.46, phase));
+      float rebound = smoothstep(0.30, 0.47, phase) * (1.0 - smoothstep(0.49, 0.76, phase));
+      float fade = (1.0 - smoothstep(0.70, 1.0, reach)) * (1.0 - smoothstep(0.72, 1.0, motion.z));
+      vec2 away = delta / max(distanceToPulse, 0.06);
+      vec2 direction = dot(motion.xy, motion.xy) > 0.0 ? mix(away, motion.xy, 0.82) : away;
+      lean += direction * (1.35 * pulse.w * fade * (push - 0.24 * rebound));
+    }
+    return lean;
+  }
+`
+
+function plantMaterial(gusts: ArenaGustUniforms): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.97, side: DoubleSide })
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, gusts)
+    shader.vertexShader = `${plantWind}\n${shader.vertexShader}`
+      .replace('#include <beginnormal_vertex>', /* glsl */ `
+        #include <beginnormal_vertex>
+        vec3 plantOffset = vec3(0.0);
+        if (position.y > 0.0 && (arenaWind > 0.0 || arenaPulseCount > 0)) {
+          vec3 worldRoot = modelMatrix[3].xyz;
+          mat3 plantAxes = mat3(modelMatrix);
+          #ifdef USE_INSTANCING
+            worldRoot = (modelMatrix * instanceMatrix[3]).xyz;
+            plantAxes *= mat3(instanceMatrix);
+          #endif
+          vec2 lean = plantLean(worldRoot.xz);
+          lean *= min(1.0, ${maxPlantLean} / max(length(lean), 0.0001));
+          vec3 worldBend = vec3(lean.x, -${plantDrop} * dot(lean, lean), lean.y);
+          vec3 localBend = inverse(plantAxes) * worldBend * (plantHeight * length(plantAxes[1]));
+          float heightFraction = position.y / plantHeight;
+          plantOffset = localBend * (heightFraction * heightFraction);
+
+          // Transform the normal by the inverse transpose of the bend's derivative.
+          float slope = 2.0 * heightFraction / plantHeight;
+          objectNormal.y -= slope * dot(localBend, objectNormal) / max(1.0 + slope * localBend.y, 0.25);
+        }
+      `)
+      .replace('#include <begin_vertex>', /* glsl */ `
+        #include <begin_vertex>
+        transformed += plantOffset;
+      `)
+  }
+  material.customProgramCacheKey = () => `arena-plant-motion-${ARENA_PULSE_LIMIT}`
+  return material
+}
 
 function seededRandom(seed: number): Random {
   return () => {
@@ -76,6 +152,11 @@ function addInstances(group: Group, name: string, geometry: BufferGeometry, mate
     if (item.color !== undefined) mesh.setColorAt(index, color.setHex(item.color))
   }
   mesh.computeBoundingSphere()
+  if (geometry.hasAttribute('plantHeight')) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const maxHeight = geometry.boundingBox!.max.y * Math.max(...items.map(item => item.scale[1]))
+    mesh.boundingSphere!.radius += maxHeight * Math.hypot(maxPlantLean, plantDrop * maxPlantLean ** 2)
+  }
   group.add(mesh)
 }
 
@@ -106,16 +187,20 @@ function facetedShape(detail: number, relief: number, smoothing = 0): BufferGeom
   return geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
 }
 
-function grassGeometry(random: Random, dry: boolean): BufferGeometry {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = []
+function grassGeometry(random: Random, style: 'meadow' | 'deck' | 'dry'): BufferGeometry {
+  const positions: number[] = [], colors: number[] = [], heights: number[] = [], indices: number[] = []
+  const dry = style === 'dry'
+  const deck = style === 'deck'
   const blades = dry ? 8 : 9
+  const rootSpread = deck ? 0.05 : dry ? 0.06 : 0.10
+  const baseWidth = deck ? 0.043 : dry ? 0.011 : 0.021
   for (let i = 0; i < blades; i += 1) {
     const angle = (i + random() * 0.7) * turn / blades
     const dx = Math.cos(angle), dz = Math.sin(angle)
-    const root = random() * (dry ? 0.06 : 0.10)
+    const root = random() * rootSpread
     const height = 0.15 + random() * (dry ? 0.27 : 0.20)
-    const bend = (dry ? 0.11 : 0.06) + random() * 0.13
-    const width = (dry ? 0.011 : 0.021) + random() * 0.012
+    const bend = (dry ? 0.11 : 0.06) + random() * (deck ? 0.09 : 0.13)
+    const width = baseWidth + random() * (deck ? 0.017 : 0.012)
     const start = positions.length / 3
     for (const [t, spread, shade] of [[0, 0.58, 0.52], [0.53, 1, 0.86]]) {
       const center = root + bend * t * t
@@ -124,10 +209,12 @@ function grassGeometry(random: Random, dry: boolean): BufferGeometry {
         positions.push(dx * (center + ridge) - dz * side * width * spread, height * t,
           dz * (center + ridge) + dx * side * width * spread)
         colors.push(shade + ridge * 4, shade, shade * (dry ? 0.94 : 0.90))
+        heights.push(height)
       }
     }
     positions.push(dx * (root + bend), height, dz * (root + bend))
     colors.push(1.18, 1.15, 1.02)
+    heights.push(height)
     for (const offset of [0, 1]) {
       const a = start + offset
       indices.push(a, a + 3, a + 1, a + 1, a + 3, a + 4)
@@ -137,6 +224,7 @@ function grassGeometry(random: Random, dry: boolean): BufferGeometry {
   const geometry = new BufferGeometry().setIndex(indices)
     .setAttribute('position', new Float32BufferAttribute(positions, 3))
     .setAttribute('color', new Float32BufferAttribute(colors, 3))
+    .setAttribute('plantHeight', new Float32BufferAttribute(heights, 1))
   geometry.computeVertexNormals()
   return geometry
 }
@@ -152,6 +240,72 @@ function plants(points: Point[], random: Random, min: number, max: number, palet
   })
 }
 
+function deckGrass(geometry: BufferGeometry, deckY: number, pads: readonly Vector3[]): Instance[] {
+  const random = seededRandom(74321)
+  const positions = geometry.getAttribute('position')
+  const heights = geometry.getAttribute('plantHeight')
+  const bladeHeight = Math.max(...heights.array)
+  const bladeExtents = Array.from({ length: positions.count }, (_, i) => ({
+    spread: Math.hypot(positions.getX(i), positions.getZ(i)),
+    bend: positions.getY(i) ** 2 / heights.getX(i) * maxPlantLean,
+  }))
+
+  const grass: Instance[] = []
+  function plant(x: number, z: number, size: number): void {
+    const width = (0.44 + random() * 0.20) * size
+    const height = Math.min((0.50 + random() * 0.17) * size, 0.20 / bladeHeight)
+    const yaw = random() * turn
+    const color = pick(deckGrassColors, random)
+    const reach = Math.max(...bladeExtents.map(({ spread, bend }) => spread * width + bend * height))
+    const absX = Math.abs(x), absZ = Math.abs(z)
+    // Keep even fully bent tips clear of the inset border, lane, emblem and pads.
+    if (absX + reach > 8.30 || absZ + reach > 3.47 || absX + absZ + reach * Math.SQRT2 > 11.25) return
+    if (absZ < 0.24 + reach || Math.hypot(x, z) < 1.135 + reach) return
+    if (pads.some(pad => Math.hypot(pad.x - x, pad.z - z) < 1.04 + reach)) return
+    grass.push({
+      position: [x, deckY - 0.006, z], scale: [width, height, width],
+      rotation: [0, yaw, 0], color,
+    })
+  }
+
+  for (const side of [-1, 1]) {
+    // Smaller clumps frame the emblem and pick up ripples from the center of the lane.
+    const aroundEmblem = [[0.84, 1.04], [-0.90, 0.99], [1.21, 0.60], [-1.23, 0.55], [0.99, 1.30], [-0.99, 1.30]]
+    for (const [x, z] of aroundEmblem) plant(x, side * z, 0.64)
+
+    const row = pads.filter(pad => side * pad.z > 0).sort((a, b) => a.x - b.x)
+    for (const pad of row) {
+      // Set the nearest clumps within reach of the minions' shorter movement gusts.
+      const x = pad.x + (random() - 0.5) * 0.15
+      const z = pad.z - side * (1.28 + random() * 0.035)
+      plant(x, z, 0.66)
+      plant(x + (random() < 0.5 ? -0.24 : 0.24), z + side * 0.05, 0.59)
+    }
+    for (let i = 1; i < row.length; i += 1) {
+      const left = row[i - 1], right = row[i]
+      const x = (left.x + right.x) / 2 + (random() - 0.5) * 0.18
+      const z = (left.z + right.z) / 2 - side * (1.49 + random() * 0.13)
+      plant(x, z, 1)
+      if (random() < 0.8) plant(x + 0.25, z - side * 0.12, 0.73)
+    }
+
+    for (const x of [-1, 1]) {
+      plant(x * 7.45, side * 0.82, 0.9)
+      plant(x * 7.74, side * 0.64, 0.69)
+    }
+
+    for (let x = -7.75; x < 7.9; x += 0.59 + random() * 0.41) {
+      plant(x, side * (3.13 + random() * 0.10), 0.75)
+    }
+    for (const z of [0.66, 1.24, 1.92, 2.58]) {
+      const x = side * (7.80 + (random() - 0.5) * 0.18)
+      plant(x, z + (random() - 0.5) * 0.18, 0.85)
+      plant(x, -z + (random() - 0.5) * 0.18, 0.85)
+    }
+  }
+  return grass
+}
+
 function pebble([x, y, z]: Point, width: number, random: Random, palette: readonly number[]): Instance {
   return {
     position: [x, y + 0.035 * width, z],
@@ -165,7 +319,7 @@ function flowerGeometry(petalColor: number, material: Material): BufferGeometry 
   const sculpt = new Sculpt()
   const { root } = sculpt
   const head: Point = [0.045, 0.31, 0.012]
-  sculpt.tube(root, 0x587846, [[0, 0, 0], head], [0.012, 0.007])
+  sculpt.tube(root, 0x587846, [[0, 0, 0], [0.0225, 0.155, 0.006], head], [0.012, 0.010, 0.007])
   for (const [y, yaw] of [[0.08, 0.44], [0.16, 2.97]]) {
     const leaf = sculpt.group(root, [y * 0.14, y, y * 0.038], [0, yaw, 0])
     sculpt.ribbon(leaf, 0x6a8b4e, [
@@ -183,7 +337,10 @@ function flowerGeometry(petalColor: number, material: Material): BufferGeometry 
     ], 'matte', 0.006)
   }
   sculpt.facet(root, 0xe5b348, [head[0], head[1] + 0.012, head[2]], [0.027, 0.015, 0.027])
-  return (sculpt.bake({ matte: material }).children[0] as Mesh).geometry
+  const geometry = (sculpt.bake({ matte: material }).children[0] as Mesh).geometry
+  geometry.computeBoundingBox()
+  const heights = new Float32Array(geometry.getAttribute('position').count).fill(geometry.boundingBox!.max.y)
+  return geometry.setAttribute('plantHeight', new Float32BufferAttribute(heights, 1))
 }
 
 const oakLimbs = [
@@ -256,7 +413,8 @@ function growTree(sculpt: Sculpt, crowns: Instance[], groundHeight: GroundHeight
   }
 }
 
-function grassland(groundHeight: GroundHeight, material: MeshStandardMaterial, shadows: Shadow[]): Group {
+function grassland(groundHeight: GroundHeight, material: MeshStandardMaterial, vegetation: MeshStandardMaterial,
+  shadows: Shadow[], deckY: number, pads: readonly Vector3[]): Group {
   const random = seededRandom(24079)
   const sculpt = new Sculpt()
   const crowns: Instance[] = []
@@ -281,8 +439,9 @@ function grassland(groundHeight: GroundHeight, material: MeshStandardMaterial, s
     [-10.18, 4.46, 1.05, 1.43, 20], [-4.35, 5.34, 1.64, 0.64, 17], [-1.26, 5.72, 1.42, 0.74, 20],
     [2.86, 5.10, 1.73, 0.61, 21], [6.12, 5.63, 1.67, 0.88, 19], [9.88, 4.48, 1.25, 1.31, 16],
   ]
-  const blades = new MeshStandardMaterial({ vertexColors: true, roughness: 0.97, side: DoubleSide })
-  addInstances(group, 'Meadow grass', grassGeometry(random, false), blades,
+  const deckBlades = grassGeometry(seededRandom(28781), 'deck')
+  addInstances(group, 'Deck grass', deckBlades, vegetation, deckGrass(deckBlades, deckY, pads))
+  addInstances(group, 'Meadow grass', grassGeometry(random, 'meadow'), vegetation,
     plants(scatter(grassPatches, groundHeight, random, true), random, 0.65, 1.35, meadowGrass))
 
   const flowers: Patch[] = [
@@ -290,9 +449,9 @@ function grassland(groundHeight: GroundHeight, material: MeshStandardMaterial, s
     [2.90, -5.31, 0.68, 0.43, 8], [9.83, -2.19, 0.54, 0.75, 9], [-4.24, 5.39, 0.65, 0.49, 10],
     [-1.54, 5.77, 0.74, 0.51, 9], [3.03, 5.03, 0.76, 0.44, 11], [7.07, 6.05, 0.70, 0.57, 8],
   ]
-  addInstances(group, 'Ivory wildflowers', flowerGeometry(0xece2bd, material), material,
+  addInstances(group, 'Ivory wildflowers', flowerGeometry(0xece2bd, vegetation), vegetation,
     plants(scatter(flowers.filter((_, i) => i % 2 === 0), groundHeight, random, true), random, 0.77, 1.26))
-  addInstances(group, 'Violet wildflowers', flowerGeometry(0xa98bc1, material), material,
+  addInstances(group, 'Violet wildflowers', flowerGeometry(0xa98bc1, vegetation), vegetation,
     plants(scatter(flowers.filter((_, i) => i % 2 === 1), groundHeight, random, true), random, 0.72, 1.25))
 
   const rocks = scatter(grassPatches, groundHeight, random, true)
@@ -421,7 +580,8 @@ function sandstoneRuin(sculpt: Sculpt, groundHeight: GroundHeight, shadows: Shad
   return shafts
 }
 
-function desert(groundHeight: GroundHeight, material: MeshStandardMaterial, shadows: Shadow[]): Group {
+function desert(groundHeight: GroundHeight, material: MeshStandardMaterial, vegetation: MeshStandardMaterial,
+  shadows: Shadow[]): Group {
   const random = seededRandom(58361)
   const sculpt = new Sculpt()
   const stone = sandstoneRuin(sculpt, groundHeight, shadows)
@@ -451,8 +611,7 @@ function desert(groundHeight: GroundHeight, material: MeshStandardMaterial, shad
     [-10.22, 3.72, 0.86, 1.43, 10], [-4.84, 5.54, 0.94, 0.64, 11], [-0.78, 5.68, 1.41, 0.68, 12],
     [3.92, 5.48, 1.20, 0.69, 12], [8.94, 5.41, 0.97, 0.65, 7], [9.97, 3.08, 1.03, 1.14, 9],
   ]
-  const blades = new MeshStandardMaterial({ vertexColors: true, roughness: 0.98, side: DoubleSide })
-  addInstances(group, 'Desert grasses', grassGeometry(random, true), blades,
+  addInstances(group, 'Desert grasses', grassGeometry(random, 'dry'), vegetation,
     plants(scatter(scrub, groundHeight, random, false), random, 0.60, 1.44, desertGrass))
 
   const debris: Patch[] = [
@@ -489,10 +648,14 @@ function addContactShadows(group: Group, groundHeight: GroundHeight, map: Textur
   for (const patch of patches) patch.dispose()
 }
 
-export function createNatureScenery(id: 'grassland' | 'desert', groundHeight: GroundHeight, shadowMap: Texture | null): Group {
+export function createNatureScenery(id: 'grassland' | 'desert', groundHeight: GroundHeight, shadowMap: Texture | null,
+  gusts: ArenaGustUniforms, deckY: number, pads: readonly Vector3[]): Group {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })
+  const vegetation = plantMaterial(gusts)
   const shadows: Shadow[] = []
-  const group = id === 'grassland' ? grassland(groundHeight, material, shadows) : desert(groundHeight, material, shadows)
+  const group = id === 'grassland'
+    ? grassland(groundHeight, material, vegetation, shadows, deckY, pads)
+    : desert(groundHeight, material, vegetation, shadows)
   group.name = id === 'grassland' ? 'Grassland scenery' : 'Desert scenery'
   if (shadowMap) addContactShadows(group, groundHeight, shadowMap, shadows, id === 'desert')
   group.traverse(object => {

@@ -6,6 +6,7 @@ import {
   Shape, SRGBColorSpace, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { createArenaReactions } from './arena-reactions'
 import { createArenaScenery } from './arena-scenery'
 import type { ArenaTheme } from './arena-themes'
 import { arenaGroundHeight, createArenaTerrain, grassMaterial } from './arena-terrain'
@@ -18,6 +19,9 @@ export const NEAR_COLOR = 0x7adbf5
 export const FAR_COLOR = 0xf79886
 
 const DECK_Y = 0.043
+const DECK_WIDTH = 17.04
+const DECK_DEPTH = 7.43
+const DECK_CORNER = 0.65
 
 export function slotCenter(slot: number, friendly: boolean): Vector3 {
   return new Vector3((slot - (BOARD_SIZE - 1) / 2) * SLOT_SPACING, PAD_Y, friendly ? ROW_DEPTH : -ROW_DEPTH)
@@ -284,7 +288,15 @@ export function createArena(theme: ArenaTheme) {
   const sigil = new MeshBasicMaterial({ color: theme.inlay, transparent: true, opacity: 0.77, depthWrite: false })
   const shadowMap = makeContactShadow()
   const terrain = createArenaTerrain(theme.id)
-  const scenery = createArenaScenery(theme.id, shadowMap)
+  const pads = [true, false].flatMap(friendly => Array.from({ length: BOARD_SIZE }, (_, slot) => slotCenter(slot, friendly)))
+  const reactions = createArenaReactions(theme.id, (x, z) => {
+    const pad = pads.find(center => (x - center.x) ** 2 + (z - center.z) ** 2 <= 0.87 ** 2)
+    if (pad) return pad.y
+    const dx = DECK_WIDTH / 2 - Math.abs(x)
+    const dz = DECK_DEPTH / 2 - Math.abs(z)
+    return dx >= 0 && dz >= 0 && dx + dz >= DECK_CORNER ? DECK_Y : arenaGroundHeight(theme.id, x, z)
+  })
+  const scenery = createArenaScenery(theme.id, shadowMap, reactions.gusts, DECK_Y, pads)
   const near = padRow(true, theme)
   const far = padRow(false, theme)
   const lights = createUnitLights()
@@ -297,7 +309,7 @@ export function createArena(theme: ArenaTheme) {
     lights[3].color.setHex(0x88c5e3)
   }
 
-  const deck = slab(17.04, 7.43, 0.65, DECK_Y, 0.16, 0.032)
+  const deck = slab(DECK_WIDTH, DECK_DEPTH, DECK_CORNER, DECK_Y, 0.16, 0.032)
   const position = deck.getAttribute('position')
   const uv = new Float32BufferAttribute(position.count * 2, 2)
   for (let i = 0; i < position.count; i += 1) {
@@ -315,7 +327,7 @@ export function createArena(theme: ArenaTheme) {
   }))
 
   group.add(
-    terrain.group, scenery.group, shadow,
+    terrain.group, scenery.group, reactions.chips, shadow,
     new Mesh(slab(17.10, 7.46, 0.66, -0.23, 0.69, 0.08), base),
     new Mesh(slab(17.41, 7.76, 0.69, -0.105, 0.22, 0.035), stone),
     new Mesh(slab(17.37, 7.72, 0.64, -0.064, 0.074, 0.021), edge),
@@ -325,14 +337,19 @@ export function createArena(theme: ArenaTheme) {
 
   return {
     group,
-    update(seconds: number, energy: number, reduced: boolean) {
+    react: reactions.react,
+    reactToEffect: reactions.reactToEffect,
+    clearReactions: reactions.clearReactions,
+    update(seconds: number, energy: number, reduced: boolean, reactionSeconds = seconds) {
+      const impulse = reactions.update(reactionSeconds, seconds, reduced)
+      const charge = Math.min(1, energy + impulse * 0.46)
       const wave = reduced ? 0.5 : 0.5 + Math.sin(seconds * 1.7) * 0.5
-      near.light.opacity = MathUtils.lerp(0.52, 0.88, energy) + wave * 0.045
-      far.light.opacity = MathUtils.lerp(0.45, 0.85, energy) + wave * 0.045
-      near.core.emissiveIntensity = far.core.emissiveIntensity = MathUtils.lerp(0.032, 0.112, energy)
-      sigil.opacity = 0.62 + energy * 0.20
+      near.light.opacity = MathUtils.lerp(0.52, 0.88, charge) + wave * 0.045
+      far.light.opacity = MathUtils.lerp(0.45, 0.85, charge) + wave * 0.045
+      near.core.emissiveIntensity = far.core.emissiveIntensity = MathUtils.lerp(0.032, 0.112, charge)
+      sigil.opacity = 0.62 + charge * 0.20
       terrain.update(seconds, reduced)
-      scenery.update(seconds, energy, reduced)
+      scenery.update?.(seconds, charge, reduced, impulse)
     },
   }
 }

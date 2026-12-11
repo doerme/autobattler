@@ -7,6 +7,7 @@ import {
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
 import { createArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
+import type { ArenaReaction } from './scene/arena-reactions'
 import type { ArenaTheme } from './scene/arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
 import { EffectLayer } from './scene/effect-layer'
@@ -17,6 +18,7 @@ import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
 import { HeroStage } from './scene/hero-stage'
 import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackUnitStats } from './stat-display'
 import type { DisplayUnitStats } from './stat-display'
+import { effectLook } from './unit-effects'
 
 export { battleSides } from './scene/battle-presentation'
 export type { PlayerImpact } from './scene/battle-presentation'
@@ -34,6 +36,7 @@ interface Playback {
   cues: Cue[]
   attacks: Array<Attack | undefined>
   cursor: number
+  terrainThrough: number
   beatMs: number
   duration: number
   intro: number
@@ -86,6 +89,9 @@ interface Actor {
 
 const IMPACT = 0.43
 const MAX_HERO_FRAME_MS = 80
+const ATTACK_GUST_AT = 0.29
+const ATTACK_RETREAT_AT = 0.79
+const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
@@ -124,7 +130,7 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
     event,
   }))
   return {
-    attacks, cues, cursor: 0, beatMs, intro, scale, duration, heroStrike: options.heroStrike,
+    attacks, cues, cursor: 0, terrainThrough: offset, beatMs, intro, scale, duration, heroStrike: options.heroStrike,
     impact: options.impact && { ...options.impact, at: impactAt },
     impactPlayed: false, reduced: options.reduced,
     ownSide,
@@ -194,6 +200,7 @@ export class BattleScene {
   private readonly projected = new Vector3()
   private readonly targetPosition = new Vector3()
   private readonly attackVector = new Vector3()
+  private readonly terrainPosition = new Vector3()
   private readonly observer: ResizeObserver
   private readonly host: HTMLElement
   private readonly onSlot: (slot?: number) => void
@@ -249,7 +256,7 @@ export class BattleScene {
   setBoard(board: Array<UnitView | null>, selectedSlot?: number, offers: Array<UnitView | null> = [],
     unitStats?: ReadonlyMap<string, DisplayUnitStats>): void {
     if (this.disposed) return
-    if (this.combat) this.effects.clear()
+    if (this.combat) this.clearEffects()
     this.playback = undefined
     this.resolvedStrike = undefined
     this.resetLens()
@@ -289,7 +296,7 @@ export class BattleScene {
     onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
   }): void {
     if (this.disposed) return
-    this.effects.clear()
+    this.clearEffects()
     this.resolvedStrike = undefined
     this.combat = true
     this.setSelected(undefined)
@@ -312,6 +319,7 @@ export class BattleScene {
 
   clearEffects(): void {
     this.effects.clear()
+    this.arena.clearReactions()
   }
 
   private addRecruitEffects(events: readonly UnitEffect[], start: number, clock: 'combat' | 'recruit', reduced: boolean): void {
@@ -319,7 +327,7 @@ export class BattleScene {
     for (const event of events) {
       const delay = sourceTimes.get(event.sourceId) ?? Math.min(sourceTimes.size * 82, 270)
       sourceTimes.set(event.sourceId, delay)
-      this.effects.add(event, start + delay, clock === 'combat' ? 760 : 960, clock, reduced, this.effectAnchor)
+      this.addArenaEffect(event, start + delay, clock === 'combat' ? 760 : 960, clock, reduced)
     }
   }
 
@@ -336,7 +344,8 @@ export class BattleScene {
   skip(): void {
     const playback = this.playback
     if (!playback) return
-    this.effects.clear()
+    this.clearEffects()
+    playback.terrainThrough = playback.duration
     this.advance(playback, playback.duration, { skipEffects: true, animateStats: false })
     this.applyPlayerImpact(playback, false)
     this.draw(performance.now(), playback.duration, playback)
@@ -627,37 +636,41 @@ export class BattleScene {
   }
 
   private advance(playback: Playback, elapsed: number, { skipEffects = false, animateStats = true } = {}): void {
+    const react = !skipEffects && !playback.reduced && !this.reducedMotion.matches
     while (playback.cursor < playback.cues.length && playback.cues[playback.cursor].time <= elapsed) {
       const cue = playback.cues[playback.cursor++]
       this.clearRetiring(cue.time)
       if (cue.event.type === 'Effect') {
         const duration = combatEffectDuration(cue.beatMs)
         if (!skipEffects && elapsed < cue.time + duration) {
-          this.effects.add(cue.event.effect, cue.time, duration, 'combat', false, this.effectAnchor)
+          this.addArenaEffect(cue.event.effect, cue.time, duration, 'combat', !react)
         }
       } else {
-        this.apply(cue, cue.event, playback.ownSide, animateStats)
+        this.apply(cue, cue.event, playback.ownSide, animateStats, react && cue.time + 300 >= elapsed)
       }
     }
     this.clearRetiring(elapsed)
   }
 
   private apply({ time, beatMs }: Cue, event: Exclude<Outcome, { type: 'Effect' }>, ownSide: Playback['ownSide'],
-    animateStats: boolean): void {
+    animateStats: boolean, react: boolean): void {
     if (event.type === 'Summon') {
       const actor = this.upsert(event.unit, event.slot, event.side === ownSide)
       actor.arrival = { kind: 'summon', at: time, duration: beatMs * 0.40 }
+      if (react) this.arena.react('summon', actor.home, time / 1000)
       return
     }
     const actor = this.actors.get(event.unitId)
     if (!actor) return
     switch (event.type) {
       case 'Damage':
+        if (react) this.reactAtActor('damage', actor, time)
         actor.unit = { ...actor.unit, health: event.health }
         actor.reaction = { kind: 'hit', at: time, duration: beatMs * 0.32 }
         this.stats(actor, animateStats)
         break
       case 'ShieldBroken':
+        if (react) this.reactAtActor('damage', actor, time)
         actor.unit = { ...actor.unit, keywords: actor.unit.keywords.filter(keyword => keyword !== 'shield') }
         actor.reaction = { kind: 'block', at: time, duration: beatMs * 0.43 }
         this.stats(actor, animateStats)
@@ -687,6 +700,11 @@ export class BattleScene {
       case 'Move':
         actor.move = { from: this.positionAt(actor, time, new Vector3()), at: time, duration: beatMs * 0.23 }
         this.place(actor, event.slot)
+        if (react) {
+          const direction = this.attackVector.subVectors(actor.home, actor.move.from)
+          this.arena.react('move', actor.move.from, time / 1000, direction)
+          this.arena.react('move', actor.home, (time + actor.move.duration) / 1000, direction)
+        }
         break
       case 'Death':
         actor.retired = { kind: 'death', at: time, duration: beatMs * 0.55 }
@@ -714,7 +732,7 @@ export class BattleScene {
     if (this.playback !== playback) return
     this.playback = undefined
     this.resetLens()
-    this.effects.clear()
+    this.clearEffects()
     playback.onFinish()
   }
 
@@ -740,6 +758,64 @@ export class BattleScene {
     return move ? output.lerpVectors(move.from, actor.home, smooth((time - move.at) / move.duration)) : output.copy(actor.home)
   }
 
+  private addArenaEffect(effect: UnitEffect, at: number, duration: number, clock: 'combat' | 'recruit', reduced: boolean): void {
+    this.effects.add(effect, at, duration, clock, reduced, this.effectAnchor)
+    if (reduced || this.reducedMotion.matches) return
+    const projectile = effect.outcome === 'damage' && effectLook(effect).pattern === 'bolt'
+    const impactAt = at + (projectile ? duration * 0.28 : 0)
+    const playback = this.playback
+    const anchor = (id: string) => {
+      const actor = this.actors.get(id)
+      if (!actor || !playback || clock !== 'combat') return this.effectAnchor(id)
+      return { position: this.terrainAnchor(playback, actor, id === effect.sourceId ? at : impactAt) }
+    }
+    this.arena.reactToEffect(effect, anchor, at / 1000, impactAt / 1000)
+  }
+
+  private reactAtActor(kind: ArenaReaction, actor: Actor, time: number): void {
+    const playback = this.playback
+    if (playback) this.arena.react(kind, this.terrainAnchor(playback, actor, time), time / 1000)
+  }
+
+  private terrainAnchor(playback: Playback, actor: Actor, time: number): Vector3 {
+    const beat = (time - playback.intro) / playback.beatMs
+    const attack = playback.attacks[Math.floor(beat)]
+    const position = this.positionAt(actor, time, this.terrainPosition)
+    if (attack?.attackerId === actor.unit.id) {
+      const target = this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
+      if (target) this.lunge(position, target, time, beat % 1)
+    }
+    return position
+  }
+
+  private reactToAttacks(playback: Playback, time: number): void {
+    const previous = Math.max(playback.terrainThrough, time - 220)
+    playback.terrainThrough = time
+    if (time <= previous) return
+    const first = Math.max(0, Math.floor((previous - playback.intro) / playback.beatMs))
+    const last = Math.min(playback.attacks.length - 1, Math.floor((time - playback.intro) / playback.beatMs))
+    for (let beat = first; beat <= last; beat += 1) {
+      const attack = playback.attacks[beat]
+      if (!attack) continue
+      const attacker = this.actors.get(attack.attackerId) ?? this.retiring.get(attack.attackerId)
+      const target = this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
+      if (!attacker || !target) continue
+      for (const phase of ATTACK_PHASES) {
+        const at = playback.intro + (beat + phase) * playback.beatMs
+        if (at <= previous || at > time) continue
+        const from = this.positionAt(attacker, at, this.terrainPosition)
+        const forward = this.lunge(from, target, at, phase)
+        this.arena.react(phase === ATTACK_GUST_AT ? 'attack' : 'move', from, at / 1000,
+          phase === ATTACK_RETREAT_AT ? forward.negate() : forward)
+      }
+    }
+    const impact = playback.heroStrike ? playback.impact : undefined
+    if (impact && previous < impact.at && impact.at <= time) {
+      const target = this.heroes.effectAnchor(impact.near ? 'near' : 'far')
+      if (target) this.arena.react('damage', target.position, impact.at / 1000)
+    }
+  }
+
   private readonly effectAnchor = (id: string): EffectAnchor | undefined => {
     const actor = this.actors.get(id) ?? this.retiring.get(id)
     if (!actor) {
@@ -760,6 +836,16 @@ export class BattleScene {
   }
 
   private readonly projectHero = (position: Vector3) => this.project(position)
+
+  private lunge(position: Vector3, target: Actor, time: number, phase: number): Vector3 {
+    const forward = this.attackVector.subVectors(this.positionAt(target, time, this.targetPosition), position)
+    const distance = forward.length()
+    const approach = Math.min(smooth(phase / 0.34), smooth((1 - phase) / 0.40))
+    position.addScaledVector(forward, Math.max(0, distance - 1.12) / Math.max(1, distance) * approach)
+    // Cross the tabletop at ground level between the raised pads.
+    position.y -= 0.18 * Math.sin(approach * Math.PI / 2)
+    return forward
+  }
 
   private resetLens(): void {
     if (this.camera.zoom === 1 && !this.camera.view?.enabled) return
@@ -807,7 +893,9 @@ export class BattleScene {
     }
     this.onHeroAnchors?.(this.heroes.anchor('near', this.projectHero), this.heroes.anchor('far', this.projectHero))
     const strike = attack && !reduced ? 1 - smooth(Math.abs(phase - IMPACT) / 0.22) : 0
-    this.arena.update(now / 1000, this.combat ? 0.43 + strike * 0.53 : 0, reduced)
+    if (reduced) this.arena.clearReactions()
+    else if (playback) this.reactToAttacks(playback, time)
+    this.arena.update(now / 1000, this.combat ? 0.43 + strike * 0.53 : 0, reduced, (playback ? time : now) / 1000)
     for (const actor of this.actors.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
     for (const actor of this.retiring.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
     if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
@@ -829,16 +917,11 @@ export class BattleScene {
       ? this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
       : undefined
     if (target) {
-      const forward = this.attackVector.subVectors(this.positionAt(target, time, this.targetPosition), root.position)
-      const distance = forward.length()
-      const approach = Math.min(smooth(phase / 0.34), smooth((1 - phase) / 0.40))
+      const forward = this.lunge(root.position, target, time, phase)
       const aim = Math.min(smooth(phase / 0.18), smooth((1 - phase) / 0.23))
       const direction = Math.atan2(forward.x, forward.z)
       const delta = Math.atan2(Math.sin(direction - yaw), Math.cos(direction - yaw))
       yaw += delta * aim
-      root.position.addScaledVector(forward, Math.max(0, distance - 1.12) / Math.max(1, distance) * approach)
-      // Cut across the tabletop rather than holding the height of a distant pad.
-      root.position.y -= 0.18 * Math.sin(approach * Math.PI / 2)
       if (phase >= 0.24 && phase <= 0.67) {
         pose = 'attack'
         progress = (phase - 0.24) / 0.43

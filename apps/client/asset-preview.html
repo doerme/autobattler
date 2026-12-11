@@ -16,18 +16,19 @@
 
     <main class="asset-workspace">
       <section class="asset-panel asset-library" aria-labelledby="library-title">
-        <div class="asset-panel-title"><h2 id="library-title">角色资源</h2><span id="asset-count"></span></div>
-        <div class="asset-segment" role="group" aria-label="角色类别">
+        <div class="asset-panel-title"><h2 id="library-title">资源库</h2><span id="asset-count"></span></div>
+        <div class="asset-segment" role="group" aria-label="资源类别">
           <button id="units-tab" type="button" aria-pressed="true">随从</button>
           <button id="heroes-tab" type="button" aria-pressed="false">英雄</button>
+          <button id="arenas-tab" type="button" aria-pressed="false">场地</button>
         </div>
-        <label class="asset-search"><span class="visually-hidden">搜索角色</span><input id="asset-search" type="search" placeholder="搜索名称或 ID" autocomplete="off" /></label>
-        <div class="asset-filters">
+        <label class="asset-search"><span class="visually-hidden">搜索资源</span><input id="asset-search" type="search" placeholder="搜索名称或 ID" autocomplete="off" /></label>
+        <div id="asset-filters" class="asset-filters">
           <div class="asset-filter"><label for="asset-race">种族</label><select id="asset-race"></select></div>
           <div class="asset-filter"><label for="asset-filter">类别</label><select id="asset-filter"></select></div>
         </div>
-        <p id="catalog-empty" class="asset-muted" hidden>没有匹配的角色。</p>
-        <ul id="asset-list" class="asset-list" aria-label="角色列表"></ul>
+        <p id="catalog-empty" class="asset-muted" hidden>没有匹配的资源。</p>
+        <ul id="asset-list" class="asset-list" aria-label="资源列表"></ul>
       </section>
 
       <section class="asset-panel asset-preview" aria-labelledby="selected-name">
@@ -44,17 +45,19 @@
         </div>
         <div class="asset-playback">
           <div class="asset-playback-options" role="group" aria-label="预览播放控制">
+            <label id="demo-environment" class="asset-environment"><span>演示场地</span><select id="demo-arena"></select></label>
             <button id="toggle-playback" type="button">播放</button>
             <button id="replay" type="button">重播</button>
             <label><span class="visually-hidden">播放速度</span><select id="preview-speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
             <label class="asset-loop"><input id="preview-loop" type="checkbox" />循环</label>
           </div>
           <div id="pose-buttons" class="asset-poses" role="group" aria-label="角色动作"></div>
+          <div id="arena-demos" class="asset-poses asset-demos" role="group" aria-label="场地演示" hidden></div>
         </div>
       </section>
 
-      <aside class="asset-panel asset-inspector" aria-label="所选角色的特效和资源信息">
-        <section class="asset-effects" aria-labelledby="effects-title">
+      <aside class="asset-panel asset-inspector" aria-label="所选资源的特效和信息">
+        <section id="asset-effects" class="asset-effects" aria-labelledby="effects-title">
           <div class="asset-panel-title"><h2 id="effects-title">特效管理</h2><span id="effect-count"></span></div>
           <p id="effects-empty" class="asset-muted" hidden>此角色没有独立触发的特效。</p>
           <ul id="effect-list" class="asset-effect-list" aria-label="可预览特效"></ul>
@@ -62,15 +65,11 @@
         <section class="asset-info" aria-labelledby="info-title">
           <div class="asset-panel-title"><h2 id="info-title">模型信息</h2></div>
           <dl>
-            <div><dt>动作类型</dt><dd id="asset-motion"></dd></div>
+            <div><dt id="asset-detail-label">动作类型</dt><dd id="asset-detail"></dd></div>
             <div id="keyword-row"><dt>关键词</dt><dd id="asset-keywords"></dd></div>
           </dl>
           <p id="asset-description" class="asset-description" hidden></p>
-          <div class="asset-sources">
-            <button id="model-source" type="button">模型源码</button>
-            <button id="effect-source" type="button">特效源码</button>
-            <button id="data-source" type="button">内容数据</button>
-          </div>
+          <div id="asset-sources" class="asset-sources"></div>
         </section>
       </aside>
     </main>

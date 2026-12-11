@@ -1,13 +1,14 @@
 import { minionRaces } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
+import { arenas } from '../scene/arena-themes.ts'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
 import { heroBlueprint, heroModelSource } from '../scene/hero-models.ts'
 import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.ts'
 import type { Pose } from '../scene/characters.ts'
 import type { Motion } from '../scene/sculpt.ts'
 import { effectLook, keywordNames } from '../unit-effects'
-import { assetHasRace, catalog, effectPreviews, unitKeywords } from './asset-catalog.ts'
-import type { EffectPreview, PreviewAsset } from './asset-catalog.ts'
+import { arenaDemos, arenaPracticeUnitId, assetHasRace, catalog, effectPreviews, practiceUnitId, unitKeywords } from './asset-catalog.ts'
+import type { ArenaDemo, EffectPreview, PreviewAsset } from './asset-catalog.ts'
 import { AssetPreviewScene } from './asset-preview-scene'
 import '../scene/effect-layer.css'
 import '../race-colors.css'
@@ -24,6 +25,7 @@ const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitio
   Object.keys(definitions).map(id => [id, file])))
 const sources = import.meta.glob<string>([
   '../scene/models/*.ts', '../scene/hero-{identities,creatures,dragons,effects}.ts', '../unit-effects.ts',
+  '../scene/arena{,-themes,-terrain,-scenery,-nature,-city,-erosion,-reactions}.ts',
   '../../../../packages/content/src/season3-{heroes,recruits,non-shop}.json',
 ], { query: '?raw', import: 'default' })
 
@@ -33,6 +35,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const dom = {
   units: element<HTMLButtonElement>('units-tab'), heroes: element<HTMLButtonElement>('heroes-tab'),
+  arenas: element<HTMLButtonElement>('arenas-tab'), filters: element('asset-filters'),
   search: element<HTMLInputElement>('asset-search'), race: element<HTMLSelectElement>('asset-race'),
   filter: element<HTMLSelectElement>('asset-filter'), list: element('asset-list'), count: element('asset-count'),
   catalogEmpty: element('catalog-empty'), name: element('selected-name'), subtitle: element('selected-subtitle'),
@@ -40,28 +43,37 @@ const dom = {
   stage: element('asset-stage'), stageStatus: element('stage-status'), resetView: element<HTMLButtonElement>('reset-view'),
   playback: element<HTMLButtonElement>('toggle-playback'), replay: element<HTMLButtonElement>('replay'),
   speed: element<HTMLSelectElement>('preview-speed'), loop: element<HTMLInputElement>('preview-loop'),
-  poses: element('pose-buttons'),
+  poses: element('pose-buttons'), demos: element('arena-demos'), demoEnvironment: element('demo-environment'),
+  demoArena: element<HTMLSelectElement>('demo-arena'), effectsPanel: element('asset-effects'), infoTitle: element('info-title'),
   effects: element('effect-list'), effectCount: element('effect-count'), effectsEmpty: element('effects-empty'),
-  motion: element('asset-motion'), keywordRow: element('keyword-row'), keywords: element('asset-keywords'),
-  description: element('asset-description'), modelSource: element<HTMLButtonElement>('model-source'),
-  effectSource: element<HTMLButtonElement>('effect-source'), dataSource: element<HTMLButtonElement>('data-source'),
+  detail: element('asset-detail'), detailLabel: element('asset-detail-label'), keywordRow: element('keyword-row'), keywords: element('asset-keywords'),
+  description: element('asset-description'), sources: element('asset-sources'),
   sourceDialog: element<HTMLDialogElement>('asset-source'), sourceTitle: element('asset-source-title'),
   sourceContent: element('asset-source-content'),
 }
 
-const defaults = { unit: catalog.unit.find(asset => asset.id === 'BG_CFM_315') ?? catalog.unit[0], hero: catalog.hero[0] }
+const defaults = {
+  unit: catalog.unit.find(asset => asset.id === arenaPracticeUnitId) ?? catalog.unit[0],
+  hero: catalog.hero[0],
+  arena: catalog.arena[0],
+}
 const query = new URLSearchParams(location.search)
 const initialId = query.get('asset')?.toLowerCase()
-let selected = [...catalog.unit, ...catalog.hero].find(asset => asset.id.toLowerCase() === initialId)
-  ?? defaults[query.get('type') === 'hero' ? 'hero' : 'unit']
+const initialType = query.get('type')
+let selected = [...catalog.unit, ...catalog.hero, ...catalog.arena].find(asset => asset.id.toLowerCase() === initialId)
+  ?? defaults[initialType === 'hero' || initialType === 'arena' ? initialType : 'unit']
+let demoArena = arenas.find(theme => theme.id === query.get('arena'))
 let golden = query.get('gold') === '1'
 let activePose: Pose = 'idle'
+let activeDemo: ArenaDemo = 'ambient'
 let activeEffect: HTMLButtonElement | undefined
 let scene: AssetPreviewScene | undefined
 let modelAvailable = false
 const poseButtons = new Map<Pose, HTMLButtonElement>()
+const demoButtons = new Map<ArenaDemo, HTMLButtonElement>()
 
 function assetMeta(asset: PreviewAsset, withStats = false): string {
+  if (asset.type === 'arena') return ''
   if (asset.type === 'hero') {
     const races = asset.requiredRaces?.map(race => raceNames[race]).join(' / ')
     return [races, heroPowerLabel(asset), withStats && `${asset.health} 生命 / ${asset.armor} 护甲`]
@@ -78,21 +90,27 @@ function updateUrl(): void {
   url.searchParams.set('asset', selected.id)
   if (golden && selected.type === 'unit' && !selected.nativeGolden) url.searchParams.set('gold', '1')
   else url.searchParams.delete('gold')
+  if (demoArena && selected.type !== 'arena') url.searchParams.set('arena', demoArena.id)
+  else url.searchParams.delete('arena')
   history.replaceState(null, '', url)
 }
 
 function updateFilters(): void {
-  const units = selected.type === 'unit'
+  const type = selected.type
+  const units = type === 'unit'
   dom.units.setAttribute('aria-pressed', String(units))
-  dom.heroes.setAttribute('aria-pressed', String(!units))
+  dom.heroes.setAttribute('aria-pressed', String(type === 'hero'))
+  dom.arenas.setAttribute('aria-pressed', String(type === 'arena'))
+  dom.filters.hidden = type === 'arena'
+  dom.search.value = ''
+  if (type === 'arena') return
   const options = units
     ? [['', '全部随从'], ['buddy', '伙伴'], ['token', '衍生物']]
     : [['', '全部英雄'], ['active', '主动技能'], ['passive', '被动技能']]
   dom.filter.replaceChildren(...options.map(([value, text]) => new Option(text, value)))
-  const races = raceFilters.filter(race => catalog[selected.type].some(asset => assetHasRace(asset, race)))
+  const races = raceFilters.filter(race => catalog[type].some(asset => assetHasRace(asset, race)))
   dom.race.replaceChildren(new Option('不限种族', ''), ...races.map(race =>
     new Option(!units && race === 'NONE' ? '无种族关联' : raceNames[race], race)))
-  dom.search.value = ''
 }
 
 function selectAsset(asset: PreviewAsset): void {
@@ -117,6 +135,7 @@ function renderCatalog(): void {
   const filter = dom.filter.value
   const assets = catalog[selected.type].filter(asset => {
     const match = `${asset.name} ${asset.id}`.toLowerCase().includes(search)
+    if (asset.type === 'arena') return match
     if (!match || (race && !assetHasRace(asset, race))) return false
     if (!filter) return true
     if (asset.type === 'hero') return asset.kind === filter
@@ -134,7 +153,7 @@ function renderCatalog(): void {
     const name = document.createElement('strong')
     name.textContent = asset.name
     const detail = document.createElement('small')
-    detail.textContent = `${asset.id} · ${assetMeta(asset)}`
+    detail.textContent = asset.type === 'arena' ? asset.id : `${asset.id} · ${assetMeta(asset)}`
     button.append(name, detail)
     item.append(button)
     return item
@@ -148,7 +167,7 @@ function effectName(preview: EffectPreview): string {
 }
 
 function renderEffects(isGolden: boolean): void {
-  const previews = effectPreviews(selected, isGolden)
+  const previews = selected.type === 'arena' ? [] : effectPreviews(selected, isGolden)
   dom.effectCount.textContent = String(previews.length)
   dom.effectsEmpty.hidden = previews.length > 0
   dom.effects.replaceChildren(...previews.map(preview => {
@@ -183,6 +202,13 @@ function updatePoseButtons(): void {
   }
 }
 
+function updateDemoButtons(): void {
+  for (const [demo, button] of demoButtons) {
+    button.disabled = !modelAvailable
+    button.setAttribute('aria-pressed', String(activeDemo === demo))
+  }
+}
+
 let sourceRequest = 0
 async function showSource(file: string): Promise<void> {
   const request = ++sourceRequest
@@ -198,25 +224,39 @@ async function showSource(file: string): Promise<void> {
   }
 }
 
-function renderSelection(): void {
-  const asset = selected
-  const unit = asset.type === 'unit'
-  const isGolden = unit && (asset.nativeGolden || golden)
-  dom.name.textContent = asset.name
-  const id = document.createElement('code')
-  id.textContent = asset.id
-  dom.subtitle.replaceChildren(id, ` · ${assetMeta(asset, true)}`)
-  dom.variants.hidden = !unit || !!asset.nativeGolden
-  dom.normal.setAttribute('aria-pressed', String(!isGolden))
-  dom.golden.setAttribute('aria-pressed', String(isGolden))
-  dom.stage.toggleAttribute('data-golden', isGolden)
-  if (unit) setUnitRace(dom.stage, asset)
-  else {
-    delete dom.stage.dataset.race
-    delete dom.stage.dataset.secondRace
+function renderSources(entries: [label: string, file: string][]): void {
+  dom.sources.replaceChildren(...entries.map(([label, file]) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.onclick = () => void showSource(file)
+    return button
+  }))
+}
+
+function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
+  const arena = asset.type === 'arena'
+  dom.effectsPanel.hidden = arena
+  dom.infoTitle.textContent = arena ? '场地信息' : '模型信息'
+  dom.detailLabel.textContent = arena ? '演示随从' : '动作类型'
+  if (arena) {
+    const names = [arenaPracticeUnitId, practiceUnitId].map(id => catalog.unit.find(unit => unit.id === id)?.name ?? id)
+    dom.detail.textContent = names.join('、')
+    dom.keywordRow.hidden = true
+    dom.description.textContent = asset.description
+    dom.description.hidden = false
+    const entries: [string, string][] = [
+      ['场地源码', '../scene/arena.ts'], ['地形源码', '../scene/arena-terrain.ts'],
+      ['布景源码', asset.id === 'machine-city' ? '../scene/arena-city.ts' : '../scene/arena-nature.ts'],
+      ['交互源码', '../scene/arena-reactions.ts'],
+    ]
+    if (asset.id !== 'machine-city') entries.splice(3, 0, ['侵蚀算法', '../scene/arena-erosion.ts'])
+    renderSources(entries)
+    return
   }
+  const unit = asset.type === 'unit'
   const blueprint = unit ? unitBlueprint(asset.id) : heroBlueprint(asset.id)
-  dom.motion.textContent = blueprint ? motions[blueprint.motion] : '未绑定'
+  dom.detail.textContent = blueprint ? motions[blueprint.motion] : '未绑定'
   const keywords = unit ? unitKeywords(asset, isGolden).map(keyword => keywordNames[keyword]) : []
   dom.keywordRow.hidden = !keywords.length
   dom.keywords.textContent = keywords.join('、')
@@ -224,15 +264,48 @@ function renderSelection(): void {
   dom.description.textContent = description
   dom.description.hidden = !description
   const modelFile = unit ? modelFiles.get(unitModelId(asset.id) ?? '') : heroModelSource(asset.id)
-  dom.modelSource.hidden = !modelFile
-  dom.modelSource.onclick = modelFile ? () => void showSource(`../scene/${unit ? 'models/' : ''}${modelFile}.ts`) : null
-  dom.effectSource.onclick = () => void showSource(unit ? '../unit-effects.ts' : '../scene/hero-effects.ts')
   const file = unit ? (asset.token || asset.buddy ? 'season3-non-shop.json' : 'season3-recruits.json') : 'season3-heroes.json'
-  dom.dataSource.onclick = () => void showSource(`../../../../packages/content/src/${file}`)
+  const entries: [string, string][] = [
+    ['特效源码', unit ? '../unit-effects.ts' : '../scene/hero-effects.ts'],
+    ['内容数据', `../../../../packages/content/src/${file}`],
+  ]
+  if (modelFile) entries.unshift(['模型源码', `../scene/${unit ? 'models/' : ''}${modelFile}.ts`])
+  renderSources(entries)
+}
+
+function updateStageEnvironment(): void {
+  const map = selected.type === 'arena' ? selected.id : demoArena?.id
+  if (map) dom.stage.dataset.arena = map
+  else delete dom.stage.dataset.arena
+}
+
+function renderSelection(): void {
+  const asset = selected
+  const isGolden = asset.type === 'unit' && (asset.nativeGolden || golden)
+  dom.name.textContent = asset.name
+  const id = document.createElement('code')
+  id.textContent = asset.id
+  dom.subtitle.replaceChildren(id)
+  if (asset.type !== 'arena') dom.subtitle.append(` · ${assetMeta(asset, true)}`)
+  dom.variants.hidden = asset.type !== 'unit' || !!asset.nativeGolden
+  dom.normal.setAttribute('aria-pressed', String(!isGolden))
+  dom.golden.setAttribute('aria-pressed', String(isGolden))
+  dom.stage.toggleAttribute('data-golden', isGolden)
+  if (asset.type === 'unit') setUnitRace(dom.stage, asset)
+  else {
+    delete dom.stage.dataset.race
+    delete dom.stage.dataset.secondRace
+  }
+  dom.poses.hidden = asset.type === 'arena'
+  dom.demos.hidden = asset.type !== 'arena'
+  dom.demoEnvironment.hidden = asset.type === 'arena'
+  dom.demoArena.value = demoArena?.id ?? ''
+  updateStageEnvironment()
+  renderInspector(asset, isGolden)
 
   let message = ''
   try {
-    modelAvailable = scene?.setAsset(asset, isGolden) ?? false
+    modelAvailable = scene?.setAsset(asset, isGolden, demoArena) ?? false
     if (!modelAvailable) message = scene ? `未找到 ${asset.id} 的 3D 模型。` : '当前浏览器无法启动 WebGL 预览。'
   } catch (error) {
     console.warn(`Could not preview ${asset.id}.`, error)
@@ -241,10 +314,14 @@ function renderSelection(): void {
   }
   dom.stageStatus.textContent = message
   dom.stageStatus.hidden = !message
+  dom.stage.toggleAttribute('data-static', !modelAvailable)
   for (const control of [dom.playback, dom.replay, dom.speed, dom.loop, dom.resetView]) control.disabled = !modelAvailable
+  dom.demoArena.disabled = !modelAvailable
   activeEffect = undefined
   activePose = 'idle'
+  activeDemo = 'ambient'
   updatePoseButtons()
+  updateDemoButtons()
   renderEffects(isGolden)
   renderCatalog()
   updateUrl()
@@ -273,8 +350,29 @@ for (const [pose, label] of Object.entries(poses) as [Pose, string][]) {
   dom.poses.append(button)
 }
 
+for (const [demo, label] of Object.entries(arenaDemos) as [ArenaDemo, string][]) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = label
+  button.onclick = () => {
+    activeDemo = demo
+    updateDemoButtons()
+    scene?.setArenaDemo(demo)
+  }
+  demoButtons.set(demo, button)
+  dom.demos.append(button)
+}
+
+dom.demoArena.replaceChildren(new Option('摄影棚', ''), ...arenas.map(theme => new Option(theme.name, theme.id)))
+dom.demoArena.onchange = () => {
+  demoArena = arenas.find(theme => theme.id === dom.demoArena.value)
+  updateStageEnvironment()
+  scene?.setEnvironment(demoArena)
+  updateUrl()
+}
 dom.units.onclick = () => showCategory('unit')
 dom.heroes.onclick = () => showCategory('hero')
+dom.arenas.onclick = () => showCategory('arena')
 dom.normal.onclick = () => {
   if (!golden) return
   golden = false

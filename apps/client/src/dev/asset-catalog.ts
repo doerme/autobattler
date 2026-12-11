@@ -1,11 +1,21 @@
 import { effectValue, hasRace, heroRoster, recruitUnits, units } from '@autobattler/content'
 import type { EffectValue, HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
-import type { Keyword, UnitEffect } from '@autobattler/protocol'
+import type { ArenaId, Keyword, UnitEffect } from '@autobattler/protocol'
 import { baseUnitStats } from '../presentation.ts'
+import { arenas } from '../scene/arena-themes.ts'
+import type { ArenaTheme } from '../scene/arena-themes.ts'
 
 type PreviewUnit = UnitDefinition & { type: 'unit'; token: boolean }
 type PreviewHero = HeroDefinition & { type: 'hero' }
-export type PreviewAsset = PreviewUnit | PreviewHero
+type PreviewActor = PreviewUnit | PreviewHero
+type PreviewArena = ArenaTheme & { type: 'arena'; description: string }
+export type PreviewAsset = PreviewActor | PreviewArena
+
+const arenaDescriptions: Record<ArenaId, string> = {
+  grassland: '沿溪可见橡树、白桦和野花。草叶随风摆动，也会在随从经过、挥击或技能命中时伏倒。',
+  desert: '沙丘、风蚀岩层和残柱围绕战台。随从踏步和交战时会扬起沙尘。',
+  'machine-city': '泵站的齿轮和涡轮持续转动，狭窄的窗灯照亮管道与栈桥。碰撞会在台面迸出火星。',
+}
 
 const shopIds = new Set(recruitUnits.map(unit => unit.id))
 export const catalog = {
@@ -13,9 +23,10 @@ export const catalog = {
     ...unit, type: 'unit', token: !shopIds.has(unit.id) && !unit.buddy,
   })),
   hero: heroRoster.map((hero): PreviewHero => ({ ...hero, type: 'hero' })),
+  arena: arenas.map((theme): PreviewArena => ({ ...theme, type: 'arena', description: arenaDescriptions[theme.id] })),
 }
 
-export function assetHasRace(asset: PreviewAsset, race: Race): boolean {
+export function assetHasRace(asset: PreviewActor, race: Race): boolean {
   if (asset.type === 'unit') return hasRace(asset, race)
   const races = asset.requiredRaces ?? []
   if (race === 'NONE') return races.length === 0
@@ -32,6 +43,22 @@ export type EffectPreview = { type: 'hero' }
 export const SOURCE = 'source'
 export const TARGET = 'target'
 export const practiceUnitId = 'BGS_034'
+export const arenaPracticeUnitId = 'BG_CFM_315'
+export const arenaSplashTargets = [{ id: 'splash-left', slot: 3 }, { id: 'splash-right', slot: 5 }] as const
+
+export const arenaDemos = { ambient: '环境全景', walk: '走动', attack: '普通攻击', aoe: '范围伤害', buff: '增益', summon: '召唤' }
+export type ArenaDemo = keyof typeof arenaDemos
+
+function arenaEffect(trigger: Trigger, outcome: UnitEffect['outcome'], targets: UnitEffect['targets']): UnitEffect {
+  return { trigger, outcome, targets, sourceId: SOURCE, unitId: arenaPracticeUnitId, golden: false }
+}
+
+export const arenaDemoEffects = {
+  attack: arenaEffect('onAttack', 'damage', [{ id: TARGET }]),
+  aoe: arenaEffect('cleave', 'damage', [{ id: TARGET }, ...arenaSplashTargets.map(({ id }) => ({ id }))]),
+  buff: arenaEffect('battlecry', 'buff', [{ id: TARGET, attackGain: 2, healthGain: 2 }]),
+  summon: arenaEffect('onSummon', 'summon', [{ id: TARGET }]),
+}
 
 export function unitKeywords(unit: UnitDefinition, golden: boolean): readonly Keyword[] {
   return (golden ? unit.goldenKeywords ?? unit.keywords : unit.keywords) ?? []
@@ -58,7 +85,7 @@ const recruitTriggers: Partial<Record<string, Trigger>> = {
 }
 
 // Feed the game effect renderer a single representative target for each configured outcome.
-export function effectPreviews(asset: PreviewAsset, golden: boolean): EffectPreview[] {
+export function effectPreviews(asset: PreviewActor, golden: boolean): EffectPreview[] {
   if (asset.type === 'hero') return [{ type: 'hero' }]
 
   const { id, race } = asset

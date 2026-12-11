@@ -1,9 +1,10 @@
 import {
-  ACESFilmicToneMapping, CylinderGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  ACESFilmicToneMapping, CylinderGeometry, Fog, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createUnitLights, makeContactShadow, makeRing } from '../scene/arena'
+import { createArena, createUnitLights, makeContactShadow, makeRing, PAD_Y, slotCenter } from '../scene/arena'
+import type { ArenaTheme } from '../scene/arena-themes'
 import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from '../scene/battle-presentation.ts'
 import { CharacterLibrary, disposeVisualResources } from '../scene/characters.ts'
 import type { Character, Pose } from '../scene/characters.ts'
@@ -12,19 +13,49 @@ import type { EffectAnchor } from '../scene/effect-layer'
 import { heroAttack, heroBlueprint } from '../scene/hero-models.ts'
 import type { HeroAttack } from '../scene/hero-models.ts'
 import { heroStrikeProgress } from '../scene/hero-stage.ts'
-import { practiceUnitId, SOURCE, TARGET } from './asset-catalog.ts'
-import type { EffectPreview, PreviewAsset } from './asset-catalog.ts'
+import { arenaDemoEffects, arenaPracticeUnitId, arenaSplashTargets, practiceUnitId, SOURCE, TARGET } from './asset-catalog.ts'
+import type { ArenaDemo, EffectPreview, PreviewAsset } from './asset-catalog.ts'
 
 const poseDuration: Record<Pose, number> = { idle: 1000, run: 650, attack: 780, hit: 450, block: 480, death: 820 }
 const heroLead = HERO_WINDUP_MS + HERO_TRAVEL_MS
+const heroEffectDuration = heroLead + HERO_RECOVERY_MS
 const unitEffectDuration = 960
 const standRadius = 1.02
 const standHeight = 0.075
 const pairedOffset = 1.45
 const unitEffectHitAt = 0.28 * unitEffectDuration
+const summonAt = 130
+const arenaEffectTail = 400
+const arenaRecoilTail = 540
+const arenaDemoDuration = 1800
+const walkDuration = 2800
+const demoCastAt = 280
+const walkStart = 180
+const walkEnd = 1850
+const deckFootY = 0.05
+const walkFrom = slotCenter(2, true).setY(deckFootY).setZ(0.78)
+const walkTo = slotCenter(4, true).setY(deckFootY).setZ(0.78)
+const walkDirection = new Vector3(1, 0, 0)
+const arenaSourceHome = slotCenter(3, true)
+const arenaTargetHome = slotCenter(4, false)
+const strikeWindupAt = 230
+const strikeAt = 580
+const combatDirection = new Vector3().subVectors(arenaTargetHome, arenaSourceHome).normalize()
+
+function walkPosition(position: Vector3, time: number): Vector3 {
+  return position.lerpVectors(walkFrom, walkTo, MathUtils.smoothstep(time, walkStart, walkEnd))
+}
+
+function strikePosition(position: Vector3, time: number): Vector3 {
+  const approach = MathUtils.smoothstep(time, 280, strikeAt) * (1 - MathUtils.smoothstep(time, strikeAt + 80, 1230))
+  position.lerpVectors(arenaSourceHome, arenaTargetHome, 0.68 * approach)
+  position.y = MathUtils.lerp(PAD_Y, deckFootY, MathUtils.smoothstep(approach, 0, 0.38))
+  return position
+}
 
 function stand(contact: ReturnType<typeof makeContactShadow>) {
   const group = new Group()
+  const platform = new Group()
   const base = new Mesh(new CylinderGeometry(standRadius, standRadius * 1.10, 0.14, 64), new MeshStandardMaterial({
     color: 0x3d4345, metalness: 0.22, roughness: 0.86,
   }))
@@ -37,8 +68,9 @@ function stand(contact: ReturnType<typeof makeContactShadow>) {
   }))
   shadow.position.y = 0.008
   shadow.rotation.x = -Math.PI / 2
-  group.add(base, ring, shadow)
-  return group
+  platform.add(base, ring)
+  group.add(platform, shadow)
+  return { group, platform }
 }
 
 export class AssetPreviewScene {
@@ -52,6 +84,7 @@ export class AssetPreviewScene {
   private readonly effects: EffectLayer
   private readonly sourceGroup: Group
   private readonly targetGroup: Group
+  private readonly platforms: readonly Group[]
   private readonly observer: ResizeObserver
   private readonly host: HTMLElement
   private readonly status: HTMLElement
@@ -60,6 +93,9 @@ export class AssetPreviewScene {
   private readonly projected = new Vector3()
   private readonly sourceSocket = new Vector3()
   private readonly targetSocket = new Vector3()
+  private arena?: ReturnType<typeof createArena>
+  private theme?: ArenaTheme
+  private arenaDemo?: ArenaDemo
   private source?: Character
   private target?: Character
   private sourceId?: string
@@ -102,8 +138,11 @@ export class AssetPreviewScene {
     this.heroes = new CharacterLibrary(heroBlueprint)
     this.effects = new EffectLayer(this.host)
     const contact = makeContactShadow()
-    this.sourceGroup = stand(contact)
-    this.targetGroup = stand(contact)
+    const sourceStand = stand(contact)
+    const targetStand = stand(contact)
+    this.sourceGroup = sourceStand.group
+    this.targetGroup = targetStand.group
+    this.platforms = [sourceStand.platform, targetStand.platform]
     this.sourceGroup.visible = this.targetGroup.visible = false
     const key = this.lights[1]
     key.castShadow = true
@@ -122,38 +161,56 @@ export class AssetPreviewScene {
     this.frameId = requestAnimationFrame(this.draw)
   }
 
-  setAsset(asset: PreviewAsset, golden: boolean): boolean {
+  setAsset(asset: PreviewAsset, golden: boolean, theme?: ArenaTheme): boolean {
     this.clearEffect()
-    if (this.sourceId !== asset.id) {
+    this.arenaDemo = asset.type === 'arena' ? 'ambient' : undefined
+    this.buildEnvironment(asset.type === 'arena' ? asset : theme)
+    const id = asset.type === 'arena' ? arenaPracticeUnitId : asset.id
+    if (this.sourceId !== id) {
       this.source?.model.removeFromParent()
       this.source?.dispose()
       this.source = undefined
       this.sourceId = undefined
       this.sourceGroup.visible = false
-      this.source = (asset.type === 'unit' ? this.minions : this.heroes).create(asset.id)
+      this.source = (asset.type === 'hero' ? this.heroes : this.minions).create(id)
       if (this.source) {
         this.sourceGroup.add(this.source.model)
-        this.source.model.position.y = standHeight
-        this.sourceId = asset.id
+        this.sourceId = id
       }
     }
+    if (this.arenaDemo) this.attachTarget(this.minions.create(practiceUnitId))
     this.heroProfile = asset.type === 'hero' ? heroAttack(asset.id) : undefined
     this.source?.setGolden(golden)
     this.sourceGroup.visible = !!this.source
     this.pose = 'idle'
-    this.setPlaying(!!this.source && !this.reducedMotion.matches)
+    const available = !!this.source && (!this.arenaDemo || !!this.target)
+    this.setPlaying(available && !this.reducedMotion.matches)
     this.resetTime()
     this.resetCamera()
-    return !!this.source
+    return available
+  }
+
+  setEnvironment(theme?: ArenaTheme): void {
+    if (this.theme?.id === theme?.id) return
+    this.buildEnvironment(theme)
+    this.resetTime()
+    this.resetCamera()
+  }
+
+  setArenaDemo(demo: ArenaDemo): void {
+    const reframe = this.arenaDemo === 'ambient' || demo === 'ambient'
+    this.arenaDemo = demo
+    this.replay()
+    if (reframe) this.resetCamera()
+    else this.frameCamera()
   }
 
   setPose(pose: Pose): void {
-    if (this.preview) {
-      this.clearEffect()
-      this.resetCamera()
-    }
+    const reframe = !!this.preview
+    if (reframe) this.clearEffect()
     this.pose = pose
     this.replay()
+    if (reframe) this.resetCamera()
   }
 
   setEffect(preview: EffectPreview): void {
@@ -162,23 +219,15 @@ export class AssetPreviewScene {
     if (paired) {
       if (preview.type === 'hero') {
         const id = this.sourceId === 'TB_BaconShop_HERO_01' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
-        this.target = this.heroes.create(id)
+        this.attachTarget(this.heroes.create(id))
       } else {
-        this.target = this.minions.create(preview.model?.unitId ?? practiceUnitId)
+        this.attachTarget(this.minions.create(preview.model?.unitId ?? practiceUnitId))
         this.target?.setGolden(!!preview.model?.golden)
-      }
-      if (this.target) {
-        this.targetGroup.add(this.target.model)
-        this.target.model.position.y = standHeight
-        this.target.model.rotation.y = -0.55
       }
     }
     this.preview = preview
-    this.targetGroup.visible = !!this.target
-    this.targetGroup.position.x = pairedOffset
-    this.sourceGroup.position.x = this.target ? -pairedOffset : 0
-    this.frameCamera()
     this.replay()
+    this.frameCamera()
   }
 
   setSpeed(value: number): void { this.speed = value }
@@ -197,7 +246,9 @@ export class AssetPreviewScene {
   resetCamera(): void {
     this.controls.enableDamping = false
     this.controls.update()
-    this.camera.position.copy(this.controls.target).add(new Vector3(2.3, 3.3, 8))
+    const offset = this.arenaDemo === 'ambient' ? new Vector3(4, 14, 20)
+      : this.arena ? new Vector3(3, 7, 9) : new Vector3(2.3, 3.3, 8)
+    this.camera.position.copy(this.controls.target).add(offset)
     this.camera.zoom = 1
     this.frameCamera()
     this.controls.enableDamping = true
@@ -205,7 +256,14 @@ export class AssetPreviewScene {
 
   private frameCamera(): void {
     this.camera.position.sub(this.controls.target)
-    this.controls.target.set(0, this.modelHeight * (this.target ? 0.52 : 0.44), 0)
+    if (this.arenaDemo === 'ambient') {
+      this.controls.target.set(0, 0.55, this.theme?.id === 'machine-city' ? -4.6 : -2.45)
+    } else if (this.arena) {
+      this.controls.target.copy(this.sourceGroup.position)
+      if (this.target) this.controls.target.lerp(this.targetGroup.position, 0.5)
+      if (this.arenaDemo) this.controls.target.set(this.arenaDemo === 'aoe' ? 1.45 : 0.60, PAD_Y, -0.18)
+      this.controls.target.y += this.modelHeight * (this.target ? 0.46 : 0.44)
+    } else this.controls.target.set(0, this.modelHeight * (this.target ? 0.52 : 0.44), 0)
     this.camera.position.add(this.controls.target)
     this.controls.update()
     this.fitCamera()
@@ -221,6 +279,7 @@ export class AssetPreviewScene {
     this.source?.dispose()
     this.heroes.dispose()
     this.minions.dispose()
+    this.buildEnvironment()
     disposeVisualResources(this.sourceGroup, this.targetGroup)
     this.lights[1].shadow.dispose()
     const canvas = this.renderer.domElement
@@ -232,13 +291,60 @@ export class AssetPreviewScene {
   }
 
   private get duration(): number {
-    if (this.preview?.type === 'hero') return heroLead + HERO_RECOVERY_MS
-    if (this.preview) return unitEffectDuration
-    return this.pose === 'idle' || this.pose === 'run' ? Infinity : poseDuration[this.pose]
+    if (this.arenaDemo === 'ambient') return Infinity
+    if (this.arenaDemo === 'walk') return walkDuration
+    if (this.arenaDemo) return arenaDemoDuration
+    const tail = this.arena ? arenaEffectTail : 0
+    if (this.preview?.type === 'hero') return heroEffectDuration + tail
+    if (this.preview) return unitEffectDuration + tail
+    if (this.pose === 'idle' || this.pose === 'run') return Infinity
+    const duration = poseDuration[this.pose]
+    if (!this.arena) return duration
+    if (this.pose === 'hit' || this.pose === 'block') return duration + arenaRecoilTail
+    return duration + (this.pose === 'attack' ? tail : 0)
   }
 
   private get modelHeight(): number {
     return Math.max(this.source?.bounds.max.y ?? 1, this.target?.bounds.max.y ?? 0)
+  }
+
+  private get figureLift(): number { return this.arena ? 0 : standHeight }
+
+  private buildEnvironment(theme?: ArenaTheme): void {
+    if (theme?.id === this.theme?.id) return
+    const next = theme && createArena(theme)
+    if (this.arena) {
+      this.arena.clearReactions()
+      this.arena.group.removeFromParent()
+      disposeVisualResources(this.arena.group)
+    }
+    this.arena = next
+    this.theme = theme
+    this.scene.fog = theme ? new Fog(theme.fog, 26, 59) : null
+    this.renderer.setClearColor(theme?.fog ?? 0x000000, theme ? 1 : 0)
+    this.camera.far = theme ? 100 : 40
+    for (const light of this.lights) light.visible = !theme
+    for (const platform of this.platforms) platform.visible = !theme
+    if (next) this.scene.add(next.group)
+  }
+
+  private attachTarget(target: Character | undefined): void {
+    this.target = target
+    if (target) this.targetGroup.add(target.model)
+  }
+
+  private placeActors(): void {
+    if (this.arena) {
+      this.sourceGroup.position.copy(this.target && !this.arenaDemo ? slotCenter(2, true) : arenaSourceHome)
+      this.targetGroup.position.copy(arenaTargetHome)
+      if (this.arenaDemo === 'walk') walkPosition(this.sourceGroup.position, 0)
+    } else {
+      this.sourceGroup.position.set(this.target ? -pairedOffset : 0, 0, 0)
+      this.targetGroup.position.set(pairedOffset, 0, 0)
+    }
+    if (this.source) this.source.model.position.y = this.figureLift
+    if (this.target) this.target.model.position.y = this.figureLift
+    this.targetGroup.visible = !!this.target
   }
 
   private setPlaying(playing: boolean): void {
@@ -258,19 +364,57 @@ export class AssetPreviewScene {
 
   private resetTime(): void {
     this.time = 0
+    this.placeActors()
     this.effects.clear()
-    if (this.preview?.type === 'unit') {
-      this.effects.add(this.preview.effect, 0, unitEffectDuration, 'combat', false, this.effectAnchor)
+    this.arena?.clearReactions()
+    if (this.arenaDemo) {
+      this.queueArenaDemo(this.arenaDemo)
+    } else if (this.preview?.type === 'unit') {
+      const { effect } = this.preview
+      const targetAt = effect.outcome === 'damage' ? unitEffectHitAt : effect.outcome === 'summon' ? summonAt
+        : effect.outcome === 'buff' ? 0.26 * unitEffectDuration : 0
+      this.effects.add(effect, 0, unitEffectDuration, 'combat', false, this.effectAnchor)
+      this.arena?.reactToEffect(effect, this.effectAnchor, 0, targetAt / 1000)
+    } else if (this.arena && this.preview?.type === 'hero') {
+      this.arena.react('attack', this.sourceGroup.position, HERO_WINDUP_MS / 1000,
+        this.projected.subVectors(this.targetGroup.position, this.sourceGroup.position))
+      if (this.target) this.arena.react('damage', this.targetGroup.position, heroLead / 1000)
+    } else if (this.arena && this.pose === 'attack') {
+      this.arena.react('attack', this.sourceGroup.position, poseDuration.attack * 0.44 / 1000)
+    } else if (this.arena && (this.pose === 'hit' || this.pose === 'block')) {
+      this.arena.react('damage', this.sourceGroup.position, 0.09)
     }
+  }
+
+  private queueArenaDemo(demo: ArenaDemo): void {
+    if (!this.arena || demo === 'ambient') return
+    if (demo === 'walk') {
+      for (let step = walkStart + 110; step < walkEnd; step += 280) {
+        this.arena.react('move', walkPosition(this.projected, step), step / 1000, walkDirection)
+      }
+      return
+    }
+    const effect = arenaDemoEffects[demo]
+    const strike = demo === 'attack' || demo === 'aoe'
+    const at = strike ? strikeAt : demoCastAt
+    const targetAt = strike ? at : at + (demo === 'summon' ? summonAt : 0.26 * unitEffectDuration)
+    this.effects.add(effect, at, unitEffectDuration, 'combat', false, this.effectAnchor)
+    const cast = strike ? strikePosition(new Vector3(), at) : this.sourceGroup.position
+    this.arena.reactToEffect(effect, id => id === SOURCE ? { position: cast } : this.effectAnchor(id), at / 1000, targetAt / 1000)
+    if (strike) this.arena.react('attack', cast, at / 1000, combatDirection)
   }
 
   private readonly contextLost = (event: Event) => {
     event.preventDefault()
+    this.renderer.domElement.hidden = true
     this.status.textContent = '3D 渲染暂时中断，正在等待恢复。'
     this.status.hidden = false
   }
 
-  private readonly contextRestored = () => { this.status.hidden = true }
+  private readonly contextRestored = () => {
+    this.renderer.domElement.hidden = false
+    this.status.hidden = true
+  }
 
   private readonly resize = () => {
     this.width = this.host.clientWidth
@@ -284,13 +428,22 @@ export class AssetPreviewScene {
   private fitCamera(): void {
     if (!this.width || !this.height) return
     const aspect = this.width / this.height
-    const width = (figure: Character | undefined) => {
-      const size = figure?.bounds.getSize(this.projected)
-      return Math.max(standRadius * 2, size ? Math.hypot(size.x, size.z) : 2)
+    let halfHeight: number
+    if (this.arenaDemo === 'ambient') {
+      const city = this.theme?.id === 'machine-city'
+      halfHeight = city ? Math.max(9.3, 20 / aspect) : Math.max(7, 12.7 / aspect)
+    } else if (this.arena) {
+      const width = this.arenaDemo === 'aoe' ? 10.2 : this.arenaDemo ? 8.6 : this.target ? 8.3 : 4.4
+      halfHeight = Math.max(this.modelHeight * 0.77 + 0.90, width / (2 * aspect))
+    } else {
+      const width = (figure: Character | undefined) => {
+        const size = figure?.bounds.getSize(this.projected)
+        return Math.max(standRadius * 2, size ? Math.hypot(size.x, size.z) : 2)
+      }
+      const objectWidth = this.target ? (pairedOffset + Math.max(width(this.source), width(this.target)) / 2) * 2 + 0.65
+        : Math.max(2.6, width(this.source) + 0.65)
+      halfHeight = Math.max(this.modelHeight * 0.67 + 0.49, objectWidth / (2 * aspect))
     }
-    const objectWidth = this.target ? (pairedOffset + Math.max(width(this.source), width(this.target)) / 2) * 2 + 0.65
-      : Math.max(2.6, width(this.source) + 0.65)
-    const halfHeight = Math.max(this.modelHeight * 0.67 + 0.49, objectWidth / (2 * aspect))
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect
     this.camera.top = halfHeight
@@ -299,9 +452,13 @@ export class AssetPreviewScene {
   }
 
   private readonly effectAnchor = (id: string): EffectAnchor | undefined => {
+    if (id !== SOURCE && id !== TARGET) {
+      const splash = this.arenaDemo === 'aoe' && arenaSplashTargets.find(target => target.id === id)
+      return splash ? { id, position: slotCenter(splash.slot, false), height: 0.48 } : undefined
+    }
     const actor = id === SOURCE ? this.source : this.target
     if (!actor) return undefined
-    return { id, position: id === SOURCE ? this.sourceGroup.position : this.targetGroup.position, height: actor.bounds.max.y + standHeight }
+    return { id, position: id === SOURCE ? this.sourceGroup.position : this.targetGroup.position, height: actor.bounds.max.y + this.figureLift }
   }
 
   private project(position: Vector3, lift = 0) {
@@ -312,12 +469,19 @@ export class AssetPreviewScene {
   }
 
   private readonly projectEffect = ({ position, height }: EffectAnchor) => ({
-    foot: this.project(position, standHeight), head: this.project(position, height),
+    foot: this.project(position, this.arena ? 0.06 : standHeight), head: this.project(position, height),
   })
 
   private sample(seconds: number) {
     if (!this.source) return
-    this.source.model.rotation.y = this.target ? 0.64 : 0
+    if (this.arenaDemo && this.target) {
+      this.sampleArenaDemo(this.source, this.target, this.arenaDemo, seconds)
+      return
+    }
+    const direction = this.projected.subVectors(this.targetGroup.position, this.sourceGroup.position)
+    const facing = this.arena && this.target ? Math.atan2(direction.x, direction.z) : 0
+    this.source.model.rotation.y = this.target ? (this.arena ? facing : 0.64) : 0
+    if (this.target) this.target.model.rotation.y = this.arena ? facing + Math.PI : -0.55
     if (!this.preview) {
       const phase = this.time / poseDuration[this.pose]
       this.source.sample(this.pose, this.pose === 'run' ? phase % 1 : Math.min(1, phase), seconds, this.heroProfile)
@@ -332,13 +496,37 @@ export class AssetPreviewScene {
     const { trigger, outcome } = this.preview.effect
     const sourcePose = trigger === 'shield' ? 'block' : trigger === 'onDamage' ? 'hit' : outcome === 'damage' ? 'attack' : 'idle'
     this.source.sample(sourcePose, Math.min(1, this.time / poseDuration[sourcePose]), seconds)
-    const arrival = (this.time - 130) / 260
+    const arrival = (this.time - summonAt) / 260
     if (this.target) {
       const hit = (this.time - unitEffectHitAt) / 250
       this.target.sample(outcome === 'damage' && hit >= 0 && hit < 1 ? 'hit' : 'idle', MathUtils.clamp(hit, 0, 1), seconds)
       this.target.model.visible = outcome !== 'summon' || arrival >= 0
       this.target.model.scale.setScalar(outcome === 'summon' ? 0.16 + 0.84 * MathUtils.smoothstep(arrival, 0, 1) : 1)
+      if (this.arena) this.targetGroup.visible = this.target.model.visible
     }
+  }
+
+  private sampleArenaDemo(source: Character, target: Character, demo: ArenaDemo, seconds: number): void {
+    const walking = demo === 'walk' && this.time >= walkStart && this.time < walkEnd
+    const striking = demo === 'attack' || demo === 'aoe'
+    if (demo === 'walk') walkPosition(this.sourceGroup.position, this.time)
+    if (striking) strikePosition(this.sourceGroup.position, this.time)
+    const direction = this.projected.subVectors(this.targetGroup.position, this.sourceGroup.position)
+    const facing = Math.atan2(direction.x, direction.z)
+    source.model.rotation.y = demo === 'walk' ? Math.PI / 2 : facing
+    target.model.rotation.y = facing + Math.PI
+
+    const windup = (this.time - strikeWindupAt) / poseDuration.attack
+    const hit = (this.time - strikeAt) / poseDuration.hit
+    if (walking) source.sample('run', ((this.time - walkStart) / 560) % 1, seconds)
+    else if (striking && windup >= 0 && windup < 1) source.sample('attack', windup, seconds)
+    else source.sample('idle', 0, seconds)
+    target.sample(striking && hit >= 0 && hit < 1 ? 'hit' : 'idle', MathUtils.clamp(hit, 0, 1), seconds)
+
+    const arrival = (this.time - demoCastAt - summonAt) / 260
+    target.model.visible = demo !== 'summon' || arrival >= 0
+    target.model.scale.setScalar(demo === 'summon' ? 0.16 + 0.84 * MathUtils.smoothstep(arrival, 0, 1) : 1)
+    this.targetGroup.visible = target.model.visible
   }
 
   private readonly draw = (now: number) => {
@@ -354,7 +542,10 @@ export class AssetPreviewScene {
     }
     if (!this.width || !this.height || this.renderer.getContext().isContextLost()) return
     this.controls.update()
-    this.sample(this.time / 1000)
+    const seconds = this.time / 1000
+    const reduced = this.reducedMotion.matches
+    this.sample(reduced && this.arenaDemo === 'ambient' ? 0 : seconds)
+    this.arena?.update(seconds, 0, reduced)
     this.renderer.render(this.scene, this.camera)
 
     const scale = this.height * this.camera.zoom / (this.camera.top - this.camera.bottom)
@@ -362,9 +553,9 @@ export class AssetPreviewScene {
     if (this.preview?.type !== 'hero' || !this.source || !this.target || !this.heroProfile) return
     const source = this.source.socket('cast', this.sourceSocket)
     const target = this.target.socket('impact', this.targetSocket)
-    if (source && target && this.time < this.duration) {
+    if (source && target && this.time < heroEffectDuration) {
       this.effects.drawHeroStrike(this.project(source), this.project(target), this.heroProfile, this.time - heroLead, scale,
         { near: false, seat: 1, name: '目标', amount: 8, health: 22 })
-    } else if (this.time >= this.duration) this.effects.clear()
+    } else if (this.time >= heroEffectDuration) this.effects.clear()
   }
 }
