@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 24
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - run: corepack pnpm install --frozen-lockfile
       - run: corepack pnpm --filter @autobattler/client test
       - name: Build frontend
@@ -39,7 +39,7 @@ jobs:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_API_ORIGIN: https://cb.chenjianyi.com:8443
         run: corepack pnpm --filter @autobattler/client build --base "${PAGES_BASE_PATH%/}/"
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: apps/client/dist
 
@@ -55,4 +55,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
