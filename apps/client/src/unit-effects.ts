@@ -1,5 +1,6 @@
-import { heroes, season3Rewards, season3Spells, units } from '@autobattler/content'
+import { season3Rewards, season3Spells, units } from '@autobattler/content'
 import type { Keyword, UnitEffect } from '@autobattler/protocol'
+import { cardDesign, harborHero, harborText } from './harbor-content'
 
 export const keywordNames: Record<Keyword, string> = {
   taunt: '嘲讽', shield: '圣盾', poisonous: '剧毒', reborn: '复生', windfury: '风怒', megaWindfury: '超级风怒',
@@ -72,8 +73,8 @@ export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   const [label, palette] = triggers[effect.trigger]
   const look = palettes[palette]
   const namedEffect = season3Rewards[effect.unitId] ?? season3Spells[effect.unitId]
-  if (namedEffect) return { ...look, label: namedEffect.name }
-  if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: heroes[effect.heroId]?.powerName ?? label }
+  if (namedEffect) return { ...look, label: harborText(namedEffect.name) }
+  if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: harborHero(effect.heroId)?.powerName ?? label }
   if (effect.trigger === 'onShieldLost' && effect.targets.some(target => target.keywords?.includes('shield'))) {
     return { ...look, label: '恢复圣盾' }
   }
@@ -82,6 +83,9 @@ export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
     return { ...look, label: '超级风怒' }
   }
   if (effect.outcome === 'damage' && effect.unitId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
+  if (effect.trigger === 'battlecry' || effect.trigger === 'deathrattle') {
+    return { ...look, label: cardDesign(effect.unitId)?.skill || label }
+  }
   return { ...look, label }
 }
 

@@ -3,18 +3,19 @@ import type { Material } from 'three'
 import { makeContactShadow, makeRing, NEAR_COLOR, FAR_COLOR } from './arena.ts'
 import { arenaGroundHeight } from './arena-terrain'
 import type { ArenaTheme } from './arena-themes'
-import { CharacterLibrary, disposeVisualResources } from './characters.ts'
-import type { Character } from './characters.ts'
+import { Character, CharacterLibrary, disposeVisualResources } from './characters.ts'
 import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './battle-presentation.ts'
 import type { CombatHero, HeroSides, PlayerImpact } from './battle-presentation.ts'
 import { heroAttack, heroBlueprint } from './hero-models.ts'
+import { PaintedFigure } from './painted-figure'
+import { heroIllustration } from '../harbor-content'
 
 type Side = keyof HeroSides
 type Project = (position: Vector3) => { x: number; y: number }
 
 interface Figure {
   view: CombatHero
-  character: Character
+  character: Character | PaintedFigure
   group: Group
   stand: Group
   ghostMaterials: Material[]
@@ -95,13 +96,14 @@ export class HeroStage {
       }
       this.remove(side)
       if (!next) continue
-      const character = this.assets.create(next.id)
+      const portrait = heroIllustration(next.id)
+      const character = portrait ? new PaintedFigure(portrait, 2.57) : this.assets.create(next.id)
       if (!character) continue
       const group = new Group()
       group.position.copy(home[side])
       const stand = pedestal(side, this.theme)
       group.add(stand, character.model)
-      const ghostMaterials = next.ghost ? this.tintGhost(character) : []
+      const ghostMaterials = next.ghost && character instanceof Character ? this.tintGhost(character) : []
       this.figures[side] = { view: next, character, group, stand, ghostMaterials }
       this.group.add(group)
     }
@@ -159,6 +161,7 @@ export class HeroStage {
       character.model.position.set(recoil * (side === 'near' ? -0.20 : 0.20), baseY + ghostFade * 0.55, 0)
       character.model.rotation.set(-recoil * 0.10, angle[side] + turn * (side === 'near' ? 0.43 : -0.37), recoil * (side === 'near' ? 0.17 : -0.17))
       for (const material of figure.ghostMaterials) material.opacity = 0.66 * (1 - ghostFade)
+      if (character instanceof PaintedFigure) character.setFade(view.ghost ? 0.66 * (1 - ghostFade) : 1)
       const idle = reduced ? 0 : now / 1000 + (side === 'near' ? 0 : 0.54)
       if (fall) character.sample('death', reduced ? 1 : smooth((since - 235) / 285), idle)
       else if (damaged && since < 340 && !reduced) character.sample('hit', since / 340, idle)
@@ -210,6 +213,6 @@ export class HeroStage {
     if (!source || !target) return undefined
     const start = project(source)
     const end = project(target)
-    return { start, end, attack: heroAttack(from.view.id) }
+    return { start, end, attack: heroAttack(from.view.id), heroId: from.view.id }
   }
 }

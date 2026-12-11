@@ -6,6 +6,7 @@ import { HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, impactLoss } from './
 import type { PlayerImpact } from './battle-presentation'
 import { drawHeroEffects } from './hero-effects'
 import type { HeroAttack } from './hero-models'
+import { harborHero, heroIllustration } from '../harbor-content'
 
 interface Point { x: number; y: number }
 interface ScreenAnchor { foot: Point; head: Point }
@@ -47,12 +48,14 @@ function polygon(ctx: CanvasRenderingContext2D, sides: number, radius: number, a
 }
 
 function spark(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number) {
-  ctx.beginPath()
-  ctx.moveTo(x, y - radius)
-  ctx.lineTo(x + radius * 0.47, y)
-  ctx.lineTo(x, y + radius)
-  ctx.lineTo(x - radius * 0.47, y)
-  ctx.fill()
+  const step = Math.max(1, Math.round(radius / 2))
+  const left = Math.round(x / step) * step - step
+  const top = Math.round(y / step) * step - step
+  ctx.fillRect(left, top, step * 2, step * 2)
+  if (step > 1) {
+    ctx.fillRect(left + step / 2, top - step, step, step * 4)
+    ctx.fillRect(left - step, top + step / 2, step * 4, step)
+  }
 }
 
 function cross(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number) {
@@ -70,7 +73,8 @@ function burst(ctx: CanvasRenderingContext2D, look: EffectLook, anchor: ScreenAn
   ctx.strokeStyle = ctx.fillStyle = color
   ctx.lineWidth = golden ? 2.1 : 1.5
   ctx.shadowColor = color
-  ctx.shadowBlur = Math.min(radius * 0.52, 12)
+  ctx.shadowBlur = Math.min(radius * 0.16, 4)
+  ctx.lineJoin = 'miter'
   ctx.globalAlpha = power * 0.8
   ctx.translate(foot.x, foot.y)
   if (pattern === 'hex') {
@@ -79,15 +83,13 @@ function burst(ctx: CanvasRenderingContext2D, look: EffectLook, anchor: ScreenAn
     polygon(ctx, 6, ring * 0.70, -age * 1.3)
     ctx.scale(1, 1 / 0.51)
   } else {
-    ctx.beginPath()
-    ctx.ellipse(0, 0, ring, ring * 0.41, 0, 0, TAU)
-    ctx.stroke()
+    ctx.scale(1, 0.41)
+    polygon(ctx, 8, ring, Math.PI / 8)
     if (pattern === 'flare' || pattern === 'spirit' || golden) {
       ctx.globalAlpha *= 0.57
-      ctx.beginPath()
-      ctx.ellipse(0, 0, ring * 1.17, ring * 0.51, 0, age * 2.3, age * 2.3 + TAU * 0.79)
-      ctx.stroke()
+      polygon(ctx, 8, ring * 1.2, Math.PI / 8 + age * 0.6)
     }
+    ctx.scale(1, 1 / 0.41)
   }
 
   const lift = Math.max(radius * 0.65, foot.y - head.y)
@@ -125,7 +127,8 @@ function burst(ctx: CanvasRenderingContext2D, look: EffectLook, anchor: ScreenAn
       ctx.lineWidth = offset === 0.08 ? 3 : 1.3
       ctx.beginPath()
       ctx.moveTo(-ring * 0.98, y + radius * 0.28)
-      ctx.quadraticCurveTo(ring * 0.11, y + radius * 0.19, ring * 1.05, y - radius * 0.29)
+      ctx.lineTo(ring * 0.12, y + radius * 0.14)
+      ctx.lineTo(ring * 1.05, y - radius * 0.29)
       ctx.stroke()
     }
   }
@@ -155,9 +158,9 @@ function transfer(ctx: CanvasRenderingContext2D, source: Point, target: Point, l
   const tip = pointAt(head)
   ctx.save()
   ctx.strokeStyle = ctx.shadowColor = look.color
-  ctx.shadowBlur = 11
+  ctx.shadowBlur = 5
   ctx.globalAlpha = (projectile ? 0.95 : 0.69) * (1 - smooth((age - 0.33) / 0.19))
-  ctx.lineCap = 'round'
+  ctx.lineCap = 'square'
   ctx.lineWidth = projectile ? 4 : 2
   ctx.beginPath()
   for (let i = 0; i <= 10; i += 1) {
@@ -170,10 +173,28 @@ function transfer(ctx: CanvasRenderingContext2D, source: Point, target: Point, l
   ctx.restore()
 }
 
+function bladeArc(ctx: CanvasRenderingContext2D, size: number, color: string) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.moveTo(-1.03 * size, 0.57 * size)
+  ctx.lineTo(-0.4 * size, 0.43 * size)
+  ctx.lineTo(0.33 * size, 0.12 * size)
+  ctx.lineTo(0.75 * size, -0.27 * size)
+  ctx.lineTo(0.98 * size, -0.68 * size)
+  ctx.lineTo(0.87 * size, -0.12 * size)
+  ctx.lineTo(0.49 * size, 0.33 * size)
+  ctx.lineTo(-0.14 * size, 0.59 * size)
+  ctx.closePath()
+  ctx.fill()
+}
+
 export class EffectLayer {
   private readonly canvas = document.createElement('canvas')
   private readonly context = this.canvas.getContext('2d')
   private readonly labels = document.createElement('div')
+  private readonly cutIn = document.createElement('div')
+  private readonly cutInPortrait = document.createElement('img')
+  private readonly cutInName = document.createElement('strong')
   private impactLabel?: HTMLSpanElement
   private readonly flashes: Flash[] = []
   private width = 0
@@ -185,7 +206,16 @@ export class EffectLayer {
     this.labels.className = 'unit-effects-labels'
     this.canvas.setAttribute('aria-hidden', 'true')
     this.labels.setAttribute('aria-hidden', 'true')
-    host.append(this.canvas, this.labels)
+    this.cutIn.className = 'harbor-cut-in'
+    this.cutIn.hidden = true
+    this.cutIn.setAttribute('aria-hidden', 'true')
+    this.cutInPortrait.alt = ''
+    const caption = document.createElement('span')
+    const title = document.createElement('small')
+    title.textContent = '终场一击'
+    caption.append(title, this.cutInName)
+    this.cutIn.append(this.cutInPortrait, caption)
+    host.append(this.canvas, this.labels, this.cutIn)
   }
 
   resize(width: number, height: number, ratio: number): void {
@@ -249,6 +279,7 @@ export class EffectLayer {
 
   draw(now: number, combatTime: number, scale: number, project: (anchor: EffectAnchor) => ScreenAnchor): void {
     const ctx = this.context
+    this.cutIn.hidden = true
     if ((!this.flashes.length && !this.painted) || !this.width || !this.height) return
     ctx?.clearRect(0, 0, this.width, this.height)
     this.painted = false
@@ -292,6 +323,31 @@ export class EffectLayer {
     }
   }
 
+  drawAttack(source: Point, target: Point, age: number, scale: number): void {
+    const ctx = this.context
+    if (!ctx) return
+    const size = MathUtils.clamp(scale * 1.15, 24, 78)
+    const direction = source.x > target.x ? -1 : 1
+    ctx.save()
+    ctx.translate(target.x, target.y + size * 0.12)
+    ctx.scale(direction, 1)
+    ctx.rotate(MathUtils.clamp((target.y - source.y) * direction / (size * 3), -0.36, 0.36))
+    const opacity = smooth(age / 0.38) * (1 - smooth((age - 0.49) / 0.51))
+    ctx.globalAlpha = opacity * 0.66
+    bladeArc(ctx, size * (0.72 + age * 0.63), '#aa8cf5')
+    ctx.globalAlpha = opacity
+    bladeArc(ctx, size * (0.53 + age * 0.49), '#fff3ce')
+    for (let i = 0; i < 9; i += 1) {
+      const angle = i * 2.39996
+      const spread = size * (0.33 + age * (0.32 + (i % 4) * 0.15))
+      ctx.fillStyle = i % 3 ? '#f5c583' : '#f4f1ff'
+      const chip = Math.max(1, size * 0.07 * (1 - age))
+      spark(ctx, Math.cos(angle) * spread, Math.sin(angle) * spread * 0.72, chip)
+    }
+    ctx.restore()
+    this.painted = true
+  }
+
   private positionLabel(label: HTMLSpanElement, id: string, point: Point, opacity: number, age: number,
     lanes: Map<string, number>, target: boolean) {
     const lane = lanes.get(id) ?? 0
@@ -305,14 +361,27 @@ export class EffectLayer {
     label.style.opacity = opacity.toFixed(2)
   }
 
-  drawHeroStrike(source: Point, target: Point, attack: HeroAttack, elapsed: number, scale: number, impact: PlayerImpact): void {
+  drawHeroStrike(source: Point, target: Point, attack: HeroAttack, elapsed: number, scale: number, impact: PlayerImpact, heroId?: string): void {
     if (elapsed < -(HERO_TRAVEL_MS + HERO_WINDUP_MS) || elapsed >= HERO_RECOVERY_MS) return
+    if (heroId && elapsed < -HERO_TRAVEL_MS) this.showCutIn(heroId, (elapsed + HERO_TRAVEL_MS + HERO_WINDUP_MS) / HERO_WINDUP_MS)
     const size = MathUtils.clamp(scale * 0.81, 16, 40)
     if (this.context) {
       drawHeroEffects(this.context, source, target, attack, elapsed, size, !!impact.ghost)
       this.painted = true
     }
     if (elapsed >= 0) this.positionImpact({ x: target.x, y: target.y - size * 1.22 }, elapsed / HERO_RECOVERY_MS, impact)
+  }
+
+  private showCutIn(heroId: string, age: number): void {
+    if (this.cutIn.dataset.heroId !== heroId) {
+      this.cutIn.dataset.heroId = heroId
+      this.cutInPortrait.src = heroIllustration(heroId) ?? ''
+      this.cutInName.textContent = harborHero(heroId)?.name ?? ''
+    }
+    if (!this.cutInPortrait.getAttribute('src')) return
+    this.cutIn.hidden = false
+    this.cutIn.style.opacity = String(smooth(age / 0.22) * (1 - smooth((age - 0.77) / 0.23)))
+    this.cutIn.style.setProperty('--cue-slide', `${-18 * (1 - smooth(age / 0.38))}px`)
   }
 
   private positionImpact(target: Point, progress: number, impact: PlayerImpact) {
@@ -339,6 +408,7 @@ export class EffectLayer {
     this.flashes.length = 0
     this.impactLabel?.remove()
     this.impactLabel = undefined
+    this.cutIn.hidden = true
     this.context?.clearRect(0, 0, this.width, this.height)
     this.painted = false
   }
@@ -347,6 +417,7 @@ export class EffectLayer {
     this.clear()
     this.canvas.remove()
     this.labels.remove()
+    this.cutIn.remove()
   }
 
   private remove(flash: Flash): void {

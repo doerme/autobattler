@@ -192,7 +192,7 @@ button:disabled { cursor: default; }
   position: absolute;
   z-index: -2;
   inset: 0 0 0 19%;
-  background: url('./assets/arena/observatory.webp') 61% center / cover no-repeat;
+  background: url('./assets/harbor/arrival.webp') 61% center / cover no-repeat;
 }
 .home-cover::after {
   position: absolute;
@@ -289,7 +289,7 @@ button:disabled { cursor: default; }
 .hero-clock:has(.urgent) { border-color: #af685e; color: var(--danger); }
 .hero-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 1.25vw, 17px); }
 .hero-card {
-  --hero-card-art: url('./assets/arena/foundry.webp');
+  --hero-card-art: url('./assets/harbor/arenas/machine-city.webp');
   --hero-card-ink: #ffcd9b;
   position: relative;
   isolation: isolate;
@@ -306,8 +306,8 @@ button:disabled { cursor: default; }
   box-shadow: inset 0 0 0 3px #0f1823c7;
   transition: border-color .18s ease, box-shadow .18s ease;
 }
-.hero-card:nth-child(2) { --hero-card-art: url('./assets/arena/observatory.webp'); }
-.hero-card:nth-child(3) { --hero-card-art: url('./assets/arena/sanctuary.webp'); }
+.hero-card:nth-child(2) { --hero-card-art: url('./assets/harbor/arenas/grassland.webp'); }
+.hero-card:nth-child(3) { --hero-card-art: url('./assets/harbor/arenas/desert.webp'); }
 .hero-card:hover:enabled, .hero-card[aria-pressed='true'] { border-color: var(--hero-card-ink); }
 .hero-card[aria-pressed='true'] { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--hero-card-ink) 24%, #111822), 0 0 19px color-mix(in srgb, var(--hero-card-ink) 18%, transparent); }
 .hero-card:disabled:not([aria-pressed='true']) { opacity: .75; }
@@ -484,9 +484,9 @@ button:disabled { cursor: default; }
 .text-button { min-height: 30px; padding-inline: 7px; border-color: transparent; background: transparent; color: var(--cyan); font-size: 12px; }
 
 /* Battlefield and presentation effects */
-[data-arena='grassland'] { --arena-art: url('./assets/arena/grassland.webp'); --arena-ink: #d7e9a8; --arena-haze: #344c31; }
-[data-arena='desert'] { --arena-art: url('./assets/arena/desert.webp'); --arena-ink: #ffd69f; --arena-haze: #744d34; }
-[data-arena='machine-city'] { --arena-art: url('./assets/arena/machine-city.webp'); --arena-ink: #b0dfec; --arena-haze: #2b4552; }
+[data-arena='grassland'] { --arena-art: url('./assets/harbor/arenas/grassland.webp'); --arena-ink: #d7e9a8; --arena-haze: #344c31; }
+[data-arena='desert'] { --arena-art: url('./assets/harbor/arenas/desert.webp'); --arena-ink: #ffd69f; --arena-haze: #744d34; }
+[data-arena='machine-city'] { --arena-art: url('./assets/harbor/arenas/machine-city.webp'); --arena-ink: #b0dfec; --arena-haze: #2b4552; }
 .arena-bar { flex-wrap: wrap; }
 .arena-location { display: flex; align-items: center; gap: 6px; color: var(--arena-ink, var(--cyan)); font-size: 12px; white-space: nowrap; }
 .arena-location .icon { --icon-size: 14px; }

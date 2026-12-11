@@ -3,10 +3,11 @@ import type { HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
 import heroPortraits from './assets/hero-portraits.webp'
 import heroPortraitIndex from './assets/hero-portraits.json'
+import { cardDesign, designName, harborText, heroIllustration } from './harbor-content'
 
 export const raceNames: Record<Race, string> = {
-  NONE: '中立', BEAST: '野兽', DEMON: '恶魔', DRAGON: '龙', ELEMENTAL: '元素', MECHANICAL: '机械',
-  MURLOC: '鱼人', NAGA: '纳迦', PIRATE: '海盗', QUILBOAR: '野猪人', UNDEAD: '亡灵', ALL: '全部类型',
+  NONE: '中立', BEAST: '林兽', DEMON: '契魔', DRAGON: '龙裔', ELEMENTAL: '元灵', MECHANICAL: '机偶',
+  MURLOC: '贝民', NAGA: '潮鳞', PIRATE: '羽人', QUILBOAR: '晶角', UNDEAD: '灯魂', ALL: '全种族',
 }
 
 export function unitRaceLabel(unit: UnitDefinition): string {
@@ -31,19 +32,22 @@ export function baseUnitStats(unit: UnitDefinition, golden = false): { attack: n
 }
 
 export function unitName(unit: Pick<UnitView, 'unitId' | 'golden'>): string {
-  return `${unit.golden ? '金色 ' : ''}${units[unit.unitId]?.name ?? unit.unitId}`
+  return `${unit.golden ? '金色 ' : ''}${designName(unit.unitId)}`
 }
 
 export function unitCardText({ unitId, creation, golden }: UnitView): string[] {
   const ids = creation ? [creation.primary, creation.secondary] : [unitId]
   return ids.map(id => {
     const unit = units[id]
-    return golden ? unit?.goldenText ?? unit?.text : unit?.text
+    const text = golden ? unit?.goldenText ?? unit?.text : unit?.text
+    const illustration = cardDesign(id)
+    if (!text) return undefined
+    return illustration ? (golden ? illustration.gold.rules : illustration.normal.rules) : harborText(text)
   }).filter((text): text is string => !!text)
 }
 
 export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost = hero.kind === 'active' ? hero.cost : undefined): string {
-  return cost === undefined ? name : `${name} · ${cost} 金币`
+  return cost === undefined ? harborText(name) : `${harborText(name)} · ${cost} 金币`
 }
 
 const { columns, ids } = heroPortraitIndex
@@ -51,6 +55,16 @@ const rows = Math.ceil(ids.length / columns)
 const portraitIndex = new Map(ids.map((id, index) => [id, index]))
 
 export function setHeroPortrait(element: HTMLElement, id?: string, fullFigure = false): void {
+  const illustration = id && heroIllustration(id)
+  if (illustration) {
+    element.dataset.portrait = id
+    element.dataset.illustrated = ''
+    element.style.backgroundImage = `url("${illustration}")`
+    element.style.backgroundPosition = fullFigure ? 'center 38%' : 'center 28%'
+    element.style.backgroundSize = fullFigure ? 'cover' : '120% auto'
+    return
+  }
+  delete element.dataset.illustrated
   const index = id ? portraitIndex.get(id) : undefined
   if (index === undefined) {
     delete element.dataset.portrait

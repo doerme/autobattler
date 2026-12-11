@@ -11,9 +11,9 @@ export interface ArenaTheme {
 }
 
 export const arenaThemes = {
-  grassland: { id: 'grassland', name: '大草地', fog: 0xa3b69d, stone: 0x485449, trim: 0x9a875c, inlay: 0xd2bc7b },
-  desert: { id: 'desert', name: '大沙漠', fog: 0xdcb17a, stone: 0x8b6247, trim: 0xb88952, inlay: 0x7c513c },
-  'machine-city': { id: 'machine-city', name: '机器之城', fog: 0x67818e, stone: 0x283b48, trim: 0xb07e45, inlay: 0x8bc4cc },
+  grassland: { id: 'grassland', name: '铃风渡口', fog: 0x589391, stone: 0x233b42, trim: 0x8fa77f, inlay: 0x8dceba },
+  desert: { id: 'desert', name: '赤晶关', fog: 0xcd846b, stone: 0x583744, trim: 0xe3a46c, inlay: 0xe38189 },
+  'machine-city': { id: 'machine-city', name: '铆灯城', fog: 0x496ba0, stone: 0x283756, trim: 0xc28d5a, inlay: 0x72c8dc },
 } satisfies { [Id in ArenaId]: ArenaTheme & { id: Id } }
 
 export const arenas = arenaIds.map(id => arenaThemes[id])

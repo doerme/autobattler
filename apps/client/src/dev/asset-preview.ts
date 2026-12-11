@@ -2,6 +2,7 @@ import { minionRaces } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
 import { arenas } from '../scene/arena-themes.ts'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
+import { cardDesign, designName, harborHero, harborText, heroIllustration, unitPortrait } from '../harbor-content'
 import { heroBlueprint, heroModelSource } from '../scene/hero-models.ts'
 import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.ts'
 import type { Pose } from '../scene/characters.ts'
@@ -76,13 +77,19 @@ function assetMeta(asset: PreviewAsset, withStats = false): string {
   if (asset.type === 'arena') return ''
   if (asset.type === 'hero') {
     const races = asset.requiredRaces?.map(race => raceNames[race]).join(' / ')
-    return [races, heroPowerLabel(asset), withStats && `${asset.health} 生命 / ${asset.armor} 护甲`]
+    return [races, heroPowerLabel(harborHero(asset.id) ?? asset), withStats && `${asset.health} 生命 / ${asset.armor} 护甲`]
       .filter(Boolean).join(' · ')
   }
   const category = asset.buddy ? `伙伴 · ${asset.tier} 阶` : asset.token ? '衍生物' : `${asset.tier} 阶`
   const { attack, health } = baseUnitStats(asset, asset.nativeGolden || (withStats && golden))
   return [unitRaceLabel(asset), category, withStats && `${attack} 攻击 / ${health} 生命`]
     .filter(Boolean).join(' · ')
+}
+
+function assetName(asset: PreviewAsset): string {
+  if (asset.type === 'unit') return designName(asset.id)
+  if (asset.type === 'hero') return harborHero(asset.id)?.name ?? asset.name
+  return asset.name
 }
 
 function updateUrl(): void {
@@ -134,7 +141,7 @@ function renderCatalog(): void {
   const race = dom.race.value as Race | ''
   const filter = dom.filter.value
   const assets = catalog[selected.type].filter(asset => {
-    const match = `${asset.name} ${asset.id}`.toLowerCase().includes(search)
+    const match = `${assetName(asset)} ${asset.name} ${asset.id}`.toLowerCase().includes(search)
     if (asset.type === 'arena') return match
     if (!match || (race && !assetHasRace(asset, race))) return false
     if (!filter) return true
@@ -151,7 +158,7 @@ function renderCatalog(): void {
     if (asset.type === 'unit') setUnitRace(button, asset)
     if (asset === selected) button.setAttribute('aria-current', 'true')
     const name = document.createElement('strong')
-    name.textContent = asset.name
+    name.textContent = assetName(asset)
     const detail = document.createElement('small')
     detail.textContent = asset.type === 'arena' ? asset.id : `${asset.id} · ${assetMeta(asset)}`
     button.append(name, detail)
@@ -237,10 +244,10 @@ function renderSources(entries: [label: string, file: string][]): void {
 function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   const arena = asset.type === 'arena'
   dom.effectsPanel.hidden = arena
-  dom.infoTitle.textContent = arena ? '场地信息' : '模型信息'
-  dom.detailLabel.textContent = arena ? '演示随从' : '动作类型'
+  dom.infoTitle.textContent = arena ? '场地信息' : '外观信息'
+  dom.detailLabel.textContent = arena ? '演示随从' : '外观'
   if (arena) {
-    const names = [arenaPracticeUnitId, practiceUnitId].map(id => catalog.unit.find(unit => unit.id === id)?.name ?? id)
+    const names = [arenaPracticeUnitId, practiceUnitId].map(designName)
     dom.detail.textContent = names.join('、')
     dom.keywordRow.hidden = true
     dom.description.textContent = asset.description
@@ -256,11 +263,14 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   }
   const unit = asset.type === 'unit'
   const blueprint = unit ? unitBlueprint(asset.id) : heroBlueprint(asset.id)
-  dom.detail.textContent = blueprint ? motions[blueprint.motion] : '未绑定'
+  const portrait = unit ? unitPortrait(asset.id) : heroIllustration(asset.id)
+  dom.detail.textContent = portrait ? '像素立绘' : blueprint ? motions[blueprint.motion] : '未绑定'
   const keywords = unit ? unitKeywords(asset, isGolden).map(keyword => keywordNames[keyword]) : []
   dom.keywordRow.hidden = !keywords.length
   dom.keywords.textContent = keywords.join('、')
-  const description = unit ? (isGolden ? asset.goldenText ?? asset.text : asset.text) : asset.description
+  const design = unit ? cardDesign(asset.id) : undefined
+  const rules = unit ? (isGolden ? asset.goldenText ?? asset.text : asset.text) : asset.description
+  const description = design ? [isGolden ? design.gold.rules : design.normal.rules, design.intro].filter(Boolean).join('\n') : harborText(rules)
   dom.description.textContent = description
   dom.description.hidden = !description
   const modelFile = unit ? modelFiles.get(unitModelId(asset.id) ?? '') : heroModelSource(asset.id)
@@ -282,7 +292,7 @@ function updateStageEnvironment(): void {
 function renderSelection(): void {
   const asset = selected
   const isGolden = asset.type === 'unit' && (asset.nativeGolden || golden)
-  dom.name.textContent = asset.name
+  dom.name.textContent = assetName(asset)
   const id = document.createElement('code')
   id.textContent = asset.id
   dom.subtitle.replaceChildren(id)
@@ -306,11 +316,11 @@ function renderSelection(): void {
   let message = ''
   try {
     modelAvailable = scene?.setAsset(asset, isGolden, demoArena) ?? false
-    if (!modelAvailable) message = scene ? `未找到 ${asset.id} 的 3D 模型。` : '当前浏览器无法启动 WebGL 预览。'
+    if (!modelAvailable) message = scene ? `未找到 ${asset.id} 的可预览外观。` : '当前浏览器无法启动 WebGL 预览。'
   } catch (error) {
     console.warn(`Could not preview ${asset.id}.`, error)
     modelAvailable = false
-    message = `无法加载 ${asset.id} 的 3D 模型。`
+    message = `无法加载 ${asset.id} 的外观。`
   }
   dom.stageStatus.textContent = message
   dom.stageStatus.hidden = !message
@@ -332,7 +342,7 @@ try {
     dom.playback.textContent = playing ? '暂停' : '播放'
   })
 } catch (error) {
-  console.warn('Could not start the 3D asset preview.', error)
+  console.warn('Could not start the asset preview.', error)
 }
 
 for (const [pose, label] of Object.entries(poses) as [Pose, string][]) {

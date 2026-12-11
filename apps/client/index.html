@@ -3,16 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b1118" />
-    <meta name="description" content="风暴战棋是一款八人自走棋。挑选英雄，招募随从，和好友或 AI 争夺最后的胜利。" />
-    <title>风暴战棋 · 训练场</title>
+    <meta name="theme-color" content="#10162b" />
+    <meta name="description" content="星渡港是一款像素奇幻八人自走棋。挑选英雄，招募随从，踏上浮空群岛的战场。" />
+    <link rel="icon" href="/harbor-mark.png" type="image/png" />
+    <title>星渡港</title>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <header class="masthead" id="masthead">
       <div class="masthead-inner">
-        <span class="brand">风暴战棋</span>
-        <span class="masthead-section" id="masthead-section">训练场</span>
+        <span class="brand">星渡港</span>
+        <span class="masthead-section" id="masthead-section">港口大厅</span>
         <div class="masthead-actions" id="masthead-actions">
           <p class="connection" id="connection" role="status" hidden></p>
           <button class="quiet" id="help" type="button" aria-label="玩法说明"><span class="icon" data-icon="help" aria-hidden="true"></span><span class="help-label">玩法说明</span></button>
@@ -30,8 +31,8 @@
           <div class="cover-art" aria-hidden="true"></div>
           <div class="cover-frame" aria-hidden="true"></div>
           <div class="cover-copy">
-            <h1 class="display-title" id="home-title">风暴战棋</h1>
-            <p>挑选英雄，招募随从，在自动战斗中争夺最后的胜利。</p>
+            <h1 class="display-title" id="home-title">星渡港</h1>
+            <p>雾海断航。集结随从，争夺归航的机会。</p>
             <div class="cover-action">
               <button class="primary create-room" id="create-room" type="button"><span id="create-label">创建房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
               <small>可邀请好友，空席由 AI 补齐</small>
@@ -42,6 +43,14 @@
               <div><dt>战场地图</dt><dd id="arena-total"></dd></div>
             </dl>
           </div>
+        </section>
+        <section class="home-arenas" aria-labelledby="home-arenas-title">
+          <h2 id="home-arenas-title" class="display-title">战场</h2>
+          <ul>
+            <li data-arena="grassland"><span>铃风渡口</span></li>
+            <li data-arena="desert"><span>赤晶关</span></li>
+            <li data-arena="machine-city"><span>铆灯城</span></li>
+          </ul>
         </section>
       </div>
 
@@ -87,8 +96,8 @@
           <section class="panel arena" id="match-arena" aria-labelledby="arena-title">
             <section class="shop" id="shop" aria-labelledby="shop-title" hidden>
               <div class="panel-bar shop-bar">
-                <div class="panel-heading"><span class="icon" data-icon="shop" aria-hidden="true"></span><h2 id="shop-title" tabindex="-1">酒馆</h2><span id="tier" class="pill tier"></span></div>
-                <div class="toolbar tavern-controls" role="group" aria-label="酒馆操作">
+                <div class="panel-heading"><span class="icon" data-icon="shop" aria-hidden="true"></span><h2 id="shop-title" tabindex="-1">招募所</h2><span id="tier" class="pill tier"></span></div>
+                <div class="toolbar tavern-controls" role="group" aria-label="招募所操作">
                   <strong class="gold" id="gold"><span class="icon" data-icon="coin" aria-hidden="true"></span><span id="gold-amount"></span>金币</strong>
                   <button type="button" id="reroll"><span class="icon" data-icon="refresh" aria-hidden="true"></span>刷新<span class="control-cost" id="reroll-cost"></span></button>
                   <button type="button" id="freeze" aria-pressed="false"><span class="icon" data-icon="snow" aria-hidden="true"></span><span id="freeze-label">冻结</span></button>
@@ -97,7 +106,7 @@
                 </div>
                 <p id="shop-hint" role="status"></p>
               </div>
-              <div class="shop-items" id="shop-items" role="group" aria-label="酒馆随从"></div>
+              <div class="shop-items" id="shop-items" role="group" aria-label="招募所随从"></div>
             </section>
             <ul class="active-races" id="match-races" aria-label="本局随从类型"></ul>
             <div class="panel-bar arena-bar">
@@ -111,7 +120,7 @@
             </div>
             <div class="board-frame" id="board-frame">
               <div class="stage" id="stage">
-                <div id="scene" class="scene" role="img" aria-label="英雄与随从的三维战场"></div>
+                <div id="scene" class="scene" role="img" aria-label="英雄与随从的像素战场"></div>
                 <div class="stage-caption" id="stage-caption"></div>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
                   <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
@@ -140,7 +149,7 @@
                     <div id="hero-target-options" class="target-options"></div>
                   </div>
                 </div>
-                <p class="scene-fallback" id="scene-fallback" hidden>当前使用二维棋盘</p>
+                <p class="scene-fallback" id="scene-fallback" hidden>战场速览</p>
                 <div class="battle-impact-status" id="battle-impact-status" role="status" aria-atomic="true"></div>
               </div>
               <ul class="slots enemy-slots" id="enemy-slots" aria-label="对方阵容" hidden></ul>
@@ -204,6 +213,7 @@
           </div>
           <button class="quiet icon-button" id="unit-popover-close" type="button" aria-label="关闭随从详情">×</button>
         </div>
+        <div id="unit-popover-art" class="unit-model" aria-hidden="true"></div>
         <div id="unit-popover-stats"></div>
         <div class="unit-popover-details" id="unit-popover-details"></div>
         <p class="unit-popover-hint" id="unit-popover-hint"></p>

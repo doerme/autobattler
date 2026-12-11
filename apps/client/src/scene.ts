@@ -6,7 +6,7 @@ import {
   OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
-import { createArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
+import { createHarborArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
 import type { ArenaReaction } from './scene/arena-reactions'
 import type { ArenaTheme } from './scene/arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
@@ -16,6 +16,8 @@ import { setUnitRace, unitCardText, unitName } from './presentation'
 import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './scene/battle-presentation'
 import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
 import { HeroStage } from './scene/hero-stage'
+import { PaintedFigure } from './scene/painted-figure'
+import { unitPortrait } from './harbor-content'
 import { createStatNumber, initialUnitStats, renderStatNumber, setStatChange, trackUnitStats } from './stat-display'
 import type { DisplayUnitStats } from './stat-display'
 import { effectLook } from './unit-effects'
@@ -68,7 +70,7 @@ interface Actor {
   root: Group
   pivot: Group
   marker?: Mesh
-  character?: Character
+  character?: Character | PaintedFigure
   shadow: Mesh<PlaneGeometry, MeshBasicMaterial>
   shieldRing: ReturnType<typeof makeRing>
   shieldShell: Mesh<SphereGeometry, ShaderMaterial>
@@ -144,7 +146,7 @@ export class BattleScene {
   private readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
   private readonly camera = new OrthographicCamera(-10, 10, 5, -5, 0.1, 120)
-  private readonly arena: ReturnType<typeof createArena>
+  private readonly arena: ReturnType<typeof createHarborArena>
   private readonly labels: HTMLDivElement
   private readonly effects: EffectLayer
   private readonly heroes: HeroStage
@@ -221,16 +223,16 @@ export class BattleScene {
     this.reducedMotion = reducedMotion
     this.onHeroAnchors = onHeroAnchors
     const canvas = document.createElement('canvas')
-    this.renderer = new WebGLRenderer({ canvas, antialias: true })
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.outputColorSpace = SRGBColorSpace
     this.renderer.toneMapping = ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
 
-    this.arena = createArena(theme)
+    this.arena = createHarborArena(theme)
     this.heroes = new HeroStage(theme)
     this.scene.fog = new Fog(theme.fog, 26, 59)
-    this.renderer.setClearColor(theme.fog, 1)
+    this.renderer.setClearColor(theme.fog, 0)
     this.scene.add(this.arena.group, this.heroes.group, this.selection, ...this.playTargets)
     this.selection.visible = false
     this.camera.position.set(3.82, 14.2, 20)
@@ -524,11 +526,12 @@ export class BattleScene {
   private createActor(unit: UnitView, slot: number, friendly: boolean, statValues: DisplayUnitStats): Actor {
     const root = new Group()
     const pivot = new Group()
-    let character: Character | undefined
+    let character: Character | PaintedFigure | undefined
     try {
-      character = this.assets.create(unit.unitId)
+      const portrait = unitPortrait(unit.unitId)
+      character = portrait ? new PaintedFigure(portrait) : this.assets.create(unit.unitId)
     } catch (error) {
-      console.warn(`Could not build 3D unit ${unit.unitId}.`, error)
+      console.warn(`Could not build the battle figure for ${unit.unitId}.`, error)
     }
     const shieldShell = new Mesh(this.shieldGeometry, this.shieldMaterial)
     let marker: Mesh | undefined
@@ -750,7 +753,7 @@ export class BattleScene {
     if (sinceImpact < -(HERO_WINDUP_MS + HERO_TRAVEL_MS) || sinceImpact >= HERO_RECOVERY_MS) return
     const shot = this.heroes.strike(impact, this.projectHero)
     const scale = this.width / (this.camera.right - this.camera.left) * this.camera.zoom
-    if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact)
+    if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact, shot.heroId)
   }
 
   private positionAt(actor: Actor, time: number, output: Vector3): Vector3 {
@@ -900,6 +903,14 @@ export class BattleScene {
     for (const actor of this.retiring.values()) this.drawActor(actor, reduced ? 0 : now, time, attack, phase)
     if (!this.renderer.getContext().isContextLost()) this.renderer.render(this.scene, this.camera)
     this.effects.draw(now, time, this.width / (this.camera.right - this.camera.left) * 0.88, this.projectEffect)
+    if (attack && !reduced && phase >= 0.24 && phase < 0.67) {
+      const target = this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
+      const source = this.actors.get(attack.attackerId)
+      if (source && target) this.effects.drawAttack(
+        this.project(source.home, 0.84), this.project(target.root.position, 0.94),
+        (phase - 0.24) / 0.43, this.width / (this.camera.right - this.camera.left),
+      )
+    }
     if (playback) this.drawHeroStrike(playback, time)
   }
 

@@ -363,9 +363,47 @@ export function createArena(theme: ArenaTheme) {
   }
 }
 
-export function makeRing(inner: number, outer: number, color: number, opacity = 1): Mesh<RingGeometry, MeshBasicMaterial> {
+export function createHarborArena(theme: ArenaTheme) {
+  const group = new Group()
+  group.name = theme.name
+  const reactions = createArenaReactions(theme.id, () => PAD_Y)
+  const deck = new Mesh(slab(DECK_WIDTH, DECK_DEPTH, DECK_CORNER, DECK_Y, 0.15, 0.025), new MeshBasicMaterial({
+    color: theme.stone, transparent: true, opacity: 0.72,
+  }))
+  const border = new Mesh(slab(DECK_WIDTH + 0.18, DECK_DEPTH + 0.18, DECK_CORNER, DECK_Y - 0.13, 0.07, 0.02),
+    new MeshBasicMaterial({ color: theme.trim, transparent: true, opacity: 0.68 }))
+
+  const padGeometry = new CircleGeometry(0.85, 8, Math.PI / 8).rotateX(-Math.PI / 2)
+  const pads = [true, false].flatMap(friendly => {
+    const color = friendly ? NEAR_COLOR : FAR_COLOR
+    const mat = new MeshBasicMaterial({ color, transparent: true, opacity: 0.17 })
+    return Array.from({ length: BOARD_SIZE }, (_, slot) => {
+      const pad = new Mesh(padGeometry, mat)
+      pad.position.copy(slotCenter(slot, friendly))
+      const edge = makeRing(0.81, 0.86, color, 0.73, 8)
+      edge.position.y = 0.005
+      edge.rotation.z = Math.PI / 8
+      pad.add(edge)
+      return pad
+    })
+  })
+  group.add(deck, border, reactions.chips, ...pads, ...createUnitLights())
+  return {
+    group,
+    react: reactions.react,
+    reactToEffect: reactions.reactToEffect,
+    clearReactions: reactions.clearReactions,
+    update(seconds: number, energy: number, reduced: boolean, reactionSeconds = seconds) {
+      const impulse = reactions.update(reactionSeconds, seconds, reduced)
+      const glow = Math.min(1, energy + impulse * 0.34)
+      for (const pad of pads) pad.material.opacity = 0.14 + glow * 0.10
+    },
+  }
+}
+
+export function makeRing(inner: number, outer: number, color: number, opacity = 1, segments = 48): Mesh<RingGeometry, MeshBasicMaterial> {
   const ring = new Mesh(
-    new RingGeometry(inner, outer, 48),
+    new RingGeometry(inner, outer, segments),
     new MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false, toneMapped: false }),
   )
   ring.rotation.x = -Math.PI / 2

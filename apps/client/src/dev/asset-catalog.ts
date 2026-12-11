@@ -12,9 +12,9 @@ type PreviewArena = ArenaTheme & { type: 'arena'; description: string }
 export type PreviewAsset = PreviewActor | PreviewArena
 
 const arenaDescriptions: Record<ArenaId, string> = {
-  grassland: '沿溪可见橡树、白桦和野花。草叶随风摆动，也会在随从经过、挥击或技能命中时伏倒。',
-  desert: '沙丘、风蚀岩层和残柱围绕战台。随从踏步和交战时会扬起沙尘。',
-  'machine-city': '泵站的齿轮和涡轮持续转动，狭窄的窗灯照亮管道与栈桥。碰撞会在台面迸出火星。',
+  grassland: '铜铃挂在渡口的老树上。雾从石桥下流过，远处的浮岛沿瀑布连成一线。',
+  desert: '赤晶矿脉从关墙下穿过。斜阳把矿道和渡桥照成暖橙色，战斗会带起晶砂。',
+  'machine-city': '铆灯城的钟楼为工坊报时。夜里，暖灯照着管道和栈桥，撞击在台面迸出火星。',
 }
 
 const shopIds = new Set(recruitUnits.map(unit => unit.id))

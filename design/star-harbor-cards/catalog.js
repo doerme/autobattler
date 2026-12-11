@@ -1,6 +1,7 @@
 'use strict';
 
 const pageSize = 24;
+const unitsById = new Map(catalog.units.map(unit => [unit.id, unit]));
 const controls = {
   source: document.getElementById('source'),
   race: document.getElementById('race'),
@@ -15,19 +16,29 @@ const controls = {
 };
 let currentPage = 1;
 
+function showsGold() {
+  return document.querySelector('input[name="quality"]:checked').value === 'gold';
+}
+
+function updateQuality(card, unit, useGold, animate = false) {
+  const shown = useGold ? unit.gold : unit.normal;
+  const stats = unit.example ?? shown;
+  card.classList.toggle('is-gold', useGold || unit.nativeGolden);
+  card.querySelector('[data-field="rules"]').textContent = shown.rules;
+  card.querySelector('[data-field="tier"]').textContent = stats.tier + ' 阶';
+  for (const stat of card.querySelectorAll('[data-stat]')) {
+    setCardStat(stat, stats[stat.dataset.stat], animate);
+  }
+}
+
 function fillCard(unit, useGold) {
   const card = controls.template.content.firstElementChild.cloneNode(true);
-  const shown = useGold ? unit.gold : unit.normal;
   card.dataset.unitId = unit.id;
-  card.classList.toggle('is-gold', useGold || unit.nativeGolden);
   const field = key => card.querySelector('[data-field="' + key + '"]');
   field('name').textContent = unit.name;
   field('origin').textContent = unit.origin;
   field('skill').textContent = unit.skill;
-  field('rules').textContent = shown.rules;
   field('intro').textContent = unit.intro;
-  const stats = unit.example ?? shown;
-  field('tier').textContent = stats.tier + ' 阶';
   if (unit.example) {
     const example = field('example');
     example.textContent = '普通组件示例 · ' + unit.example.names.join(' ＋ ');
@@ -44,7 +55,7 @@ function fillCard(unit, useGold) {
     card.querySelector('.art-unavailable').hidden = false;
   }, { once: true });
   image.src = './portraits/' + unit.id + '.jpg';
-  for (const key of ['attack', 'health']) field(key).textContent = stats[key];
+  updateQuality(card, unit, useGold);
   return card;
 }
 
@@ -52,7 +63,7 @@ function render() {
   const search = controls.search.value.trim().toLocaleLowerCase();
   const source = controls.source.value;
   const race = controls.race.value;
-  const useGold = document.querySelector('input[name="quality"]:checked').value === 'gold';
+  const useGold = showsGold();
   const matches = catalog.units.filter(unit =>
     (!source || unit.source === source)
     && (!race || unit.filters.includes(race))
@@ -79,7 +90,12 @@ for (const input of [controls.source, controls.race, controls.search]) {
     render();
   });
 }
-document.querySelector('.quality').addEventListener('change', render);
+document.querySelector('.quality').addEventListener('change', () => {
+  const useGold = showsGold();
+  for (const card of controls.cards.children) {
+    updateQuality(card, unitsById.get(card.dataset.unitId), useGold, true);
+  }
+});
 for (const [button, direction] of [[controls.previous, -1], [controls.next, 1]]) {
   button.addEventListener('click', () => {
     currentPage += direction;

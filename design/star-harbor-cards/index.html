@@ -6,7 +6,9 @@
   <meta name="color-scheme" content="dark">
   <title>星渡港 · 随从图鉴</title>
   <link rel="stylesheet" href="./catalog.css">
+  <link rel="stylesheet" href="./card-stats.css">
   <script defer src="./cards.js"></script>
+  <script defer src="./card-stats.js"></script>
   <script defer src="./catalog.js"></script>
 </head>
 <body>
@@ -43,6 +45,26 @@
           <img loading="lazy" decoding="async" alt="">
           <span class="art-unavailable" hidden>立绘无法载入</span>
           <div class="card-bands"><div class="tribes" data-field="races"></div><span class="tier" data-field="tier"></span></div>
+          <dl class="card-stats">
+            <div class="card-stat card-stat--attack" data-stat="attack">
+              <dt class="sr-only">攻击力</dt>
+              <dd>
+                <svg class="card-stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m8.5 13 9-9L21 3l-1 3.5-9 9M6 12l6 6m-3-3-5 5m-1-1 2 2"/>
+                </svg>
+                <span class="card-stat-value"></span>
+              </dd>
+            </div>
+            <div class="card-stat card-stat--health" data-stat="health">
+              <dt class="sr-only">生命值</dt>
+              <dd>
+                <svg class="card-stat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20.8 8.7c0 4.3-4.3 7.9-8.8 11.3-4.5-3.4-8.8-7-8.8-11.3a4.6 4.6 0 0 1 8.8-2 4.6 4.6 0 0 1 8.8 2Z"/>
+                </svg>
+                <span class="card-stat-value"></span>
+              </dd>
+            </div>
+          </dl>
         </div>
         <div class="card-text">
           <h2 data-field="name"></h2>
@@ -53,10 +75,6 @@
           <p class="intro" data-field="intro"></p>
         </div>
       </div>
-      <dl class="stats">
-        <div class="attack"><dt class="sr-only">攻击</dt><dd data-field="attack"></dd></div>
-        <div class="health"><dt class="sr-only">生命</dt><dd data-field="health"></dd></div>
-      </dl>
     </article>
   </template>
 </body>

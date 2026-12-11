@@ -173,8 +173,8 @@ export function drawHeroEffects(ctx: CanvasRenderingContext2D, source: Point, ta
     }
   }
   ctx.save()
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
+  ctx.lineJoin = 'bevel'
+  ctx.lineCap = 'square'
   ctx.strokeStyle = attack.ink
   if (elapsed < -HERO_TRAVEL_MS) {
     const charge = clamp((elapsed + HERO_TRAVEL_MS + HERO_WINDUP_MS) / HERO_WINDUP_MS)
@@ -182,7 +182,7 @@ export function drawHeroEffects(ctx: CanvasRenderingContext2D, source: Point, ta
     ctx.globalAlpha = 0.17 + charge * 0.66
     ctx.lineWidth = 1.5
     ring(ctx, 0, 0, size * (1.1 - charge * 0.63), size * (0.55 - charge * 0.19), -yaw)
-    ring(ctx, 0, 0, size * (0.29 + charge * 0.27))
+    polygon(ctx, 8, size * (0.29 + charge * 0.27), charge * 0.75)
     for (let i = 0; i < 6; i += 1) {
       const theta = TAU * i / 6 + charge * 1.65
       const radius = size * (1.20 - charge * 0.93)
@@ -224,7 +224,7 @@ export function drawHeroEffects(ctx: CanvasRenderingContext2D, source: Point, ta
     ctx.rotate(direction + (attack.mark === 'weight' || attack.mark === 'sickle' || attack.mark === 'coal' ? progress * TAU : 0))
     ctx.scale(size, size)
     ctx.globalAlpha = 0.98
-    ctx.shadowBlur = 9
+    ctx.shadowBlur = 4
     ctx.shadowColor = attack.ink
     ctx.strokeStyle = attack.light
     ctx.lineWidth = 0.086
@@ -255,11 +255,7 @@ export function drawHeroEffects(ctx: CanvasRenderingContext2D, source: Point, ta
       ctx.translate(x, y)
       ctx.rotate(theta + age * 2)
       ctx.fillStyle = i % 3 ? attack.ink : attack.light
-      ctx.beginPath()
-      ctx.moveTo(chip * 2.3, 0)
-      ctx.lineTo(-chip, chip * 0.72)
-      ctx.lineTo(-chip * 0.54, -chip * 0.85)
-      ctx.fill()
+      ctx.fillRect(-chip, -chip * 0.7, chip * 3, chip * 1.4)
       ctx.restore()
     }
     ctx.globalAlpha = Math.max(0, 0.8 - age * 1.38)

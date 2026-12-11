@@ -3,7 +3,7 @@ import {
   OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createArena, createUnitLights, makeContactShadow, makeRing, PAD_Y, slotCenter } from '../scene/arena'
+import { createHarborArena, createUnitLights, makeContactShadow, makeRing, PAD_Y, slotCenter } from '../scene/arena'
 import type { ArenaTheme } from '../scene/arena-themes'
 import { HERO_FOLLOW_THROUGH_MS, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from '../scene/battle-presentation.ts'
 import { CharacterLibrary, disposeVisualResources } from '../scene/characters.ts'
@@ -13,6 +13,8 @@ import type { EffectAnchor } from '../scene/effect-layer'
 import { heroAttack, heroBlueprint } from '../scene/hero-models.ts'
 import type { HeroAttack } from '../scene/hero-models.ts'
 import { heroStrikeProgress } from '../scene/hero-stage.ts'
+import { heroIllustration, unitPortrait } from '../harbor-content'
+import { PaintedFigure } from '../scene/painted-figure'
 import { arenaDemoEffects, arenaPracticeUnitId, arenaSplashTargets, practiceUnitId, SOURCE, TARGET } from './asset-catalog.ts'
 import type { ArenaDemo, EffectPreview, PreviewAsset } from './asset-catalog.ts'
 
@@ -41,6 +43,7 @@ const arenaTargetHome = slotCenter(4, false)
 const strikeWindupAt = 230
 const strikeAt = 580
 const combatDirection = new Vector3().subVectors(arenaTargetHome, arenaSourceHome).normalize()
+type Figure = Character | PaintedFigure
 
 function walkPosition(position: Vector3, time: number): Vector3 {
   return position.lerpVectors(walkFrom, walkTo, MathUtils.smoothstep(time, walkStart, walkEnd))
@@ -93,11 +96,11 @@ export class AssetPreviewScene {
   private readonly projected = new Vector3()
   private readonly sourceSocket = new Vector3()
   private readonly targetSocket = new Vector3()
-  private arena?: ReturnType<typeof createArena>
+  private arena?: ReturnType<typeof createHarborArena>
   private theme?: ArenaTheme
   private arenaDemo?: ArenaDemo
-  private source?: Character
-  private target?: Character
+  private source?: Figure
+  private target?: Figure
   private sourceId?: string
   private heroProfile?: HeroAttack
   private pose: Pose = 'idle'
@@ -172,13 +175,13 @@ export class AssetPreviewScene {
       this.source = undefined
       this.sourceId = undefined
       this.sourceGroup.visible = false
-      this.source = (asset.type === 'hero' ? this.heroes : this.minions).create(id)
+      this.source = this.createFigure(id, asset.type === 'hero')
       if (this.source) {
         this.sourceGroup.add(this.source.model)
         this.sourceId = id
       }
     }
-    if (this.arenaDemo) this.attachTarget(this.minions.create(practiceUnitId))
+    if (this.arenaDemo) this.attachTarget(this.createFigure(practiceUnitId))
     this.heroProfile = asset.type === 'hero' ? heroAttack(asset.id) : undefined
     this.source?.setGolden(golden)
     this.sourceGroup.visible = !!this.source
@@ -219,9 +222,9 @@ export class AssetPreviewScene {
     if (paired) {
       if (preview.type === 'hero') {
         const id = this.sourceId === 'TB_BaconShop_HERO_01' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
-        this.attachTarget(this.heroes.create(id))
+        this.attachTarget(this.createFigure(id, true))
       } else {
-        this.attachTarget(this.minions.create(preview.model?.unitId ?? practiceUnitId))
+        this.attachTarget(this.createFigure(preview.model?.unitId ?? practiceUnitId))
         this.target?.setGolden(!!preview.model?.golden)
       }
     }
@@ -310,9 +313,14 @@ export class AssetPreviewScene {
 
   private get figureLift(): number { return this.arena ? 0 : standHeight }
 
+  private createFigure(id: string, hero = false): Figure | undefined {
+    const portrait = hero ? heroIllustration(id) : unitPortrait(id)
+    return portrait ? new PaintedFigure(portrait, hero ? 2.57 : undefined) : (hero ? this.heroes : this.minions).create(id)
+  }
+
   private buildEnvironment(theme?: ArenaTheme): void {
     if (theme?.id === this.theme?.id) return
-    const next = theme && createArena(theme)
+    const next = theme && createHarborArena(theme)
     if (this.arena) {
       this.arena.clearReactions()
       this.arena.group.removeFromParent()
@@ -321,14 +329,14 @@ export class AssetPreviewScene {
     this.arena = next
     this.theme = theme
     this.scene.fog = theme ? new Fog(theme.fog, 26, 59) : null
-    this.renderer.setClearColor(theme?.fog ?? 0x000000, theme ? 1 : 0)
+    this.renderer.setClearColor(theme?.fog ?? 0x000000, 0)
     this.camera.far = theme ? 100 : 40
     for (const light of this.lights) light.visible = !theme
     for (const platform of this.platforms) platform.visible = !theme
     if (next) this.scene.add(next.group)
   }
 
-  private attachTarget(target: Character | undefined): void {
+  private attachTarget(target: Figure | undefined): void {
     this.target = target
     if (target) this.targetGroup.add(target.model)
   }
@@ -407,7 +415,7 @@ export class AssetPreviewScene {
   private readonly contextLost = (event: Event) => {
     event.preventDefault()
     this.renderer.domElement.hidden = true
-    this.status.textContent = '3D 渲染暂时中断，正在等待恢复。'
+    this.status.textContent = '画面渲染暂时中断，正在等待恢复。'
     this.status.hidden = false
   }
 
@@ -436,7 +444,7 @@ export class AssetPreviewScene {
       const width = this.arenaDemo === 'aoe' ? 10.2 : this.arenaDemo ? 8.6 : this.target ? 8.3 : 4.4
       halfHeight = Math.max(this.modelHeight * 0.77 + 0.90, width / (2 * aspect))
     } else {
-      const width = (figure: Character | undefined) => {
+      const width = (figure: Figure | undefined) => {
         const size = figure?.bounds.getSize(this.projected)
         return Math.max(standRadius * 2, size ? Math.hypot(size.x, size.z) : 2)
       }
@@ -506,7 +514,7 @@ export class AssetPreviewScene {
     }
   }
 
-  private sampleArenaDemo(source: Character, target: Character, demo: ArenaDemo, seconds: number): void {
+  private sampleArenaDemo(source: Figure, target: Figure, demo: ArenaDemo, seconds: number): void {
     const walking = demo === 'walk' && this.time >= walkStart && this.time < walkEnd
     const striking = demo === 'attack' || demo === 'aoe'
     if (demo === 'walk') walkPosition(this.sourceGroup.position, this.time)
@@ -550,12 +558,16 @@ export class AssetPreviewScene {
 
     const scale = this.height * this.camera.zoom / (this.camera.top - this.camera.bottom)
     this.effects.draw(now, this.time, scale, this.projectEffect)
+    if (!reduced && (this.arenaDemo === 'attack' || this.arenaDemo === 'aoe') && this.time >= strikeAt - 120 && this.time < strikeAt + 200) {
+      this.effects.drawAttack(this.project(arenaSourceHome, 0.84), this.project(this.targetGroup.position, 0.94),
+        (this.time - strikeAt + 120) / 320, scale)
+    }
     if (this.preview?.type !== 'hero' || !this.source || !this.target || !this.heroProfile) return
     const source = this.source.socket('cast', this.sourceSocket)
     const target = this.target.socket('impact', this.targetSocket)
     if (source && target && this.time < heroEffectDuration) {
       this.effects.drawHeroStrike(this.project(source), this.project(target), this.heroProfile, this.time - heroLead, scale,
-        { near: false, seat: 1, name: '目标', amount: 8, health: 22 })
+        { near: false, seat: 1, name: '目标', amount: 8, health: 22 }, this.sourceId)
     } else if (this.time >= heroEffectDuration) this.effects.clear()
   }
 }
