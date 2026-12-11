@@ -1,6 +1,11 @@
 import type { Group } from 'three'
-import { heroArchetype } from './hero-archetypes.ts'
-import { sculptHeroHead } from './hero-heads.ts'
+import { heroAttackProfile } from './hero-archetypes.ts'
+import { heroCreatures } from './hero-creatures.ts'
+import * as dragonSculpts from './hero-dragons.ts'
+import { sculptGear, sculptInsignia } from './hero-gear.ts'
+import { sculptIdentityHead } from './hero-heads.ts'
+import { heroIdentities } from './hero-identities.ts'
+import type { Body, Equipment, HeroIdentity } from './hero-identities.ts'
 import { dressArm, dressHem, dressLeg, dressTorso } from './hero-tailoring.ts'
 import type { HeroStyle } from './hero-tailoring.ts'
 import type { Blueprint, Point, Sculpt } from './sculpt.ts'
@@ -18,39 +23,38 @@ export interface HeroAttack {
   cross: number
   twist: number
 }
-type Palette = readonly [cloth: number, plate: number, trim: number, skin: number, hair: number]
-type Look = readonly [coat: HeroStyle['coat'], width: number, height: number, headTurn: number, palette: Palette, gearColor: number, attack: HeroAttack]
+type Tailoring = readonly [coat: HeroStyle['coat'], width: number, headTurn: number, attack: HeroAttack]
 
 function attack(mark: AttackMark, ink: string, light: string, arc: number, lift: number, cross: number, twist: number): HeroAttack {
   return { mark, ink, light, arc, lift, cross, twist }
 }
 
 const looks = {
-  forgeForeman: ['plate', 0.56, 2.65, 1.12, [0x623127, 0x3d393d, 0xcf8450, 0xb57558, 0x51312a], 0xff733b, attack('crack', '#fa5025', '#ffd28b', 0.06, 0.86, -0.52, 0.22)],
-  mossTracker: ['cloak', 0.36, 2.75, 0.72, [0x335f37, 0x424d31, 0x9eaf57, 0xb5896b, 0x6c4427], 0xc6f877, attack('arrow', '#7fc64b', '#eaff9a', 0.22, 0.32, 0.48, -0.27)],
-  shoalDispatcher: ['tunic', 0.40, 2.55, 1.14, [0x137f83, 0x315c6d, 0xd4b76a, 0x72b494, 0x205c6d], 0x72f3ec, attack('tide', '#179cde', '#b4fdfb', 0.37, 0.49, 0.23, 0.30)],
-  ashBinder: ['robe', 0.40, 2.70, 0.86, [0x542e56, 0x362535, 0xc48a75, 0x9c606e, 0x311e31], 0xf77e96, attack('chain', '#d14679', '#ffbea7', 0.18, 0.18, 0.86, 0.41)],
-  starSmith: ['robe', 0.42, 2.73, 0.86, [0x3a427d, 0x445772, 0xdcab58, 0x9c6a4d, 0x5b493a], 0x9fedff, attack('star', '#70a7ff', '#fff6c2', 0.62, 0.78, 0.17, -0.18)],
-  towerGuard: ['plate', 0.51, 2.55, 1.03, [0x3d5277, 0xc1bdac, 0xbc9b68, 0xa56e50, 0x4e3e33], 0xb3dcff, attack('shield', '#659ad9', '#ebfaff', 0.02, -0.06, 0.24, -0.28)],
-  shieldWeaver: ['cloak', 0.36, 2.66, 0.74, [0x695587, 0x344b6b, 0x9aaede, 0xcea184, 0x54495f], 0xb1caff, attack('weave', '#a082ed', '#e9e7ff', 0.42, 0.57, -0.41, -0.37)],
-  warehouseBroker: ['tunic', 0.46, 2.49, 1.04, [0x965943, 0x5d493b, 0xd5a65a, 0x9c6650, 0x4c3126], 0xf4ba69, attack('crate', '#ce8744', '#ffe1a4', 0.48, 0.15, 0.16, 0.21)],
-  fogGuide: ['cloak', 0.34, 2.73, 0.79, [0x41465b, 0x355057, 0x91ada2, 0x9c8c81, 0x465153], 0xcdf5dc, attack('raven', '#7b9cb2', '#ddfee5', 0.60, 0.30, -0.82, 0.35)],
-  copperAppraiser: ['tunic', 0.53, 2.58, 1.11, [0x345967, 0x765544, 0xd59757, 0x98644c, 0x513731], 0xffbb74, attack('weight', '#ca8251', '#ffe0a4', 0.54, 0.22, 0.99, -0.54)],
-  alleyKeeper: ['robe', 0.47, 2.54, 1.17, [0x713e47, 0x3c435e, 0xcd9d64, 0xad7459, 0x4d292c], 0xf5ba92, attack('gate', '#bd6468', '#ffe0b8', 0.12, 0.22, -0.38, 0.16)],
-  wellProspector: ['plate', 0.43, 2.58, 1.02, [0x574638, 0x4c6067, 0xac8564, 0xa37658, 0x624837], 0x71e5ff, attack('crystal', '#28bddc', '#c8fcff', 0.78, 0.72, -0.67, 0.43)],
-  stoneMayor: ['plate', 0.64, 2.73, 1.29, [0x57534f, 0x6a716d, 0xbaa875, 0x998e76, 0x5d625c], 0xecce8b, attack('rock', '#a98c6c', '#ffe4ac', 0.29, 0.92, 0.33, -0.44)],
-  emberAccountant: ['robe', 0.35, 2.62, 0.74, [0x6b3638, 0x482e34, 0xbb704c, 0xd09672, 0x63373a], 0xffa254, attack('spear', '#fb6d28', '#ffe093', 0.20, 0.51, 0.72, 0.19)],
-  bellOverseer: ['tunic', 0.53, 2.68, 1.00, [0x47585e, 0x6b4d3c, 0xd09b59, 0xbca080, 0x77533a], 0xebd790, attack('bell', '#d5aa52', '#fff2b3', 0.04, 0.24, -0.57, -0.32)],
-  greenApprentice: ['tunic', 0.34, 2.42, 0.81, [0x4b6662, 0x4f4939, 0xc2996d, 0xc78c6e, 0x7f412a], 0x9bf784, attack('crucible', '#55db65', '#dcff9b', 0.70, 0.87, 0.52, 0.34)],
-  granaryClerk: ['tunic', 0.42, 2.51, 0.88, [0x807343, 0x464d35, 0xd5ab57, 0xb98a61, 0x664131], 0xf4df87, attack('sickle', '#edac39', '#fff1a2', 0.45, 0.31, -0.92, 0.53)],
-  frostPainter: ['cloak', 0.34, 2.74, 0.77, [0x577599, 0x8aa4bd, 0xb9dee6, 0xc6b5c0, 0xe0e6ee], 0xaaffff, attack('frost', '#68c9f4', '#e6fcff', 0.38, 0.35, 0.95, -0.24)],
-  rampartWarden: ['plate', 0.59, 2.57, 1.02, [0x65464b, 0x565364, 0xb79a79, 0xa77f66, 0x58413c], 0xe9c18a, attack('pillar', '#b79a92', '#ffe9c6', 0.00, 0.96, -0.21, 0.12)],
-  dragonScribe: ['robe', 0.38, 2.73, 0.85, [0x4b4568, 0x41404a, 0xb49878, 0x8e7d75, 0x493641], 0xcba8ff, attack('dragon', '#9b63df', '#e9d1ff', 0.83, 0.52, -0.47, -0.43)],
-  duskTamer: ['cloak', 0.45, 2.68, 0.84, [0x51456f, 0x44535e, 0xb3b39c, 0xa97d70, 0x51577d], 0xbefcef, attack('spirit', '#64cbbf', '#e8fff5', 0.54, 0.64, 0.38, 0.32)],
-  sparkSalvager: ['tunic', 0.47, 2.50, 1.18, [0x53424c, 0x433537, 0xbe744e, 0x876456, 0x574141], 0xff9257, attack('coal', '#fa612e', '#ffdf9c', 0.61, 0.59, -0.86, -0.45)],
-  twinRingSmith: ['plate', 0.56, 2.56, 0.99, [0x474365, 0x59727b, 0xd2a774, 0x9f775f, 0x3b313a], 0xc2efff, attack('rings', '#68c5cc', '#ffe2a9', 0.28, 0.38, 0.83, 0.46)],
-  rainMerchant: ['cloak', 0.37, 2.60, 0.78, [0x406474, 0x314968, 0x9fafb1, 0xbf907f, 0x543c46], 0x92e9ff, attack('rain', '#43add6', '#d8f9ff', 0.49, 0.99, 0.55, -0.22)],
-} satisfies Record<string, Look>
+  forgeForeman: ['plate', 0.56, 1.12, attack('crack', '#fa5025', '#ffd28b', 0.06, 0.86, -0.52, 0.22)],
+  mossTracker: ['cloak', 0.36, 0.72, attack('arrow', '#7fc64b', '#eaff9a', 0.22, 0.32, 0.48, -0.27)],
+  shoalDispatcher: ['tunic', 0.40, 1.14, attack('tide', '#179cde', '#b4fdfb', 0.37, 0.49, 0.23, 0.30)],
+  ashBinder: ['robe', 0.40, 0.86, attack('chain', '#d14679', '#ffbea7', 0.18, 0.18, 0.86, 0.41)],
+  starSmith: ['robe', 0.42, 0.86, attack('star', '#70a7ff', '#fff6c2', 0.62, 0.78, 0.17, -0.18)],
+  towerGuard: ['plate', 0.51, 1.03, attack('shield', '#659ad9', '#ebfaff', 0.02, -0.06, 0.24, -0.28)],
+  shieldWeaver: ['cloak', 0.36, 0.74, attack('weave', '#a082ed', '#e9e7ff', 0.42, 0.57, -0.41, -0.37)],
+  warehouseBroker: ['tunic', 0.46, 1.04, attack('crate', '#ce8744', '#ffe1a4', 0.48, 0.15, 0.16, 0.21)],
+  fogGuide: ['cloak', 0.34, 0.79, attack('raven', '#7b9cb2', '#ddfee5', 0.60, 0.30, -0.82, 0.35)],
+  copperAppraiser: ['tunic', 0.53, 1.11, attack('weight', '#ca8251', '#ffe0a4', 0.54, 0.22, 0.99, -0.54)],
+  alleyKeeper: ['robe', 0.47, 1.17, attack('gate', '#bd6468', '#ffe0b8', 0.12, 0.22, -0.38, 0.16)],
+  wellProspector: ['plate', 0.43, 1.02, attack('crystal', '#28bddc', '#c8fcff', 0.78, 0.72, -0.67, 0.43)],
+  stoneMayor: ['plate', 0.64, 1.29, attack('rock', '#a98c6c', '#ffe4ac', 0.29, 0.92, 0.33, -0.44)],
+  emberAccountant: ['robe', 0.35, 0.74, attack('spear', '#fb6d28', '#ffe093', 0.20, 0.51, 0.72, 0.19)],
+  bellOverseer: ['tunic', 0.53, 1.00, attack('bell', '#d5aa52', '#fff2b3', 0.04, 0.24, -0.57, -0.32)],
+  greenApprentice: ['tunic', 0.34, 0.81, attack('crucible', '#55db65', '#dcff9b', 0.70, 0.87, 0.52, 0.34)],
+  granaryClerk: ['tunic', 0.42, 0.88, attack('sickle', '#edac39', '#fff1a2', 0.45, 0.31, -0.92, 0.53)],
+  frostPainter: ['cloak', 0.34, 0.77, attack('frost', '#68c9f4', '#e6fcff', 0.38, 0.35, 0.95, -0.24)],
+  rampartWarden: ['plate', 0.59, 1.02, attack('pillar', '#b79a92', '#ffe9c6', 0.00, 0.96, -0.21, 0.12)],
+  dragonScribe: ['robe', 0.38, 0.85, attack('dragon', '#9b63df', '#e9d1ff', 0.83, 0.52, -0.47, -0.43)],
+  duskTamer: ['cloak', 0.45, 0.84, attack('spirit', '#64cbbf', '#e8fff5', 0.54, 0.64, 0.38, 0.32)],
+  sparkSalvager: ['tunic', 0.47, 1.18, attack('coal', '#fa612e', '#ffdf9c', 0.61, 0.59, -0.86, -0.45)],
+  twinRingSmith: ['plate', 0.56, 0.99, attack('rings', '#68c5cc', '#ffe2a9', 0.28, 0.38, 0.83, 0.46)],
+  rainMerchant: ['cloak', 0.37, 0.78, attack('rain', '#43add6', '#d8f9ff', 0.49, 0.99, 0.55, -0.22)],
+} satisfies Record<string, Tailoring>
 
 export type HeroModelId = keyof typeof looks
 
@@ -386,48 +390,128 @@ function equipment(s: Sculpt, g: Group, id: HeroModelId, style: HeroStyle): Poin
   }
 }
 
-function sculpture(s: Sculpt, id: HeroModelId, look: Look) {
-  const [coat, width, , headTurn, [cloth, plate, trim, skin, hair], light] = look
-  const style: HeroStyle = { coat, width, cloth, plate, trim, skin, hair, light }
-  const hip = s.group(s.root, [0, 0.81, 0])
-  const torso = s.group(hip, [0, 0.31, 0])
-  const waist = width * 0.66
-  dressTorso(s, torso, id, style)
+export const heroAttackProfiles: ReadonlyMap<HeroModelId, HeroAttack> = new Map(
+  (Object.keys(looks) as HeroModelId[]).map(id => [id, looks[id][3]]),
+)
 
-  for (const side of sides) {
-    const leg = s.joint(hip, 'leg', [side * waist * 0.59, -0.03, 0], side, [0, 0, side * 0.11])
-    dressLeg(s, leg, id, style, side)
-
-    const arm = s.joint(torso, 'arm', [side * width * 0.86, 0.15, 0], side, [0, 0, side * 0.12])
-    const hand = s.group(arm, [side * 0.133, -0.367, 0.267])
-    dressArm(s, arm, hand, id, style, side)
-    if (side === 1) {
-      const gear = s.group(hand, [0.013, -0.017, 0.042], toolRotation[id] ?? [-0.15, 0.17, -0.16])
-      if (id === 'wellProspector') gear.scale.y = 0.94
-      s.socket(gear, 'cast', equipment(s, gear, id, style))
-    }
-
-    const hanging = coat === 'robe' || coat === 'cloak'
-    const flap = s.joint(hip, 'crest', [side * waist * 0.62, 0.058, hanging ? -0.185 : 0.195], side)
-    dressHem(s, flap, id, style, side)
-  }
-  if (id === 'warehouseBroker') crate(s, s.group(torso, [0, 0.03, -0.301], [0, Math.PI, 0.14]), trim, light)
-  const head = s.joint(torso, 'head', [0, 0.475, 0.026], 0, [0, (headTurn - 1) * 0.30, 0])
-  sculptHeroHead(s, head, id, style)
-  s.socket(torso, 'impact', [0, 0.142, id === 'rampartWarden' ? 0.39 : 0.288])
+type Stature = readonly [height: number, width: number, legs: number, torsoScale: number, shoulder: number, headScale: number]
+const statures: Record<Body, Stature> = {
+  human: [2.55, 1.00, 1.00, 1.00, 1.00, 1.03], elf: [2.72, 0.87, 1.12, 1.04, 0.93, 1.02],
+  draenei: [2.69, 1.03, 1.11, 1.02, 1.06, 1.08], dwarf: [2.17, 1.16, 0.71, 1.04, 1.02, 1.15],
+  gnome: [1.95, 0.92, 0.66, 0.83, 0.94, 1.26], goblin: [2.06, 0.97, 0.72, 0.87, 0.96, 1.23],
+  orc: [2.67, 1.09, 0.94, 1.09, 1.10, 1.07], troll: [2.65, 0.90, 1.09, 1.11, 1.05, 1.06],
+  tauren: [2.72, 1.14, 0.93, 1.14, 1.12, 1.08], boar: [2.60, 1.18, 0.78, 1.04, 1.10, 1.08],
+  panda: [2.42, 1.28, 0.73, 1.15, 1.03, 1.18], murloc: [2.09, 1.00, 0.64, 0.84, 1.03, 1.26],
+  naga: [2.65, 0.93, 1.00, 1.04, 1.07, 1.08], kobold: [2.16, 1.04, 0.72, 0.92, 0.94, 1.12],
+  fox: [2.20, 0.97, 0.81, 0.96, 0.97, 1.13], undead: [2.65, 1.00, 1.06, 1.01, 0.98, 1.03],
+  demon: [2.73, 1.03, 1.08, 1.13, 1.08, 1.07], ethereal: [2.67, 1.05, 1.04, 1.00, 0.98, 1.05],
+  flame: [2.12, 1.09, 0.86, 0.86, 1.00, 1.17],
 }
 
-const modelIds = Object.keys(looks) as HeroModelId[]
-export const heroBlueprints = new Map<HeroModelId, Blueprint & { attack: HeroAttack }>(modelIds.map(id => {
-  const look = looks[id]
-  return [id, { height: look[2], span: 2.34, motion: 'stride', build: sculpt => sculpture(sculpt, id, look), attack: look[6] }]
-}))
+function usesArchetypeEquipment(gear: Equipment): gear is HeroModelId {
+  return Object.hasOwn(looks, gear)
+}
 
-export function heroBlueprint(id: string) {
-  const model = heroArchetype(id)
-  return model && heroBlueprints.get(model)
+function officialHero(s: Sculpt, identity: HeroIdentity): void {
+  const [body, cut, headdress, primary, [cloth, plate, trim, skin, hair, light], offhand, insignia] = identity
+  const [height, girth, legs, torsoScale, shoulder, headScale] = statures[body]
+  const [coat, width, headTurn] = looks[cut]
+  const style: HeroStyle = { coat, width: width * girth, cloth, plate, trim, skin, hair, light }
+  const hipHeight = body === 'naga' ? 0.83 : 0.79 * legs
+  const hip = s.group(s.root, [0, hipHeight, 0])
+  const torso = s.group(hip, [0, 0.302 * torsoScale, 0], [body === 'troll' || body === 'boar' ? 0.12 : 0, 0, 0])
+  torso.scale.y = torsoScale
+  const waist = style.width * 0.67
+  const floating = body === 'ethereal' || body === 'flame'
+  dressTorso(s, torso, cut, style)
+
+  if (body === 'naga') {
+    const tail = s.joint(hip, 'tail', [0, 0.014, 0])
+    const path: readonly Point[] = [[0, 0, 0], [-0.039, -0.298, -0.029], [-0.13, -0.53, -0.22],
+      [0.022, -0.62, -0.49], [0.348, -0.623, -0.48], [0.525, -0.578, -0.262], [0.601, -0.448, -0.11]]
+    s.tube(tail, skin, path, [0.24, 0.235, 0.211, 0.175, 0.126, 0.076, 0.012], 'hide')
+    s.tube(tail, plate, [[0, -0.052, -0.163], [-0.099, -0.32, -0.207], [-0.13, -0.473, -0.379],
+      [0.022, -0.556, -0.609], [0.348, -0.527, -0.534], [0.525, -0.504, -0.288]], [0.043, 0.044, 0.052, 0.044, 0.037, 0.01], 'metal')
+    for (let i = 1; i <= 4; i += 1) {
+      const [x, y, z] = path[i]
+      s.facet(tail, trim, [x, y + 0.016, z + 0.19 - i * 0.021], [0.112 - i * 0.014, 0.055, 0.031], [0, i * 0.22, -0.08], 'trim')
+    }
+    s.relief(tail, plate, [[-0.139, -0.067], [0.057, -0.013], [0.215, 0.212], [0.147, 0.314], [0.012, 0.096]],
+      0.046, path[path.length - 1], [-0.05, -0.59, 0.18], 'hide')
+  } else if (floating) {
+    const tail = s.joint(hip, 'tail', [0, 0.02, 0])
+    s.tube(tail, body === 'flame' ? light : cloth, [[0, 0.01, 0], [0.017, -0.236, -0.019], [-0.088, -0.391, -0.144],
+      [0.062, -0.526, -0.272]], [waist * 0.83, waist * 0.74, waist * 0.49, 0.022], body === 'flame' ? 'glow' : 'cloth')
+  } else {
+    for (const side of sides) {
+      const foot = s.joint(hip, 'leg', [side * waist * 0.59, -0.023, side * (body === 'orc' ? 0.073 : 0.033)],
+        side, [-side * 0.072, side * 0.13, side * 0.105])
+      foot.scale.y = legs
+      dressLeg(s, foot, cut, style, side)
+      if (body === 'tauren' || body === 'draenei' || body === 'boar') {
+        for (const toe of sides) s.bevel(foot, hair, [side * 0.033 + toe * 0.057, -0.716, 0.251],
+          [0.106, 0.103, 0.177], [0.10, toe * 0.083, 0], 'hide')
+      }
+    }
+  }
+  if (body === 'fox' || body === 'murloc') {
+    const tail = s.joint(hip, 'tail', [0, -0.071, -0.173])
+    s.tube(tail, skin, [[0, 0, 0], [0.11, -0.074, -0.20], [0.291, 0.056, -0.414], [0.326, 0.151, -0.52]],
+      body === 'fox' ? [0.074, 0.146, 0.125, 0.036] : [0.073, 0.052, 0.032, 0.008], 'hide')
+    if (body === 'fox') s.ellipsoid(tail, hair, [0.316, 0.107, -0.467], [0.093, 0.102, 0.111], [-0.42, 0.16, 0], 'hide')
+  }
+
+  for (const side of sides) {
+    const arm = s.joint(torso, 'arm', [side * style.width * 0.86, 0.154, side * -0.022], side,
+      [side === 1 && offhand ? -0.14 : -0.034, -side * 0.091, side * (shoulder - 0.84)])
+    arm.scale.set(shoulder, 0.92 + (torsoScale - 0.85) * 0.31, shoulder)
+    const hand = s.group(arm, [side * 0.133, -0.367, 0.267])
+    dressArm(s, arm, hand, cut, style, side)
+    const item = side === 1 ? primary : offhand
+    if (item) {
+      const long = item === 'glaive' || item === 'runeSword' || item === 'rifle' || item === 'cannon'
+      const shared = usesArchetypeEquipment(item)
+      const rotation = (shared ? toolRotation[item] : undefined) ?? [long ? -0.34 : -0.08, side * 0.13, side * (long ? -0.42 : -0.21)]
+      const held = s.group(hand, [side * 0.022, -0.013, 0.048], rotation)
+      const size = (side === -1 ? 0.75 : 1) * (height < 2.20 ? 0.89 : 1)
+      held.scale.setScalar(size)
+      const cast = shared ? equipment(s, held, item, style) : sculptGear(s, held, item, style)
+      if (side === 1) s.socket(held, 'cast', cast)
+    }
+    const flap = s.joint(hip, 'crest', [side * waist * 0.62, 0.046, coat === 'robe' || coat === 'cloak' ? -0.207 : 0.198], side)
+    flap.scale.y = (body === 'naga' ? 0.6 : legs) * (floating ? 0.82 : 1)
+    dressHem(s, flap, cut, style, side)
+  }
+  if (insignia) sculptInsignia(s, torso, insignia, style)
+  const head = s.joint(torso, 'head', [0, 0.476, 0.028], 0, [0.018, (headTurn - 1) * 0.35, -0.03])
+  head.scale.setScalar(headScale)
+  sculptIdentityHead(s, head, body, headdress, style)
+  s.socket(head, 'portrait', [0, 0.113, 0.063])
+  s.socket(torso, 'impact', [0, 0.113, 0.318])
+}
+
+const figures = new Map<string, Blueprint>(Object.entries(heroCreatures))
+for (const [id, identity] of Object.entries(heroIdentities)) {
+  if (figures.has(id)) throw new Error(`Two hero models use ${id}`)
+  const [body] = identity
+  figures.set(id, { height: statures[body][0], span: 2.40,
+    motion: body === 'naga' ? 'slither' : body === 'ethereal' || body === 'flame' ? 'hover' : 'stride',
+    lift: body === 'ethereal' || body === 'flame' ? 0.11 : 0,
+    build: sculpt => officialHero(sculpt, identity) })
+}
+
+export function heroBlueprint(id: string): Blueprint | undefined {
+  return figures.get(id)
+}
+
+export function heroModelSource(id: string): string | undefined {
+  if (Object.hasOwn(heroIdentities, id)) return 'hero-identities'
+  const creature = Object.hasOwn(heroCreatures, id) ? heroCreatures[id] : undefined
+  if (creature) return Object.values(dragonSculpts).includes(creature.build) ? 'hero-dragons' : 'hero-creatures'
+  return undefined
 }
 
 export function heroAttack(id: string): HeroAttack {
-  return heroBlueprint(id)?.attack ?? looks.towerGuard[6]
+  const profile = heroAttackProfile(id)
+  return profile ? looks[profile][3] : looks.towerGuard[3]
 }

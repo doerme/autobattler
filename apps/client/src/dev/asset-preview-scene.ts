@@ -9,7 +9,6 @@ import { CharacterLibrary, disposeVisualResources } from '../scene/characters.ts
 import type { Character, Pose } from '../scene/characters.ts'
 import { EffectLayer } from '../scene/effect-layer'
 import type { EffectAnchor } from '../scene/effect-layer'
-import { heroArchetype } from '../scene/hero-archetypes.ts'
 import { heroAttack, heroBlueprint } from '../scene/hero-models.ts'
 import type { HeroAttack } from '../scene/hero-models.ts'
 import { heroStrikeProgress } from '../scene/hero-stage.ts'
@@ -162,8 +161,7 @@ export class AssetPreviewScene {
     const paired = preview.type === 'hero' || preview.effect.targets.some(target => target.id === TARGET)
     if (paired) {
       if (preview.type === 'hero') {
-        const source = this.sourceId && heroArchetype(this.sourceId)
-        const id = source === 'towerGuard' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
+        const id = this.sourceId === 'TB_BaconShop_HERO_01' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
         this.target = this.heroes.create(id)
       } else {
         this.target = this.minions.create(preview.model?.unitId ?? practiceUnitId)
@@ -286,9 +284,12 @@ export class AssetPreviewScene {
   private fitCamera(): void {
     if (!this.width || !this.height) return
     const aspect = this.width / this.height
-    const size = this.source?.bounds.getSize(this.projected)
-    const modelWidth = size ? Math.hypot(size.x, size.z) : 2
-    const objectWidth = this.target ? pairedOffset * 2 + standRadius * 2 + 0.60 : Math.max(2.6, modelWidth + 0.65)
+    const width = (figure: Character | undefined) => {
+      const size = figure?.bounds.getSize(this.projected)
+      return Math.max(standRadius * 2, size ? Math.hypot(size.x, size.z) : 2)
+    }
+    const objectWidth = this.target ? (pairedOffset + Math.max(width(this.source), width(this.target)) / 2) * 2 + 0.65
+      : Math.max(2.6, width(this.source) + 0.65)
     const halfHeight = Math.max(this.modelHeight * 0.67 + 0.49, objectWidth / (2 * aspect))
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect

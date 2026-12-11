@@ -367,7 +367,7 @@ button:disabled { cursor: default; }
   content: '';
 }
 .hero-card-model::after { inset-block-start: 13%; width: min(64%, 187px); border-style: dashed; opacity: .65; }
-.hero-card-model > .hero-portrait { position: relative; z-index: 1; width: auto; height: 96%; max-width: 100%; aspect-ratio: 164 / 176; }
+.hero-card-model > .hero-portrait { position: relative; z-index: 1; width: auto; height: 96%; max-width: 100%; aspect-ratio: 1; }
 .hero-card-model[data-model] > .hero-portrait { visibility: hidden; }
 .hero-card-copy { display: grid; align-content: start; justify-items: start; gap: 7px; min-width: 0; padding: 10px 10px 13px; }
 .hero-card-copy strong { color: #fff1da; font: 750 clamp(20px, 2.25vw, 30px)/1.2 var(--display); letter-spacing: .05em; overflow-wrap: anywhere; }
@@ -389,7 +389,7 @@ button:disabled { cursor: default; }
 .hero-seats .icon { --icon-size: 13px; }
 .hero-seats strong { color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
 .hero-seats small { font-size: 11px; white-space: nowrap; }
-.hero-portrait[data-portrait] { background-image: url('./assets/hero-portraits.webp'); background-size: 600% 400%; background-repeat: no-repeat; }
+.hero-portrait[data-portrait] { background-repeat: no-repeat; }
 
 /* Match controls and standings */
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(246px, 283px); align-items: start; gap: 13px; }

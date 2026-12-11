@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { CONTENT_VERSION, economy, heroRoster } from '@autobattler/content'
 import { BOARD_SIZE, MAX_PLAYERS, PROTOCOL_VERSION, snapshotSchema } from '@autobattler/protocol'
@@ -8,60 +9,51 @@ import { battleImpact, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WIND
   resolvedBattleBoards } from './battle-presentation.ts'
 import { CharacterLibrary } from './characters.ts'
 import { drawHeroEffects } from './hero-effects.ts'
-import { heroAttack, heroBlueprint, heroBlueprints } from './hero-models.ts'
+import { heroAttack, heroAttackProfiles, heroBlueprint } from './hero-models.ts'
+import portraits from '../assets/hero-portraits.json' with { type: 'json' }
 
-test('hero archetypes have distinct, fitted meshes and articulated attack and impact sockets', () => {
-  const library = new CharacterLibrary(heroBlueprints)
-  const signatures = new Set<string>()
-  try {
-    for (const [id, { attack }] of heroBlueprints) {
-      const model = library.create(id)
-      assert.ok(model, id)
-      const size = model.bounds.getSize(new Vector3())
-      assert.ok(size.toArray().every(value => Number.isFinite(value) && value > 0.5), id)
-      const meshCounts: number[] = []
-      model.model.traverse(object => {
-        if (!(object instanceof Mesh)) return
-        const { index, attributes } = object.geometry
-        assert.ok(attributes.position.array.every(Number.isFinite), id)
-        assert.ok(attributes.normal.array.every(Number.isFinite), id)
-        meshCounts.push((index?.count ?? attributes.position.count) / 3)
-      })
-      assert.ok(meshCounts.length >= 16 && meshCounts.length <= 38, id)
-      assert.ok(meshCounts.reduce((sum, count) => sum + count, 0) >= 18_000, id)
-      signatures.add(meshCounts.join(','))
-      const cast = model.socket('cast', new Vector3())
-      const impact = model.socket('impact', new Vector3())
-      assert.ok(cast && impact && cast.distanceTo(impact) > 0.1, id)
-      model.sample('attack', 0.44, 0, attack)
-      assert.ok(cast.distanceTo(model.socket('cast', new Vector3())!) > 0.08, id)
-      model.sample('hit', 0.5, 0)
-      assert.ok(impact.distanceTo(model.socket('impact', new Vector3())!) > 0.01, id)
-      model.sample('death', 1, 0)
-      model.model.updateMatrixWorld(true)
-      assert.ok(model.socket('impact', new Vector3())?.toArray().every(Number.isFinite), id)
-      model.dispose()
-    }
-    assert.equal(signatures.size, heroBlueprints.size)
-  } finally {
-    library.dispose()
-  }
-})
-
-test('official heroes resolve their figures and attack profiles under their card IDs', () => {
+test('official heroes resolve distinct figures, portraits and moving attack sockets under their card IDs', () => {
   assert.equal(heroAttack('BG25_HERO_105').mark, 'rock')
   assert.equal(heroAttack('TB_BaconShop_HERO_01').mark, 'shield')
-  assert.notEqual(heroBlueprint('BG25_HERO_105'), heroBlueprint('TB_BaconShop_HERO_01'))
+  assert.equal(heroBlueprint('unknown-hero'), undefined)
+  assert.deepEqual(portraits.ids, heroRoster.map(hero => hero.id))
   const library = new CharacterLibrary(heroBlueprint)
+  const figures = new Map<string, string>()
   try {
     for (const hero of heroRoster) {
       const figure = library.create(hero.id)
       assert.ok(figure, hero.id)
-      assert.ok(figure.bounds.getSize(new Vector3()).toArray().every(n => Number.isFinite(n) && n > 0), hero.id)
+      const { x, y, z } = figure.bounds.getSize(new Vector3())
+      assert.ok([x, y, z].every(n => Number.isFinite(n) && n > 0.4), hero.id)
+      assert.ok(Math.max(x, z) <= 2.51 && y <= 2.76, `${hero.id} exceeds board size`)
+      const shape = createHash('sha256')
+      figure.model.updateMatrixWorld(true)
+      figure.model.traverse(object => {
+        if (!(object instanceof Mesh)) return
+        const vertices = object.geometry.getAttribute('position').array
+        assert.ok(vertices.every(Number.isFinite), hero.id)
+        assert.ok(object.geometry.getAttribute('normal').array.every(Number.isFinite), hero.id)
+        shape.update(Buffer.from(vertices.buffer, vertices.byteOffset, vertices.byteLength))
+        shape.update(JSON.stringify(object.matrixWorld.elements))
+      })
+      const signature = shape.digest('hex')
+      assert.equal(figures.get(signature), undefined, `${hero.id} shares its geometry with ${figures.get(signature)}`)
+      figures.set(signature, hero.id)
+      const start = figure.socket('cast', new Vector3())
+      const impact = figure.socket('impact', new Vector3())
+      assert.ok(start && impact && start.distanceTo(impact) > 0.1, hero.id)
+      const portrait = figure.model.getObjectByName('portrait')?.getWorldPosition(new Vector3())
+      assert.ok(portrait?.toArray().every(Number.isFinite), `${hero.id} portrait`)
       figure.sample('attack', 0.44, 0, heroAttack(hero.id))
+      const cast = figure.socket('cast', new Vector3())
+      assert.ok(cast && cast.distanceTo(start) > 0.03, `${hero.id} cast socket does not move`)
       for (const socket of ['cast', 'impact'] as const) {
         assert.ok(figure.socket(socket, new Vector3())?.toArray().every(Number.isFinite), `${hero.id} ${socket}`)
       }
+      figure.sample('hit', 0.5, 0)
+      assert.ok(impact.distanceTo(figure.socket('impact', new Vector3())!) > 0.01, hero.id)
+      figure.sample('death', 1, 0)
+      assert.ok(figure.socket('impact', new Vector3())?.toArray().every(Number.isFinite), hero.id)
       figure.dispose()
     }
   } finally {
@@ -69,11 +61,11 @@ test('official heroes resolve their figures and attack profiles under their card
   }
 })
 
-test('each hero archetype renders a distinct finite attack across the charge, flight and hit cues', () => {
+test('each hero attack profile renders distinct finite effects across the charge, flight and hit cues', () => {
   const signatures = new Set<string>()
   const origin = { x: 80, y: 290 }
   const end = { x: 540, y: 115 }
-  for (const [id, { attack }] of heroBlueprints) {
+  for (const [id, attack] of heroAttackProfiles) {
     const strokes: unknown[][] = []
     const context = new Proxy({}, {
       get(_object, name) {
@@ -91,7 +83,7 @@ test('each hero archetype renders a distinct finite attack across the charge, fl
     assert.ok(strokes.length > 150, id)
     signatures.add(JSON.stringify(strokes))
   }
-  assert.equal(signatures.size, heroBlueprints.size)
+  assert.equal(signatures.size, heroAttackProfiles.size)
 })
 
 const board = Array<null>(BOARD_SIZE).fill(null)

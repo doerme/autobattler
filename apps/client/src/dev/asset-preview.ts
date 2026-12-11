@@ -1,7 +1,7 @@
 import { minionRaces } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
-import { heroBlueprint } from '../scene/hero-models.ts'
+import { heroBlueprint, heroModelSource } from '../scene/hero-models.ts'
 import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.ts'
 import type { Pose } from '../scene/characters.ts'
 import type { Motion } from '../scene/sculpt.ts'
@@ -23,7 +23,7 @@ const raceFilters = ['NONE', ...minionRaces, 'ALL'] as const
 const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitions]) =>
   Object.keys(definitions).map(id => [id, file])))
 const sources = import.meta.glob<string>([
-  '../scene/models/*.ts', '../scene/hero-models.ts', '../scene/hero-effects.ts', '../unit-effects.ts',
+  '../scene/models/*.ts', '../scene/hero-{identities,creatures,dragons,effects}.ts', '../unit-effects.ts',
   '../../../../packages/content/src/season3-{heroes,recruits,non-shop}.json',
 ], { query: '?raw', import: 'default' })
 
@@ -223,9 +223,9 @@ function renderSelection(): void {
   const description = unit ? (isGolden ? asset.goldenText ?? asset.text : asset.text) : asset.description
   dom.description.textContent = description
   dom.description.hidden = !description
-  const modelFile = modelFiles.get(unitModelId(asset.id) ?? '')
-  dom.modelSource.hidden = unit && !modelFile
-  dom.modelSource.onclick = () => void showSource(unit ? `../scene/models/${modelFile}.ts` : '../scene/hero-models.ts')
+  const modelFile = unit ? modelFiles.get(unitModelId(asset.id) ?? '') : heroModelSource(asset.id)
+  dom.modelSource.hidden = !modelFile
+  dom.modelSource.onclick = modelFile ? () => void showSource(`../scene/${unit ? 'models/' : ''}${modelFile}.ts`) : null
   dom.effectSource.onclick = () => void showSource(unit ? '../unit-effects.ts' : '../scene/hero-effects.ts')
   const file = unit ? (asset.token || asset.buddy ? 'season3-non-shop.json' : 'season3-recruits.json') : 'season3-heroes.json'
   dom.dataSource.onclick = () => void showSource(`../../../../packages/content/src/${file}`)

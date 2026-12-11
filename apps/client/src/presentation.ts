@@ -1,8 +1,8 @@
 import { hasRace, unitRaces, units } from '@autobattler/content'
 import type { HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
-import { heroArchetype } from './scene/hero-archetypes.ts'
-import type { HeroModelId } from './scene/hero-models.ts'
+import heroPortraits from './assets/hero-portraits.webp'
+import heroPortraitIndex from './assets/hero-portraits.json'
 
 export const raceNames: Record<Race, string> = {
   NONE: '中立', BEAST: '野兽', DEMON: '恶魔', DRAGON: '龙', ELEMENTAL: '元素', MECHANICAL: '机械',
@@ -46,25 +46,25 @@ export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost
   return cost === undefined ? name : `${name} · ${cost} 金币`
 }
 
-const portraitColumns = 6
-const portraitRows = 4
-// Sprite cells in row order in assets/hero-portraits.webp.
-const portraits: readonly HeroModelId[] = [
-  'forgeForeman', 'mossTracker', 'shoalDispatcher', 'ashBinder', 'starSmith', 'towerGuard',
-  'shieldWeaver', 'warehouseBroker', 'fogGuide', 'copperAppraiser', 'alleyKeeper', 'wellProspector',
-  'stoneMayor', 'emberAccountant', 'bellOverseer', 'greenApprentice', 'granaryClerk', 'frostPainter',
-  'rampartWarden', 'dragonScribe', 'duskTamer', 'sparkSalvager', 'twinRingSmith', 'rainMerchant',
-]
-const portraitIndex = new Map<HeroModelId, number>(portraits.map((id, index) => [id, index]))
+const { columns, ids } = heroPortraitIndex
+const rows = Math.ceil(ids.length / columns)
+const portraitIndex = new Map(ids.map((id, index) => [id, index]))
 
-export function setHeroPortrait(element: HTMLElement, id?: string): void {
-  const model = id && heroArchetype(id)
-  const index = model ? portraitIndex.get(model) : undefined
-  element.toggleAttribute('data-portrait', index !== undefined)
-  if (index === undefined) return
-  const x = (index % portraitColumns) / (portraitColumns - 1)
-  const y = Math.floor(index / portraitColumns) / (portraitRows - 1)
+export function setHeroPortrait(element: HTMLElement, id?: string, fullFigure = false): void {
+  const index = id ? portraitIndex.get(id) : undefined
+  if (index === undefined) {
+    delete element.dataset.portrait
+    element.style.backgroundImage = ''
+    return
+  }
+  if (element.dataset.portrait === id) return
+  element.dataset.portrait = ids[index]
+  const x = (index % columns) / (columns - 1)
+  const row = Math.floor(index / columns) * 2 + (fullFigure ? 1 : 0)
+  const y = row / (rows * 2 - 1)
+  element.style.backgroundImage = `url("${heroPortraits}")`
   element.style.backgroundPosition = `${x * 100}% ${y * 100}%`
+  element.style.backgroundSize = `${columns * 100}% ${rows * 2 * 100}%`
 }
 
 export function icon(name: string): HTMLSpanElement {

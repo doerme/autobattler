@@ -1,15 +1,29 @@
-import { hasRace, unitRaces, units } from '@autobattler/content'
-import type { Race } from '@autobattler/content'
+import { units } from '@autobattler/content'
 import type { Blueprint } from '../sculpt.ts'
 import { beasts } from './beasts.ts'
+import { constructs } from './constructs.ts'
 import { demons } from './demons.ts'
 import { dragons } from './dragons.ts'
+import { elementals } from './elementals.ts'
+import { felDemons } from './fel-demons.ts'
 import { machines } from './machines.ts'
+import { murlocCrews } from './murloc-crews.ts'
 import { murlocs } from './murlocs.ts'
+import { nagaModels } from './naga.ts'
 import { neutralTokens } from './neutral-tokens.ts'
+import { neutrals } from './neutrals.ts'
 import { people } from './people.ts'
+import { pirates } from './pirates.ts'
+import { quilboarModels } from './quilboar.ts'
+import { undead } from './undead.ts'
+import { wild } from './wild.ts'
+import { wyrms } from './wyrms.ts'
 
-export const modelGroups = { beasts, demons, dragons, machines, murlocs, 'neutral-tokens': neutralTokens, people }
+export const modelGroups: Readonly<Record<string, Readonly<Record<string, Blueprint>>>> = {
+  beasts, constructs, demons, dragons, elementals, 'fel-demons': felDemons, machines, 'murloc-crews': murlocCrews,
+  murlocs, naga: nagaModels, 'neutral-tokens': neutralTokens, neutrals, people, pirates, quilboar: quilboarModels,
+  undead, wild, wyrms,
+}
 
 const entries = Object.values(modelGroups).flatMap(group => Object.entries(group))
 const byId = new Map(entries)
@@ -17,21 +31,15 @@ if (byId.size !== entries.length) throw new Error('Two character models use the 
 
 export const blueprints: ReadonlyMap<string, Blueprint> = byId
 
-const raceModels: Record<Race, string> = {
-  NONE: 'AT_121', ALL: 'BGS_029', BEAST: 'CFM_315', DEMON: 'BGS_001', DRAGON: 'BGS_034',
-  ELEMENTAL: 'LOOT_368', MECHANICAL: 'BGS_071', MURLOC: 'EX1_509', NAGA: 'BGS_043',
-  PIRATE: 'BGS_022', QUILBOAR: 'BGS_021', UNDEAD: 'FP1_024',
-}
-
 export function unitModelId(unitId: string): string | undefined {
-  const unit = Object.hasOwn(units, unitId) ? units[unitId] : undefined
-  if (!unit) return undefined
+  if (!Object.hasOwn(units, unitId)) return undefined
   if (blueprints.has(unitId)) return unitId
+  // The Battlegrounds IDs for some older cards have an extra season prefix.
   const modelId = unitId.replace(/^BG\d*_/, '')
-  if (blueprints.has(modelId)) return modelId
-  return raceModels[hasRace(unit, 'ALL') ? 'ALL' : unitRaces(unit)[0] ?? 'NONE']
+  return blueprints.has(modelId) ? modelId : undefined
 }
 
 export function unitBlueprint(id: string): Blueprint | undefined {
-  return blueprints.get(unitModelId(id) ?? '')
+  const modelId = unitModelId(id)
+  return modelId ? blueprints.get(modelId) : undefined
 }

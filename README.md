@@ -44,6 +44,8 @@ corepack pnpm start
 
 「模型信息」可查看当前角色的模型源码、特效源码和内容数据。资源修改仍通过仓库中的文件完成。此页面仅随本地 Vite 开发服务提供。
 
+英雄头像和选将卡的静态图取自同一批 3D 模型。更新英雄造型后，可在本地开发服务打开 `/hero-portraits.html`，下载图集并替换 `apps/client/src/assets/hero-portraits.webp`。英雄名单变更时，将页面画布的 `data-index` 同步到同目录的 `hero-portraits.json`。
+
 ## 仓库结构
 
 | 目录 | 内容 |
@@ -63,4 +65,4 @@ corepack pnpm start
 
 修改源卡牌或效果配置后，运行 `corepack pnpm content:import` 生成运行数据，再运行 `corepack pnpm test` 校验。 [中文快照及来源](packages/content/source/battlegrounds-173781-zhCN.json) · [招募效果](packages/content/source/recruit-173781.mjs) · [战斗效果](packages/content/source/combat-173781.mjs)
 
-服务重启时只加载当前内容、规则和协议版本的房间。升级后请创建新房间。卡牌可在资源预览里查看，角色按种族和体型复用现有 3D 模型，已有专属造型按卡牌 ID 绑定。 [模型定义](apps/client/src/scene/models) · [模型来源](apps/client/public/models/CREDITS.md)
+服务重启时只加载当前内容、规则和协议版本的房间。升级后请创建新房间。随从、伙伴、衍生物和英雄均按卡牌 ID 绑定专属 3D 造型，可在资源预览里查看。 [随从模型](apps/client/src/scene/models) · [英雄模型](apps/client/src/scene/hero-models.ts) · [模型来源](apps/client/public/models/CREDITS.md)

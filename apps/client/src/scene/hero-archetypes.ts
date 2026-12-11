@@ -1,7 +1,7 @@
 import { heroes } from '@autobattler/content'
 import type { HeroModelId } from './hero-models.ts'
 
-// Official heroes use a sculpt and attack profile with a matching silhouette or theme.
+// Settlement attacks share effect profiles with a matching theme.
 const groups: Partial<Record<HeroModelId, readonly string[]>> = {
   ashBinder: [
     'BG20_HERO_282', 'BG25_HERO_100', 'BG25_HERO_103', 'TB_BaconShop_HERO_08', 'TB_BaconShop_HERO_29',
@@ -39,6 +39,6 @@ const groups: Partial<Record<HeroModelId, readonly string[]>> = {
 
 const archetypes = new Map(Object.entries(groups).flatMap(([model, ids]) => ids.map(id => [id, model as HeroModelId] as const)))
 
-export function heroArchetype(id: string): HeroModelId | undefined {
+export function heroAttackProfile(id: string): HeroModelId | undefined {
   return Object.hasOwn(heroes, id) ? archetypes.get(id) ?? 'towerGuard' : undefined
 }

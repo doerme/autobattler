@@ -1879,7 +1879,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     model.setAttribute('aria-hidden', 'true')
     const portrait = document.createElement('span')
     portrait.className = 'hero-portrait'
-    setHeroPortrait(portrait, hero.id)
+    setHeroPortrait(portrait, hero.id, true)
     model.append(portrait)
     models.push({ id: `hero-${hero.id}`, unitId: hero.id, golden: false, hero: true, element: model })
     const copy = document.createElement('span')
