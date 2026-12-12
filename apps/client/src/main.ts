@@ -1035,6 +1035,22 @@ function unitMeta(unit: UnitDefinition, tier = unit.tier): string {
   return [unitRaceLabel(unit), tiers[tier - 1], unit.buddy && '伙伴'].filter(Boolean).join(' · ')
 }
 
+function unitLabel(name: string, meta: string) {
+  const label = document.createElement('span')
+  label.className = 'recruit-unit-label'
+  const title = document.createElement('span')
+  title.className = 'recruit-unit-name'
+  title.textContent = name
+  label.append(title)
+  if (meta) {
+    const details = document.createElement('small')
+    details.className = 'recruit-unit-meta'
+    details.textContent = meta
+    label.append(details)
+  }
+  return label
+}
+
 function unitDetails(unit: UnitView): string[] {
   const keywords = unit.keywords.map(keyword => keywordNames[keyword]).join('、')
   const deathrattles = unit.deathrattles?.map(unitName).join('、')
@@ -1322,16 +1338,15 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
       if (placement && target) button.setAttribute('aria-describedby', dom.placementHint.id)
       const action = target ? (magnetic ? ' · 磁力合体' : placement?.area === 'spell' ? ' · 选为法术目标' : ' · 选为战吼目标') : ''
       const name = unitName(unit)
+      const definition = units[unit.unitId]
+      const meta = recruiting ? unitMeta(definition, unitTier(unit)) : ''
       const passives = unitPassives(unit, !recruiting)
       const summary = passiveSummary(passives)
-      button.title = [name, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
-      button.setAttribute('aria-label', [`${position} · ${name}${action}`, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
-      const label = document.createElement('span')
-      label.className = 'recruit-unit-name'
-      label.textContent = name
-      setUnitRace(button, units[unit.unitId])
+      button.title = [name, meta, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
+      button.setAttribute('aria-label', [`${position} · ${name}${action}`, meta, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
+      setUnitRace(button, definition)
       if (recruiting || !scene) button.append(unitModel(unit))
-      button.append(label, passiveBadges(passives, true, recruiting ? undefined : combatPassiveStyles), unitStats(unit, 'compact', recruiting))
+      button.append(unitLabel(name, meta), passiveBadges(passives, true, recruiting ? undefined : combatPassiveStyles), unitStats(unit, 'compact', recruiting))
     } else {
       const label = document.createElement('span')
       label.className = 'slot-position'
@@ -1434,12 +1449,13 @@ function setUnitArt(element: HTMLElement, id: string) {
   else element.style.removeProperty('--unit-portrait')
 }
 
-function makeBenchSlot(unit: UnitView, target: boolean | undefined) {
+function makeBenchSlot(unit: UnitView, target: boolean | undefined, recruiting: boolean) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'recruit-unit'
   button.classList.toggle('golden', unit.golden)
-  setUnitRace(button, units[unit.unitId])
+  const definition = units[unit.unitId]
+  setUnitRace(button, definition)
   button.dataset.recruitId = unit.id
   const selected = selection?.area === 'bench' && selection.id === unit.id
   button.classList.toggle('selected', selected)
@@ -1452,15 +1468,13 @@ function makeBenchSlot(unit: UnitView, target: boolean | undefined) {
     button.classList.toggle('play-target', target)
     if (target) button.setAttribute('aria-describedby', dom.placementHint.id)
   }
-  const label = unitName(unit)
+  const name = unitName(unit)
+  const meta = recruiting ? unitMeta(definition, unitTier(unit)) : ''
   const passives = unitPassives(unit)
   const summary = passiveSummary(passives)
-  button.title = [label, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
-  button.setAttribute('aria-label', [label, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
-  const name = document.createElement('span')
-  name.className = 'recruit-unit-name'
-  name.textContent = label
-  button.append(unitModel(unit), name, passiveBadges(passives, true), unitStats(unit))
+  button.title = [name, meta, summary, ...unitCardText(unit)].filter(Boolean).join('\n')
+  button.setAttribute('aria-label', [name, meta, `${unit.attack} 攻击`, `${unit.health} 生命`, summary].filter(Boolean).join(' · '))
+  button.append(unitModel(unit), unitLabel(name, meta), passiveBadges(passives, true), unitStats(unit))
   button.addEventListener('click', () => placement ? selectRecruitTarget(unit.id) : inspectUnit('bench', unit.id))
   return button
 }
@@ -1699,7 +1713,7 @@ function renderBench(state: Snapshot, enabled: boolean, targets: ReadonlySet<str
       empty.append(icon('plus'))
       return empty
     }
-    const button = makeBenchSlot(unit, placement ? targets.has(unit.id) : undefined)
+    const button = makeBenchSlot(unit, placement ? targets.has(unit.id) : undefined, state.phase === 'recruit')
     setDrag(button, 'bench', unit, enabled && !placement)
     return button
   }))
@@ -1721,7 +1735,7 @@ function startSpell(spell: HeldSpell) {
   if (!alreadySelected) focusPlayTarget()
 }
 
-function renderSpells(spells: readonly HeldSpell[], enabled: boolean) {
+function renderSpells(spells: readonly HeldSpell[], enabled: boolean, recruiting: boolean) {
   dom.spellHand.hidden = spells.length === 0
   const focused = (document.activeElement as HTMLElement | null)?.dataset.spellId
   dom.spellHand.replaceChildren(...spells.map(spell => {
@@ -1736,9 +1750,16 @@ function renderSpells(spells: readonly HeldSpell[], enabled: boolean) {
     }
     const name = document.createElement('strong')
     name.textContent = harborText(spell.name)
+    button.append(name)
+    if (recruiting) {
+      const tier = season3Spells[spell.spellId]?.prizeTier
+      const meta = document.createElement('small')
+      meta.textContent = tier === undefined ? '法术' : `法术 · ${tiers[tier - 1]}`
+      button.append(meta)
+    }
     const text = document.createElement('small')
     text.textContent = harborText(spell.text)
-    button.append(name, text)
+    button.append(text)
     button.addEventListener('click', () => startSpell(spell))
     return button
   }))
@@ -2206,7 +2227,7 @@ function renderBattle(state: Snapshot) {
   const spells = state.you.spells ?? []
   dom.reserves.hidden = !recruiting && !bench.length && !spells.length
   renderBench(state, enabled, targets)
-  renderSpells(spells, enabled)
+  renderSpells(spells, enabled, recruiting)
   highlightBoard()
   renderChoice(recruiting ? state.you.choice : undefined)
   if (recruitMarks.size) renderRecruitMarks()

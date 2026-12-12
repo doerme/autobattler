@@ -121,6 +121,10 @@
               <div class="shop-items" id="shop-items" role="group" aria-label="招募所队员"></div>
             </section>
             <ul class="active-races" id="match-races" aria-label="本局队员种族"></ul>
+            <div class="recruit-timer" id="recruit-timer" hidden>
+              <strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong>
+              <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
+            </div>
             <div class="panel-bar arena-bar" id="arena-bar">
               <div class="panel-heading" id="arena-heading"><span class="icon" data-icon="board" aria-hidden="true"></span><h2 id="arena-title">战场</h2><span class="board-count pill" id="board-count" hidden></span></div>
               <div class="arena-location" id="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="arena-map"></span></div>
@@ -204,11 +208,6 @@
               <h1 id="phase" tabindex="-1"></h1>
             </div>
             <div class="match-actions">
-              <div class="recruit-timer" id="recruit-timer" hidden>
-                <div class="recruit-timer-heading"><span class="icon" data-icon="clock" aria-hidden="true"></span><strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong></div>
-                <div class="recruit-timer-track" aria-hidden="true"><div class="recruit-timer-fill"></div></div>
-                <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
-              </div>
               <button class="primary" type="button" id="ready" hidden><span id="ready-label">结束招募</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
               <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
             </div>
