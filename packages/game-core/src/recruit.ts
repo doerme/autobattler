@@ -683,7 +683,7 @@ function magneticOffer(player: Player, offer: ShopOffer, duplicates: OwnedUnit[]
 
 export function shopActionsFor(state: MatchState, player: Player, now: number): Snapshot['you']['shopActions'] {
   if (state.phase !== 'recruit') return undefined
-  const canPurchase = state.deadline !== null && now < state.deadline &&
+  const canPurchase = (state.deadline === null || now < state.deadline) &&
     player.kind === 'human' && !player.ready && player.rank === null && !recruitChoiceFor(player) && !heroSkipsRecruit(state, player)
   const actions: NonNullable<Snapshot['you']['shopActions']> = {}
   for (const offer of player.shop) {
@@ -818,7 +818,7 @@ export function finishShopOpening(state: MatchState, player: Player) {
 
 export function heroPowerFor(state: MatchState, player: Player, now?: number): HeroPowerView | undefined {
   const view = seasonHeroPowerFor(state, player, seasonHeroOps(state, player))
-  if (view && (recruitChoiceFor(player) || (now !== undefined && (state.deadline === null || now >= state.deadline)))) {
+  if (view && (recruitChoiceFor(player) || (now !== undefined && state.deadline !== null && now >= state.deadline))) {
     return { ...view, targetIds: [], canUse: false }
   }
   return view
@@ -1852,7 +1852,7 @@ export function beforeQuestCombat(state: MatchState, player: Player) {
 }
 
 function canRecruitNow(state: MatchState, player: Player, now?: number) {
-  return state.phase === 'recruit' && (now === undefined || state.deadline !== null && now < state.deadline) &&
+  return state.phase === 'recruit' && (now === undefined || state.deadline === null || now < state.deadline) &&
     !player.ready && player.rank === null && player.health > 0 && !recruitChoiceFor(player) && !heroSkipsRecruit(state, player)
 }
 

@@ -5,6 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const recruits = require('../../packages/content/src/season3-recruits.json');
 const nonShop = require('../../packages/content/src/season3-non-shop.json');
+const { localizeCrewRules } = require('./rules-text.ts');
 
 const raceNames = {
   BEAST: '林兽', DEMON: '契魔', DRAGON: '龙裔', ELEMENTAL: '元灵', MECHANICAL: '机偶',
@@ -56,7 +57,6 @@ const example = {
 const namedObjects = [...design].filter(([id]) => byId.get(id).name.length >= 3)
   .map(([id,entry]) => [byId.get(id).name,entry.name]).sort((a,b) => b[0].length-a[0].length);
 const quotedNames = new Map([...design].map(([id,entry]) => [byId.get(id).name,entry.name]));
-const exactPhrases = {'半甲龟':'背甲小卫','一只2/3并具有嘲讽的龟':'一名 2/3 并具有嘲讽的背甲小卫','一只4/6并具有嘲讽的龟':'一名 4/6 并具有嘲讽的背甲小卫'};
 function rulesFor(raw, unit, gold) {
   const substitutions = [];
   const protect = value => {
@@ -65,7 +65,7 @@ function rulesFor(raw, unit, gold) {
     return marker;
   };
   let text = raw.replace(/[“「]([^”」]+)[”」]/g, (whole, name) => quotedNames.has(name) ? protect('「'+quotedNames.get(name)+'」') : whole);
-  for (const [from,to] of Object.entries(exactPhrases)) text = text.replaceAll(from, () => protect(to));
+  text = localizeCrewRules(text, id => protect(design.get(id)?.name ?? byId.get(id).name));
   for (const [before,after] of namedObjects) {
     if (before === '鲜血宝石' || before === '野猪人') continue;
     text = text.replaceAll(before, () => protect(after));
@@ -74,10 +74,6 @@ function rulesFor(raw, unit, gold) {
     .replaceAll('鲜血宝石','赤晶').replaceAll('尤格-萨隆','谜匣大师').replaceAll('暗月奖品','港集奖品')
     .replaceAll('随从类型','队员种族').replaceAll('随从','队员');
   text = text.replace(/野猪人|野兽|恶魔|机械|鱼人|海盗|纳迦|元素|亡灵/g, word => raceTerms[word]);
-  text = text.replace(/(友方的?|你的|其他|个|张|名|一|两|三|四|五|六|[0-9])龙(?![裔])/g,'$1龙裔')
-    .replace(/(一|两|三|四|五|六|[0-9])条(?:友方的?)?龙(?![裔])/g,
-      phrase => phrase.replace('条','名').replace('龙','龙裔'))
-    .replace(/龙牌/g,'龙裔牌');
   text = text.replace(/\uE000(\d+)\uE001/g, (_,index) => substitutions[Number(index)]);
   if (text.trim()) return text;
   return (gold ? unit.goldenKeywords ?? unit.keywords : unit.keywords)?.map(key => keywords[key] ?? key).join('、') || '基础衍生单位';

@@ -21,7 +21,7 @@ const motions: Record<Motion, string> = {
   stride: '双足步行', prowl: '四足行走', slither: '滑行', hover: '悬浮', fly: '飞行', roll: '滚动',
   stalk: '匍匐', bound: '跳跃', plant: '根植',
 }
-const outcomes = { buff: '增益', summon: '召唤', damage: '伤害', action: '触发' }
+const outcomes = { buff: '增益', summon: '队员登场', damage: '伤害', action: '触发' }
 const raceFilters = ['NONE', ...minionRaces, 'ALL'] as const
 const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitions]) =>
   Object.keys(definitions).map(id => [id, file])))

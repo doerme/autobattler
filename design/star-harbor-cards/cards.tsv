@@ -87,7 +87,7 @@ BG_GVG_048	齿刃磨工·铆牙	全班磨口	铆牙把所有同事的刀头挂�
 BG_GVG_113	三梁工兵·断衡	横梁平扫	断衡最爱拆掉没有用的旧脚手架。只要中央那根梁被他切中，两边总会一同落地。	action	giant copper metal humanoid swinging wide cutting arm through three timbers
 BG21_010	举礁手·抱浪	全员助撑	抱浪过河前要数清每一顶贝帽。只要还有人站在他后面，大号渡架就不会掉下来。	action	muscular teal scallop-headed ferryman lifting heavy short raft for team
 BG22_202	散摊人·石沙	托付人手	石沙把最后一把船桨交给新掌柜。他说如果摊子忽然忙起来，就叫一个住在礁后的贝民帮忙。	place	round pale shell fisher leaving old oar at a beach stall, trailing harbor flags
-BGS_020	岔礁侦手·浮梅	潜航探员	浮梅从两条礁道里探出半个贝壳帽。只要另一个同伴还在，附近的贝民就愿意报上名字。	place	short shell-hooded explorer crouched in a channel with moss and overlooked rowboats
+BGS_020	岔礁侦手·浮梅	潜航探员	浮梅从两条礁道里探出半个贝壳帽。只要另一名同伴还在，附近的贝民就愿意报上名字。	place	short shell-hooded explorer crouched in a channel with moss and overlooked rowboats
 BGS_030	三礁埠主·贝奎	开埠双约	贝奎在上任和离任那天都敲同一面铜锣。凡替礁湾守过浪的人，那两天都能领一份赏钱。	portrait	older imposing broad shell collar layered seagreen robe and bronze round gong
 BG_BT_010	低潮主舵·沙帆	同行定锚	沙帆喜欢等船都点过灯才开口导航。他一抬去锚旗，湾里同行的船就跟着换了顺风舷。	object	ferryman with round striped shell hood, jade compass and short anchor flag
 BG_DAL_077	礁药师·毒蕶	涂刺秘方	毒蕶把带刺的贝壳收在最上格。只有亲手划过浅滩的人，才知道该涂在哪段桨刃上。	object	round scallop goggles and herb brush over a green envenomed thorn on pier
@@ -327,7 +327,7 @@ BG_CFM_316t	地窖小哨·粒鼠	沿线冒头	芽尾的粉线延伸到第一个�
 BG_CS2_065	虚门挡风人·暗帮	顶门持锁	寂山挂出的第三把钥匙最后落到暗帮手里。他把那枚钥匙锁进胸甲，自己站在漏风最大的地方。	full	dark purple humanoid contract guard with broken halo and brass key shaped lock on broad armor
 BG_DMF_533t	圈炉举壶·焰逗	挂壶上岗	焰逗从焰杏的圆炉后端走出，手里总提一只碰过壶底的铜壶。靠近炉边的人闻得到焦糖香。	object	small violet horned worker with glowing cracked halo, fiery kettle in foreground
 BG_EX1_059	颠秤炼手·青倒	攻血对换	乌桐把一台反着读数的石秤拿给青倒。他只换两边砝码的位置，做出的那具身躯就与从前不同了。	object	ghost alchemist flipping two weights on green balance, lantern and faded sleeves
-BG_EX1_170	青颈谕哨·眼镜枝	匿刺剧锋	街巷幻师把一只伏在暗盒里的护哨交到后台。碰响暗盒的开关，眼镜枝就叼着短刺从布架后滑出。	action	forest cobra-frill sentinel with poison-etched wooden thorn emerging from magician prop
+BG_EX1_170	青颈谕哨·眼镜枝	匿刺剧锋	街巷幻师请眼镜枝藏进后台的暗盒。开关一响，眼镜枝就衔着短刺从布架后滑出。	action	forest cobra-frill sentinel with poison-etched wooden thorn emerging from magician prop
 BG_EX1_554t	暗盒细哨·绿寸	窄缝钻门	街巷幻师习惯在空箱的底部留下三处窄孔。门一响，绿寸就从其中一处钻到台面上。	object	small adult snake-ear forest sprite winding round a box hatch by theater cloth
 BG_EX1_556t	晒场拆工·残稻	半匣续作	稻杆留下的半副架子一直搁在晒场角落。残稻捡回落下的齿轮，照旧从麦棚的另一侧开工。	place	dented riveted harvester with missing shoulder in bright harvested amber field
 BG_GIL_681	万材试胚·初纹	全谱拓样	乌桐把能找到的十种旧徽片嵌在试胚上。初纹听过每一类斑纹的来历，还会随手帮它们擦灰。	portrait	humanlike patchwork prototype with feather shell horn lamp machine icon cues, museum workbench

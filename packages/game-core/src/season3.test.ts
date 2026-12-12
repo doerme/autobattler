@@ -15,8 +15,9 @@ function fixture(heroId: string, seed = 173781) {
   const player = state.players[0]
   player.heroOffers![0] = heroId
   assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId }, 1), null)
-  const snapshot = () => snapshotSchema.parse(snapshotFor(state, 0, state.deadline! - 1))
-  const command = (value: Command) => applyCommand(state, 0, value, state.deadline! - 1)
+  const now = () => state.deadline === null ? 1 : state.deadline - 1
+  const snapshot = () => snapshotSchema.parse(snapshotFor(state, 0, now()))
+  const command = (value: Command) => applyCommand(state, 0, value, now())
   const add = (sourceId: string, owner: Player = player, slot = 0): OwnedUnit => {
     const definition = units[sourceId]
     const unit = { id: `fixture-${++state.nextId}`, unitId: definition.id, attack: definition.attack, health: definition.health,
@@ -439,7 +440,7 @@ test('current snapshots require a recognized arena', () => {
 
 test('new games finish through normal deadlines with valid snapshots and conserved inventory', () => {
   for (const seed of [0, 172, 173781, 66019]) {
-    let state = createMatch(seed, 0)
+    let state = createMatch(seed, 0, [HOST_SEAT, 1])
     const arenaId = snapshotSchema.parse(snapshotFor(state, HOST_SEAT, 0)).arenaId
     for (let phase = 0; state.phase !== 'finished' && phase < 60; phase += 1) {
       state = structuredClone(state)

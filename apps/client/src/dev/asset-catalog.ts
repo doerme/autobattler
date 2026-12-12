@@ -47,7 +47,7 @@ export const practiceUnitId = 'BGS_034'
 export const arenaPracticeUnitId = 'BG_CFM_315'
 export const arenaSplashTargets = [{ id: 'splash-left', slot: 3 }, { id: 'splash-right', slot: 5 }] as const
 
-export const arenaDemos = { ambient: '环境全景', walk: '走动', attack: '普通攻击', aoe: '范围伤害', buff: '增益', summon: '召唤' }
+export const arenaDemos = { ambient: '环境全景', walk: '走动', attack: '普通攻击', aoe: '范围伤害', buff: '增益', summon: '队员登场' }
 export type ArenaDemo = keyof typeof arenaDemos
 
 function arenaEffect(trigger: Trigger, outcome: UnitEffect['outcome'], targets: UnitEffect['targets']): UnitEffect {

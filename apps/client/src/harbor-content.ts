@@ -1,6 +1,7 @@
 import { heroes, units } from '@autobattler/content'
 import type { HeroDefinition } from '@autobattler/content'
 import cardCatalog from '../../../design/star-harbor-cards/cards.js?raw'
+import { localizeCrewRules } from '../../../design/star-harbor-cards/rules-text.ts'
 import heroDesign from './assets/harbor/hero-design.json'
 
 interface CardDesign {
@@ -53,9 +54,7 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const terminology = new RegExp([...terms.keys()].sort((a, b) => b.length - a.length).map(escape).join('|'), 'g')
 
 export function harborText(text: string): string {
-  return text.replace(terminology, term => terms.get(term)!)
-    .replace(/(条|友方的?|你的|其他)龙(?![裔角鳞])/g, (_, prefix: string) => `${prefix === '条' ? '名' : prefix}龙裔`)
-    .replace(/龙牌/g, '龙裔牌')
+  return localizeCrewRules(text, designName).replace(terminology, term => terms.get(term)!)
 }
 
 export function harborHero(id?: string): HeroDefinition | undefined {

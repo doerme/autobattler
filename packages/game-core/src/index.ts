@@ -71,10 +71,14 @@ function combatBoard(board: Player['board']): (UnitView | null)[] {
   })
 }
 
+export function isUntimedRecruit(state: MatchState): boolean {
+  return state.phase === 'recruit' && state.players.filter(player => player.kind === 'human').length === 1
+}
+
 function startRecruit(state: MatchState, now: number) {
   state.phase = 'recruit'
   state.phaseId += 1
-  state.deadline = now + economy.recruitMs
+  state.deadline = isUntimedRecruit(state) ? null : now + economy.recruitMs
   state.battleStartedAt = null
   state.battles = []
   delete state.combatResults
@@ -334,7 +338,7 @@ export function applyCommand(state: MatchState, seat: number, command: Command, 
     return command.type === 'ChooseHero' ? chooseHero(state, player, command.heroId, now) : '请先选择英雄。'
   }
   if (command.type === 'ChooseHero') return '选英雄阶段已结束。'
-  if (state.phase !== 'recruit' || state.deadline === null || now >= state.deadline) return '招募阶段已结束。'
+  if (state.phase !== 'recruit' || (state.deadline !== null && now >= state.deadline)) return '招募阶段已结束。'
   if (player.rank !== null) {
     if (command.type === 'Ready' && seat === HOST_SEAT &&
         !state.players.some(other => other.kind === 'human' && other.rank === null)) {

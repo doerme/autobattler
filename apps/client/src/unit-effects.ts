@@ -25,7 +25,7 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   battlecry: ['战吼', 'gold'],
   deathrattle: ['亡语', 'violet'],
   combatStart: ['开战吐息', 'fire'],
-  onSummon: ['召唤时', 'green'],
+  onSummon: ['友方登场时', 'green'],
   onDamage: ['受伤时', 'ice'],
   onAllyDeath: ['友方阵亡', 'violet'],
   onAllyKill: ['友方击杀', 'gold'],

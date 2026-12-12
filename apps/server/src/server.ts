@@ -7,7 +7,7 @@ import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import type { FastifyError } from 'fastify'
 import { CONTENT_VERSION } from '@autobattler/content'
-import { RULES_VERSION } from '@autobattler/game-core'
+import { isUntimedRecruit, RULES_VERSION } from '@autobattler/game-core'
 import { arenaIds, clientMessageSchema, createRoomSchema, HOST_SEAT, inviteSchema, MAX_PLAYERS, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
 import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, ROOM_RETENTION_MS, sendMessage } from './room.ts'
 import { createPostgresStore } from './room-store.ts'
@@ -73,6 +73,10 @@ export function buildServer({
       }
       if (stored.expiresAt === undefined && (!stored.state || stored.state.phase === 'finished')) {
         stored.expiresAt = now + ROOM_RETENTION_MS
+        await roomStore.save(stored)
+      }
+      if (stored.state && stored.state.deadline !== null && isUntimedRecruit(stored.state)) {
+        stored.state.deadline = null
         await roomStore.save(stored)
       }
       addRoom(stored)

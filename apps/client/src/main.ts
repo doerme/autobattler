@@ -797,7 +797,7 @@ function canRecruit(): boolean {
 function canUseHeroPower(state: Snapshot): boolean {
   const power = state.you.heroPower
   return !!power?.canUse && !power.passive && canRecruit() && !placement
-    && state.deadline !== null && state.deadline > performance.now() + clockOffset
+    && (state.deadline === null || state.deadline > performance.now() + clockOffset)
 }
 
 function clearSelection() {
@@ -842,12 +842,6 @@ function inspectUnit(area: Selection['area'], id: string) {
   dom.unitPopover.querySelector<HTMLButtonElement>('.unit-popover-actions button:not([hidden]):enabled')
     ?.focus({ preventScroll: true })
   if (!dom.unitPopover.contains(document.activeElement)) dom.unitClose.focus({ preventScroll: true })
-}
-
-function selectedSlot(): number | undefined {
-  const id = selection?.area === 'board' ? selection.id : undefined
-  const slot = id ? gameState()?.you.board.findIndex(unit => unit?.id === id) : undefined
-  return slot !== undefined && slot >= 0 ? slot : undefined
 }
 
 function benchBattlecryTargets(state: Snapshot, unit: UnitView): readonly string[] {
@@ -950,11 +944,7 @@ function selectRecruitTarget(id: string) {
   }
 }
 
-function onSlot(slot?: number) {
-  if (slot === undefined) {
-    if (selection || placement) cancelSelection(false)
-    return
-  }
+function onSlot(slot: number) {
   const state = gameState()
   if (!state || !canRecruit()) return
   const slotUnit = state.you.board[slot]
@@ -965,13 +955,6 @@ function onSlot(slot?: number) {
   const held = selection?.area === 'bench' ? state.you.bench.find(unit => unit.id === selection?.id) : undefined
   if (held) {
     playFromBench(state, held, slot)
-    return
-  }
-  const from = selectedSlot()
-  if (selection?.area === 'board' && from !== undefined && from !== slot) {
-    const unitId = selection.id
-    clearSelection()
-    send({ type: 'MoveUnit', unitId, slot })
     return
   }
   if (slotUnit) inspectUnit('board', slotUnit.id)
@@ -1022,15 +1005,21 @@ function clearDrag() {
 }
 
 function dropOn(slot?: number) {
-  if (!selectedDrag) return
+  const state = gameState()
   const drag = selectedDrag
-  const allowed = slot !== undefined && dragTargets().includes(slot)
-  clearDrag()
-  if (!allowed) return
+  if (!state || !drag || slot === undefined || !dragTargets().includes(slot)) {
+    clearDrag()
+    return
+  }
+  clearSelection()
+  if (drag.area === 'board') {
+    send({ type: 'MoveUnit', unitId: drag.id, slot })
+    return
+  }
+  const unit = state.you.bench.find(unit => unit.id === drag.id)
+  if (!unit) return
   selection = drag
-  placement = undefined
-  showUnitPopover = false
-  onSlot(slot)
+  playFromBench(state, unit, slot)
 }
 
 function definitionStats(unit: UnitDefinition, layout: StatLayout = 'compact') {

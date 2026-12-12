@@ -35,7 +35,7 @@ const marks = {
   beforeAttack: ['攻击时', '攻', 'strike'],
   beforeAttacked: ['被攻击时', '御', 'guard'],
   afterAttack: ['攻击后', '追', 'strike'],
-  onSummon: ['召唤时', '召', 'growth'],
+  onSummon: ['友方登场时', '登', 'growth'],
   onDamage: ['受伤时', '伤', 'guard'],
   onAllyDeath: ['友方阵亡', '殁', 'spirit'],
   onEnemyDeath: ['敌方阵亡', '陨', 'spirit'],

@@ -210,6 +210,7 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   const snapshot = await startMatch(client, session)
   assert.equal(snapshot.you.seat, HOST_SEAT)
   assert.equal(snapshot.players.length, MAX_PLAYERS)
+  assert.equal(snapshot.deadline, null)
   assert.ok(snapshot.you.shop.some(Boolean))
   assert.equal(snapshot.activeRaces?.length, 5)
   assert.ok(snapshot.you.buddy)
@@ -349,6 +350,7 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   const next = await join(reconnected, session)
   assert.equal(next.type, 'Snapshot')
   assert.equal(next.phase, 'recruit')
+  assert.equal(next.deadline, null)
   assert.equal(next.round, combat.round + 1)
   assert.equal(next.arenaId, initial.arenaId)
   assert.equal(next.battle, null)
@@ -357,6 +359,28 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.deepEqual((await getReplay(restored.app, session)).json(), {
     seed: 0, ...versions, battles: [{ round: combat.round, battle: combat.battle }],
   })
+})
+
+test('restores a solo recruit round with a legacy deadline and waits for ready', { timeout: 10_000 }, async t => {
+  const storage = testStore()
+  const original = startServer(t, storage.store)
+  const session = await createRoom(original.app)
+  const initial = await startMatch(await original.connect(session), session)
+  await original.stop()
+
+  storage.rows.get(session.roomId)!.state!.deadline = Date.now() - 1
+  const restored = startServer(t, storage.store)
+  const socket = await restored.connect(session)
+  const snapshot = await join(socket, session)
+  assert.equal(snapshot.type, 'Snapshot')
+  assert.equal(snapshot.phase, 'recruit')
+  assert.equal(snapshot.phaseId, initial.phaseId)
+  assert.equal(snapshot.deadline, null)
+  assert.deepEqual(snapshot.you.shop, initial.you.shop)
+  assert.equal((await issue(socket, 'ready', { type: 'Ready' }, snapshot.phaseId)).accepted, true)
+  const combat = await join(socket, session)
+  assert.equal(combat.type, 'Snapshot')
+  assert.equal(combat.phase, 'combat')
 })
 
 test('seat invites are host-controlled, single-use, persisted, and revocable before the match', { timeout: 10_000 }, async t => {
