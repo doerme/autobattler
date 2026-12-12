@@ -889,16 +889,15 @@ body:has(.hero-selection:not([hidden])) .masthead-inner {
 .unit-popover-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .unit-popover-actions button { flex: 1 1 auto; min-height: 38px; padding-inline: 9px; font-size: 12px; }
 .notice { position: fixed; z-index: 7; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; max-width: calc(100% - 24px); padding: 9px 13px; border: 1px solid #9c8460; border-radius: 7px; background: #27343b; color: #ffedcd; box-shadow: 0 7px 25px #05080eae; font-size: 13px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .action-guide { outline: 2px solid transparent; outline-offset: -3px; }
+  .placement[data-targeting] { --action-guide-accent: var(--success); }
+  .hero-power-targets { --action-guide-accent: var(--cyan); }
+}
+
 dialog { max-width: calc(100% - 26px); max-height: calc(100dvh - 26px); overflow: auto; border: 1px solid #806c54; border-radius: 12px; background: var(--panel); color: var(--text); }
 dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
-#help-dialog { width: min(630px, calc(100% - 26px)); padding: clamp(14px, 4vw, 26px); }
-.dialog-heading, .dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.dialog-heading h2 { color: #fff1d2; font-size: 25px; }
-#help-dialog ol { padding-left: 1.55em; color: #e0e6e7; font-size: 13px; line-height: 1.7; }
-#help-dialog li + li { margin-top: 7px; }
-#help-dialog li::marker { color: var(--gold); font-weight: 750; }
-.dialog-footer { padding-top: 12px; border-top: 1px solid var(--line); }
-.dialog-footer a { color: var(--cyan); font-size: 12px; text-underline-offset: 3px; }
 
 @media (max-width: 970px) {
   .workspace { grid-template-columns: minmax(0, 1fr) clamp(158px, 23vw, 218px); }

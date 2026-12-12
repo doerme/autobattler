@@ -2,6 +2,7 @@ import './style.css'
 import '../../../design/star-harbor-cards/card-stats.css'
 import './recruit.css'
 import './harbor.css'
+import './guide.css'
 import { CONTENT_VERSION, economy, hasRace, heroRoster, season3Spells, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
@@ -14,6 +15,7 @@ import type { BattleScene } from './scene'
 import { arenaThemes, arenas } from './scene/arena-themes'
 import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
+import { createGuide } from './guide'
 import { cardDesign, designName, harborHero as heroDefinition, harborText, unitPortrait } from './harbor-content'
 import { heroPowerIcon, heroPowerIconId, heroPowerPassiveLabel, setHeroPowerIcon } from './hero-power-icons'
 import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
@@ -86,6 +88,8 @@ const dom = {
   notice: element('notice'), help: element<HTMLButtonElement>('help'), helpDialog: element<HTMLDialogElement>('help-dialog'),
 }
 
+const guide = createGuide(dom.helpDialog, render, () => { void createRoom() }, pulseActionGuide)
+
 if (import.meta.env.DEV) {
   const assetLink = document.createElement('a')
   assetLink.className = 'quiet asset-preview-link'
@@ -120,7 +124,7 @@ let hoveredDropSlot: number | undefined
 let suppressDragClick = false
 let showUnitPopover = false
 let placement: Placement | undefined
-let pending: { id: string; phaseId: number; accepted: boolean } | undefined
+let pending: { id: string; phaseId: number; accepted: boolean; command: Command | LobbyCommand } | undefined
 let battlePhase: number | undefined
 let flatBattleBoards: ReturnType<typeof resolvedBattleBoards> | undefined
 let speed = 1
@@ -194,9 +198,20 @@ function showRoomInUrl(roomId: string, replace: boolean) {
   else history.pushState(history.state, '', url)
 }
 
+function pulseActionGuide(box: HTMLElement) {
+  if (reducedMotion.matches) return
+  box.getAnimations().find(animation => animation.id === 'action-guide-pulse')?.cancel()
+  box.animate([
+    { outlineColor: 'transparent' },
+    { outlineColor: 'var(--action-guide-accent, var(--gold))' },
+    { outlineColor: 'transparent' },
+  ], { id: 'action-guide-pulse', duration: 1200, iterations: 2, easing: 'ease-in-out' })
+}
+
 function notify(message: string) {
   dom.notice.textContent = message
   dom.notice.hidden = false
+  pulseActionGuide(dom.notice)
   window.clearTimeout(noticeTimer)
   noticeTimer = window.setTimeout(() => { dom.notice.hidden = true }, 3800)
 }
@@ -267,7 +282,7 @@ function send(command: Command | LobbyCommand) {
   const commandId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
   const message: CommandMessage = { type: 'Command', commandId, phaseId, command }
   ws.send(JSON.stringify(message))
-  pending = { id: commandId, phaseId, accepted: false }
+  pending = { id: commandId, phaseId, accepted: false, command }
   pendingTimer = window.setTimeout(() => {
     clearPending()
     ws.close()
@@ -445,8 +460,11 @@ function connect(value: Session) {
     }
     if (message.type === 'Receipt') {
       if (message.commandId === pending?.id) {
-        if (message.accepted) pending.accepted = true
-        else clearPending()
+        if (message.accepted) {
+          pending.accepted = true
+          const state = gameState()
+          if (pending.command.type !== 'Ready' || (state && ownPlayer(state)?.rank === null)) guide.record(pending.command)
+        } else clearPending()
       }
       if (!message.accepted) notify(harborText(message.reason))
       if (!pending) render()
@@ -1049,7 +1067,14 @@ function renderActiveRaces(list: HTMLElement, races: readonly MinionRace[]) {
   list.replaceChildren(...races.map(race => {
     const item = document.createElement('li')
     item.dataset.race = race
-    item.textContent = raceNames[race]
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = raceNames[race]
+    button.setAttribute('aria-label', `查看${raceNames[race]}图鉴`)
+    button.setAttribute('aria-haspopup', 'dialog')
+    button.setAttribute('aria-controls', dom.helpDialog.id)
+    button.addEventListener('click', () => guide.open(race))
+    item.append(button)
     return item
   }))
 }
@@ -1343,6 +1368,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
 
 function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Snapshot['you']['board'],
   targets: ReadonlySet<string>, shopChoice: ShopPlay | undefined, spell?: HeldSpell) {
+  const wasHidden = dom.placement.hidden
   dom.placement.hidden = (!placement && !held) || showUnitPopover
   dom.placement.toggleAttribute('data-targeting', !!placement)
   let hint = ''
@@ -1361,7 +1387,9 @@ function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Sna
     else if (space) hint = benchBattlecryTargets(state, held).length ? '先选择空席位，再选择战吼目标。' : '选择空席位上场。'
     else hint = '阵容已满，请先腾出一个席位。'
   }
-  if (dom.placementHint.textContent !== hint) dom.placementHint.textContent = hint
+  const hintChanged = dom.placementHint.textContent !== hint
+  if (hintChanged) dom.placementHint.textContent = hint
+  if (!dom.placement.hidden && hint && (wasHidden || hintChanged)) pulseActionGuide(dom.placement)
 }
 
 function appendUnitCard(card: HTMLButtonElement, unit: UnitDefinition) {
@@ -1637,6 +1665,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
   const isNew = dom.choice.dataset.choiceId !== choice.id
   if (isNew) {
     dom.choice.dataset.choiceId = choice.id
+    pulseActionGuide(dom.choice)
     dom.choiceTitle.textContent = harborText(choice.title ?? (choice.kind === 'discover' ? '发现一名队员' : '选择一项'))
     const choosingPower = choice.title === '选择英雄技能' || choice.title === '发现英雄技能'
     dom.choiceOptions.replaceChildren(...choice.options.map(option => {
@@ -1772,6 +1801,7 @@ function positionUnitPopover() {
 }
 
 function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlace: boolean) {
+  const wasHidden = dom.unitPopover.hidden
   dom.unitPopover.hidden = !showUnitPopover || !selection || !unit
   if (dom.unitPopover.hidden || !selection || !unit) {
     unitPopoverObserver.disconnect()
@@ -1797,7 +1827,10 @@ function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlac
     intro.textContent = design.intro
     dom.unitDetails.append(intro)
   }
-  dom.unitHint.textContent = area === 'bench' && enabled ? dom.placementHint.textContent : ''
+  const hint = area === 'bench' && enabled ? dom.placementHint.textContent : ''
+  const hintChanged = dom.unitHint.textContent !== hint
+  if (hintChanged) dom.unitHint.textContent = hint
+  if (hint && (wasHidden || hintChanged)) pulseActionGuide(dom.unitPopover)
   dom.unitAction.hidden = area === 'board'
   dom.unitAction.disabled = !enabled || !canPlace
   dom.unitSell.textContent = `出售 · ${unit.sellValue ?? economy.sell} 金币`
@@ -1888,7 +1921,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     card.append(model, copy, mark)
     card.addEventListener('click', () => {
       heroPreview = hero.id
-      renderHeroSelection(state, false)
+      render()
     })
     return [card]
   }))
@@ -2006,6 +2039,7 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
     dom.secretSummary.textContent = `奥秘 ×${secrets.length}`
     dom.secretDescription.textContent = secrets.map(secret => harborText(`${secret.name} · ${secret.text}`)).join('\n\n')
   } else dom.secretControl.open = false
+  const wasHidden = dom.heroPowerTargets.hidden
   dom.heroPowerTargets.hidden = !powerTarget
   if (!powerTarget || !power) {
     dom.heroTargetOptions.replaceChildren()
@@ -2021,8 +2055,11 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '招募所'))
   const first = powerTarget.first
   const needsTwo = power.maxTargets === 2
-  dom.heroTargetPrompt.textContent = !needsTwo ? '请选择一个目标。' : first
+  const hint = !needsTwo ? '请选择一个目标。' : first
     ? `已选${targets.get(first)?.label ?? '第一个目标'}，请选择第二个目标。` : '请选择第一个目标。'
+  const hintChanged = dom.heroTargetPrompt.textContent !== hint
+  if (hintChanged) dom.heroTargetPrompt.textContent = hint
+  if (wasHidden || hintChanged) pulseActionGuide(dom.heroPowerTargets)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroTarget
   dom.heroTargetOptions.replaceChildren(...power.targetIds.map(id => {
     const button = document.createElement('button')
@@ -2234,6 +2271,9 @@ function render() {
   } else {
     dom.unitPopover.hidden = true
   }
+  const coachAnchor = lobby ? dom.lobby.querySelector<HTMLElement>('.lobby-bar')! : selecting ? dom.heroSelection.querySelector<HTMLElement>('.hero-context')!
+    : inMatch ? dom.matchUtilities : undefined
+  guide.sync(roomState, coachAnchor, canRecruit(), !dom.home.hidden && !roomRequest)
 }
 
 function dragSlot(x: number, y: number): number | undefined {
@@ -2362,7 +2402,6 @@ dom.download.addEventListener('click', async () => {
     notify('回放暂时无法下载，请重试。')
   }
 })
-dom.help.addEventListener('click', () => dom.helpDialog.showModal())
 document.addEventListener('keydown', event => {
   if (portraitTouch.matches || event.key !== 'Escape' || dom.helpDialog.open) return
   if (powerTarget) {
@@ -2378,9 +2417,10 @@ document.addEventListener('keydown', event => {
   cancelSelection()
 })
 document.addEventListener('click', event => {
-  if (portraitTouch.matches || (!selection && !placement)) return
+  if (portraitTouch.matches || dom.helpDialog.open || (!selection && !placement)) return
   if (event.composedPath().some(node => node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
-      node === dom.spellHand || node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
+      node === dom.spellHand || node === dom.placement || node === dom.helpDialog ||
+      (node instanceof HTMLElement && node.classList.contains('guide-coach')) || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
 })
 window.addEventListener('scroll', positionUnitPopover, { passive: true })
