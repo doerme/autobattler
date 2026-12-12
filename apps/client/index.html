@@ -120,10 +120,12 @@
               </div>
               <div class="shop-items" id="shop-items" role="group" aria-label="招募所队员"></div>
             </section>
-            <ul class="active-races" id="match-races" aria-label="本局队员种族"></ul>
-            <div class="recruit-timer" id="recruit-timer" hidden>
-              <strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong>
-              <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
+            <div class="recruit-context">
+              <ul class="active-races" id="match-races" aria-label="本局队员种族"></ul>
+              <div class="recruit-timer" id="recruit-timer" hidden>
+                <strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong>
+                <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
+              </div>
             </div>
             <div class="panel-bar arena-bar" id="arena-bar">
               <div class="panel-heading" id="arena-heading"><span class="icon" data-icon="board" aria-hidden="true"></span><h2 id="arena-title">战场</h2><span class="board-count pill" id="board-count" hidden></span></div>
@@ -230,6 +232,16 @@
       </div>
     </main>
     <div class="drag-label" id="drag-label" aria-hidden="true" hidden></div>
+    <dialog class="shop-detail" id="shop-detail" aria-labelledby="shop-detail-title">
+      <form method="dialog" class="shop-detail-content">
+        <header class="shop-detail-heading">
+          <h2 id="shop-detail-title"></h2>
+          <button class="quiet icon-button" type="submit" aria-label="关闭招募队员详情">×</button>
+        </header>
+        <div class="shop-detail-art" id="shop-detail-art"></div>
+        <div class="shop-detail-copy" id="shop-detail-copy"></div>
+      </form>
+    </dialog>
     <section class="unit-popover action-guide" id="unit-popover" role="dialog" aria-labelledby="unit-popover-title" hidden>
       <div class="unit-popover-content">
         <div id="unit-popover-cover" class="unit-cover">
@@ -267,16 +279,23 @@
           </div>
           <button type="button" class="quiet invite-button" hidden>生成邀请</button>
         </div>
-        <div class="invite-share" hidden>
-          <label>邀请链接 · 仅可使用一次</label>
-          <div class="invite-actions">
-            <input type="text" readonly spellcheck="false" autocapitalize="off" autocomplete="off" />
-            <button type="button" class="quiet">复制链接</button>
-          </div>
-          <p class="invite-feedback" role="status"></p>
-        </div>
       </li>
     </template>
+    <dialog class="invite-dialog" id="invite-dialog" aria-labelledby="invite-title">
+      <form class="invite-share" method="dialog">
+        <div class="invite-heading">
+          <h2 class="display-title" id="invite-title"></h2>
+          <button class="quiet icon-button" type="submit" aria-label="关闭邀请">×</button>
+        </div>
+        <label for="invite-link">邀请链接 · 仅可使用一次</label>
+        <div class="invite-actions">
+          <input id="invite-link" type="text" readonly spellcheck="false" autocapitalize="off" autocomplete="off" />
+          <button type="button" class="primary" id="copy-invite">复制链接</button>
+        </div>
+        <p class="invite-feedback" id="invite-feedback" role="status"></p>
+        <button type="button" class="quiet" id="renew-invite" title="更新后，原链接会失效">更新邀请</button>
+      </form>
+    </dialog>
     <div id="notice" class="notice action-guide" role="status" hidden></div>
     <template id="guide-coach-template">
       <section class="guide-coach action-guide" aria-label="对局操作提示" hidden>

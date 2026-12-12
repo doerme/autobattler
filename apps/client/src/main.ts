@@ -37,6 +37,9 @@ const dom = {
   roomError: element('room-error'), roomErrorMessage: element('room-error-message'),
   lobby: element('lobby'), lobbyTitle: element('lobby-title'), lobbySeats: element('lobby-seats'),
   lobbyCount: element('lobby-count'), lobbyHint: element('lobby-hint'),
+  inviteDialog: element<HTMLDialogElement>('invite-dialog'), inviteTitle: element('invite-title'),
+  inviteLink: element<HTMLInputElement>('invite-link'), inviteFeedback: element('invite-feedback'),
+  copyInvite: element<HTMLButtonElement>('copy-invite'), renewInvite: element<HTMLButtonElement>('renew-invite'),
   heroSelection: element('hero-selection'), heroTitle: element('hero-title'), heroInstructions: element('hero-instructions'),
   heroTimer: element('hero-timer'), heroCards: element('hero-cards'), heroStatus: element('hero-status'), heroSeats: element('hero-seats'),
   draftRaces: element('draft-races'), draftArenaMap: element('draft-arena-map'), matchRaces: element('match-races'),
@@ -81,6 +84,8 @@ const dom = {
   reroll: element<HTMLButtonElement>('reroll'), rerollCost: element('reroll-cost'),
   upgrade: element<HTMLButtonElement>('upgrade'), upgradeLabel: element('upgrade-label'), upgradeCost: element('upgrade-cost'),
   freeze: element<HTMLButtonElement>('freeze'), freezeLabel: element('freeze-label'), shopItems: element('shop-items'), shopHint: element('shop-hint'),
+  shopDetail: element<HTMLDialogElement>('shop-detail'), shopDetailTitle: element('shop-detail-title'),
+  shopDetailArt: element('shop-detail-art'), shopDetailCopy: element('shop-detail-copy'),
   download: element<HTMLButtonElement>('download'),
   unitPopover: element('unit-popover'), unitTitle: element('unit-popover-title'), unitMeta: element('unit-popover-meta'),
   unitArt: element('unit-popover-art'), unitCover: element('unit-popover-cover'), unitDetails: element('unit-popover-details'), unitHint: element('unit-popover-hint'),
@@ -146,12 +151,14 @@ let sceneUnavailable = false
 let seenRecruitEffects = 0
 let recruitEffectTimer: number | undefined
 let shopFocus: { slot: number; action: 'buy' | 'play' } | undefined
+let inspectedOffer: string | undefined
+let inviteSeat: number | undefined
 const recruitMarks = new Map<string, string>()
 let unitStatHistory = new Map<string, DisplayUnitStats>()
 const playerHealth = new Map<number, DisplayStat>()
 const playerMaxHealth = new Map<number, number>()
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
-const landscapeRecruit = matchMedia('(orientation: landscape) and (max-height: 460px)')
+const landscapeRecruit = matchMedia('(orientation: landscape) and (max-height: 540px)')
 const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse)')
 const invites = new Map<number, string>()
 
@@ -331,8 +338,10 @@ function resetRoom() {
   reorderPlayerRows([])
   seenRecruitEffects = 0
   shopFocus = undefined
+  dom.shopDetail.close()
   clearRecruitFeedback()
   invites.clear()
+  dom.inviteDialog.close()
   renderChoice(undefined)
   renderReport()
   scene?.dispose()
@@ -480,6 +489,7 @@ function connect(value: Session) {
       url.hash = `invite=${encodeURIComponent(JSON.stringify({ roomId: value.roomId, seat: message.seat, token: message.token }))}`
       invites.set(message.seat, url.href)
       renderLobby(roomState)
+      if (!portraitTouch.matches) openInvite(message.seat)
       return
     }
     if (message.contentVersion !== CONTENT_VERSION) {
@@ -1105,27 +1115,14 @@ function makeLobbySeat(seat: number) {
     })
   })
   const invite = row.querySelector<HTMLButtonElement>('.invite-button')!
-  invite.addEventListener('click', () => send({ type: 'CreateInvite', seat }))
-  const share = row.querySelector<HTMLElement>('.invite-share')!
-  const input = share.querySelector('input')!
-  input.id = `invite-link-${seat}`
-  share.querySelector('label')!.htmlFor = input.id
-  input.addEventListener('click', () => input.select())
-  const feedback = share.querySelector('.invite-feedback')!
-  share.querySelector('button')!.addEventListener('click', async () => {
-    const link = input.value
-    try {
-      await navigator.clipboard.writeText(link)
-      if (!share.hidden && input.value === link) feedback.textContent = '链接已复制。'
-    } catch {
-      if (share.hidden || input.value !== link) return
-      input.focus()
-      input.select()
-      feedback.textContent = '链接已选中，请用系统菜单或键盘快捷键复制。'
-    }
+  invite.setAttribute('aria-haspopup', 'dialog')
+  invite.setAttribute('aria-controls', dom.inviteDialog.id)
+  invite.addEventListener('click', () => {
+    if (invites.has(seat)) openInvite(seat)
+    else send({ type: 'CreateInvite', seat })
   })
   return {
-    row, invite, share, input, feedback, kinds,
+    row, invite, kinds,
     status: row.querySelector<HTMLElement>('.lobby-seat-status')!,
     own: row.querySelector<HTMLElement>('.own-seat')!,
     controls: row.querySelector<HTMLElement>('.lobby-seat-controls')!,
@@ -1134,6 +1131,39 @@ function makeLobbySeat(seat: number) {
 
 const lobbySeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => makeLobbySeat(seat))
 dom.lobbySeats.append(...lobbySeats.map(seat => seat.row))
+
+function openInvite(seat: number) {
+  const link = invites.get(seat)
+  if (!link) return
+  inviteSeat = seat
+  dom.inviteTitle.textContent = `${seat + 1} 号席位邀请`
+  dom.inviteLink.value = link
+  dom.inviteFeedback.textContent = ''
+  dom.renewInvite.disabled = !canInteract()
+  if (!dom.inviteDialog.open) dom.inviteDialog.showModal()
+}
+
+dom.inviteLink.addEventListener('click', () => dom.inviteLink.select())
+dom.inviteDialog.addEventListener('close', () => {
+  if (inviteSeat === undefined || portraitTouch.matches || dom.lobby.hidden || document.activeElement !== document.body) return
+  lobbySeats[inviteSeat].invite.focus({ preventScroll: true })
+})
+dom.renewInvite.addEventListener('click', () => {
+  if (inviteSeat !== undefined) send({ type: 'CreateInvite', seat: inviteSeat })
+})
+dom.copyInvite.addEventListener('click', async () => {
+  const link = dom.inviteLink.value
+  const stillOpen = () => dom.inviteDialog.open && dom.inviteLink.value === link
+  try {
+    await navigator.clipboard.writeText(link)
+    if (stillOpen()) dom.inviteFeedback.textContent = '链接已复制。'
+  } catch {
+    if (!stillOpen()) return
+    dom.inviteLink.focus()
+    dom.inviteLink.select()
+    dom.inviteFeedback.textContent = '链接已选中，请用系统菜单或键盘快捷键复制。'
+  }
+})
 
 function renderLobby(state: LobbySnapshot) {
   const host = state.you.seat === HOST_SEAT
@@ -1158,7 +1188,7 @@ function renderLobby(state: LobbySnapshot) {
     seat.row.classList.toggle('you', own)
     seat.row.classList.toggle('awaiting', canInvite || (player.kind === 'human' && !player.joined))
     seat.own.hidden = !own
-    seat.status.textContent = player.kind === 'ai' ? 'AI' : player.joined ? '真人 · 已入座' : '真人 · 等待入座'
+    seat.status.textContent = player.kind === 'ai' ? 'AI' : player.joined ? '已入座' : '等待入座'
     seat.status.classList.toggle('waiting', player.kind === 'human' && !player.joined)
     seat.controls.hidden = !editable
     seat.kinds.forEach(button => {
@@ -1169,14 +1199,13 @@ function renderLobby(state: LobbySnapshot) {
         : ''
     })
     seat.invite.hidden = !canInvite
-    seat.invite.disabled = !canManage
-    seat.invite.textContent = link ? '更新邀请' : '生成邀请'
-    seat.invite.title = link ? '更新后，原链接会失效' : ''
-    seat.share.hidden = !link
-    if (seat.input.value !== link) {
-      seat.input.value = link
-      seat.feedback.textContent = ''
-    }
+    seat.invite.disabled = !canManage && !link
+    seat.invite.textContent = '邀请'
+    seat.invite.setAttribute('aria-label', `${player.seat + 1} 号席位 · ${link ? '查看邀请' : '生成邀请'}`)
+  }
+  if (dom.inviteDialog.open) {
+    if (inviteSeat === undefined || !invites.has(inviteSeat)) dom.inviteDialog.close()
+    else dom.renewInvite.disabled = !canManage
   }
 }
 
@@ -1479,6 +1508,27 @@ function makeBenchSlot(unit: UnitView, target: boolean | undefined, recruiting: 
   return button
 }
 
+function renderShopDetail(unit: UnitView, meta: string, rules: string) {
+  dom.shopDetailTitle.textContent = unitName(unit)
+  dom.shopDetailArt.replaceChildren(unitCover(unit, unitStats(unit, 'cover')))
+  const summary = document.createElement('p')
+  summary.className = 'shop-detail-meta'
+  summary.textContent = meta
+  const text = document.createElement('p')
+  text.className = 'shop-detail-rules'
+  text.textContent = rules || '无额外效果'
+  dom.shopDetailCopy.replaceChildren(summary, passiveBadges(unitPassives(unit)), text)
+}
+
+dom.shopDetail.addEventListener('close', () => {
+  if (dom.shopDetail.open) return
+  const id = inspectedOffer
+  inspectedOffer = undefined
+  if (id && landscapeRecruit.matches && document.activeElement === document.body) {
+    dom.shopItems.querySelector<HTMLButtonElement>(`[data-recruit-id="${CSS.escape(id)}"] .shop-inspect`)?.focus({ preventScroll: true })
+  }
+})
+
 function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: boolean, target: boolean) {
   const unit = shopUnit(offer)
   const card = document.createElement('article')
@@ -1511,8 +1561,20 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
 
   const actions = document.createElement('div')
   actions.className = 'shop-card-actions'
-  card.append(cover, identity, details, actions)
-  if (details.textContent && landscapeRecruit.matches) details.tabIndex = 0
+  const inspect = document.createElement('button')
+  inspect.type = 'button'
+  inspect.className = 'shop-inspect'
+  inspect.setAttribute('aria-label', `查看${name.textContent}的队员详情`)
+  inspect.setAttribute('aria-controls', dom.shopDetail.id)
+  inspect.setAttribute('aria-haspopup', 'dialog')
+  inspect.append(icon('help'))
+  inspect.addEventListener('click', () => {
+    inspectedOffer = offer.id
+    renderShopDetail(unit, meta.textContent, details.textContent)
+    dom.shopDetail.showModal()
+  })
+  card.append(cover, identity, details, inspect, actions)
+  if (dom.shopDetail.open && inspectedOffer === offer.id) renderShopDetail(unit, meta.textContent, details.textContent)
   if (placement) {
     if (target) {
       const choose = document.createElement('button')
@@ -1556,7 +1618,13 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   const play = document.createElement('button')
   play.type = 'button'
   play.className = 'primary shop-play'
-  play.append('购买并上场', icon('arrow'))
+  const playLabel = document.createElement('span')
+  playLabel.className = 'shop-play-label'
+  playLabel.textContent = '购买并上场'
+  const shortLabel = document.createElement('span')
+  shortLabel.className = 'shop-play-short'
+  shortLabel.textContent = '买上场'
+  play.append(playLabel, shortLabel, icon('arrow'))
   play.setAttribute('aria-label', `购买并上场 · ${name.textContent} · ${price} ${currency}`)
   if (badges.id) {
     buy.setAttribute('aria-describedby', badges.id)
@@ -1572,10 +1640,12 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
 function renderShop(state: Snapshot, enabled: boolean, targets: ReadonlySet<string>) {
   dom.shop.hidden = !hasRecruitShop(state)
   if (dom.shop.hidden) {
+    dom.shopDetail.close()
     dom.shopItems.replaceChildren()
     return
   }
   const { frozen, gold, shop, upgradeCost, refreshCost = economy.reroll } = state.you
+  if (dom.shopDetail.open && (!landscapeRecruit.matches || !shop.some(offer => offer?.id === inspectedOffer))) dom.shopDetail.close()
   dom.tier.textContent = tiers[(ownPlayer(state)?.tier ?? 1) - 1]
   dom.gold.textContent = String(gold)
   dom.upgradeLabel.textContent = upgradeCost === null ? '已满阶' : '升阶'
@@ -1597,7 +1667,7 @@ function renderShop(state: Snapshot, enabled: boolean, targets: ReadonlySet<stri
 
   const focused = document.activeElement
   const focusedId = focused?.closest<HTMLElement>('.shop-card')?.dataset.recruitId
-  const focusSelector = focused?.matches('.shop-card-details') ? '.shop-card-details[tabindex]'
+  const focusSelector = focused?.matches('.shop-inspect') && landscapeRecruit.matches ? '.shop-inspect'
     : focused?.matches('.shop-target') ? '.shop-target:enabled'
       : focused?.matches('.shop-play') ? '.shop-play:enabled' : '.shop-buy:enabled'
   dom.shopItems.style.setProperty('--offers', String(shop.length))
@@ -2179,7 +2249,7 @@ function renderBattle(state: Snapshot) {
     dom.battleDock.before(dom.recruitEffectStatus)
     dom.enemyHeroDescription.tabIndex = dom.heroPowerDescription.tabIndex = 0
   } else if (!fighting && dom.matchRound.parentElement === dom.battleOverlay) {
-    dom.arenaBar.before(dom.matchRaces)
+    dom.recruitTimer.before(dom.matchRaces)
     dom.arenaHeading.after(dom.arenaLocation)
     dom.matchHeading.prepend(dom.matchRound)
     dom.boardFrame.append(dom.recruitEffectStatus)
@@ -2249,6 +2319,7 @@ function render() {
   const leavingSelection = !selecting && !dom.heroSelection.hidden
   const inMatch = !!state && !selecting
   dom.lobby.hidden = !lobby && !waitingForRoom
+  if (!lobby && dom.inviteDialog.open) dom.inviteDialog.close()
   dom.heroSelection.hidden = !selecting
   dom.home.hidden = !dom.lobby.hidden || !!state
   dom.workspace.hidden = !inMatch
@@ -2417,7 +2488,7 @@ dom.download.addEventListener('click', async () => {
   }
 })
 document.addEventListener('keydown', event => {
-  if (portraitTouch.matches || event.key !== 'Escape' || dom.helpDialog.open) return
+  if (portraitTouch.matches || event.key !== 'Escape' || dom.helpDialog.open || dom.shopDetail.open) return
   if (powerTarget) {
     event.preventDefault()
     powerTarget = undefined
@@ -2433,7 +2504,7 @@ document.addEventListener('keydown', event => {
 document.addEventListener('click', event => {
   if (portraitTouch.matches || dom.helpDialog.open || (!selection && !placement)) return
   if (event.composedPath().some(node => node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
-      node === dom.spellHand || node === dom.placement || node === dom.helpDialog ||
+      node === dom.spellHand || node === dom.placement || node === dom.helpDialog || node === dom.shopDetail ||
       (node instanceof HTMLElement && node.classList.contains('guide-coach')) || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
 })
@@ -2444,6 +2515,8 @@ function focusLandscapePrompt() {
   if (!portraitTouch.matches) return
   clearDrag()
   if (dom.helpDialog.open) dom.helpDialog.close()
+  if (dom.inviteDialog.open) dom.inviteDialog.close()
+  if (dom.shopDetail.open) dom.shopDetail.close()
   element('landscape-title').focus({ preventScroll: true })
 }
 
