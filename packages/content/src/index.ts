@@ -18,6 +18,7 @@ export const economy = {
   copies: seasonNonShop.copiesByTier,
   upgrade: seasonNonShop.upgradeCosts,
   recruitMs: 45_000,
+  battleStartDelayMs: 1_000,
   maxBattleMs: 20_000,
   maxRounds: 24,
   damageCap: 15,

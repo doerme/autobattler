@@ -729,7 +729,11 @@ function syncArena(state: Snapshot, previous?: RoomState) {
       showBattleImpact(damage, animate)
       render()
     }
-    const elapsedMs = Math.max(0, performance.now() + clockOffset - (state.battleStartedAt ?? state.serverTime))
+    const battleStartedAt = state.battleStartedAt ?? state.serverTime
+    const enteringFromRecruit = previous?.type === 'Snapshot' && previous.phase === 'recruit' && previous.round === state.round
+    const opening = enteringFromRecruit || state.serverTime - battleStartedAt < economy.battleStartDelayMs
+    const startDelayMs = opening ? economy.battleStartDelayMs : 0
+    const elapsedMs = opening ? 0 : Math.max(0, performance.now() + clockOffset - battleStartedAt - economy.battleStartDelayMs)
     if (elapsedMs < 1050) showRecruitFeedback(state, newEffects)
     if (!scene) {
       flatBattleBoards = resolvedBattleBoards(battle)
@@ -738,7 +742,7 @@ function syncArena(state: Snapshot, previous?: RoomState) {
     } else {
       scene.setSpeed(speed)
       scene.play(battle, state.you.seat, {
-        elapsedMs, windowMs: (state.deadline ?? 0) - (state.battleStartedAt ?? 0),
+        elapsedMs, startDelayMs, windowMs: (state.deadline ?? 0) - battleStartedAt - economy.battleStartDelayMs,
         recruitEffects: effects?.events, impact, reduced, onImpact: hit, unitStats: unitStatHistory,
         onFinish: finish,
       })

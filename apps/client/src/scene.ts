@@ -51,7 +51,8 @@ interface Playback {
   impactPlayed: boolean
   reduced: boolean
   ownSide: 'left' | 'right'
-  startedAt: number
+  startDelayMs: number
+  startedAt?: number
   offset: number
   onImpact: (impact: PlayerImpact, animate: boolean) => void
   onFinish: () => void
@@ -107,7 +108,7 @@ const clamp01 = (value: number) => MathUtils.clamp(value, 0, 1)
 const smooth = (value: number) => MathUtils.smoothstep(value, 0, 1)
 
 function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: number, options: {
-  windowMs: number; heroStrike: boolean; impact?: PlayerImpact; reduced: boolean;
+  windowMs: number; startDelayMs: number; heroStrike: boolean; impact?: PlayerImpact; reduced: boolean;
   onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
 }): Playback {
   const attacks: Playback['attacks'] = []
@@ -135,7 +136,7 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
     impact: options.impact && { ...options.impact, at: impactAt },
     impactPlayed: false, reduced: options.reduced,
     ownSide,
-    startedAt: performance.now(), offset, onImpact: options.onImpact, onFinish: options.onFinish,
+    startDelayMs: options.startDelayMs, offset, onImpact: options.onImpact, onFinish: options.onFinish,
   }
 }
 
@@ -295,7 +296,7 @@ export class BattleScene {
   }
 
   play(battle: BattleView, ownSeat: number, options: {
-    elapsedMs?: number; windowMs: number; recruitEffects?: readonly UnitEffect[]; impact?: PlayerImpact; reduced: boolean;
+    elapsedMs?: number; startDelayMs: number; windowMs: number; recruitEffects?: readonly UnitEffect[]; impact?: PlayerImpact; reduced: boolean;
     unitStats?: ReadonlyMap<string, DisplayUnitStats>;
     onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
   }): void {
@@ -340,10 +341,11 @@ export class BattleScene {
 
   setSpeed(speed: number): void {
     if (!Number.isFinite(speed) || speed <= 0 || speed === this.speed) return
-    if (this.playback) {
-      const now = performance.now()
-      this.playback.offset = this.elapsed(this.playback, now)
-      this.playback.startedAt = now
+    const playback = this.playback
+    const now = performance.now()
+    if (playback?.startedAt !== undefined && now >= playback.startedAt) {
+      playback.offset = this.elapsed(playback, now)
+      playback.startedAt = now
     }
     this.speed = speed
   }
@@ -622,7 +624,7 @@ export class BattleScene {
   }
 
   private elapsed(playback: Playback, now: number): number {
-    return playback.offset + Math.max(0, now - playback.startedAt) * this.speed
+    return playback.offset + Math.max(0, now - (playback.startedAt ?? now)) * this.speed
   }
 
   private frameTime(playback: Playback, now: number): number {
@@ -865,6 +867,9 @@ export class BattleScene {
     if (playback) this.advance(playback, time)
     this.draw(now, time, playback)
     if (playback) {
+      if (playback.startedAt === undefined && this.width && this.height) {
+        playback.startedAt = performance.now() + playback.startDelayMs
+      }
       if (playback.impact && time >= playback.impact.at) {
         this.applyPlayerImpact(playback, time < playback.duration && !this.renderer.getContext().isContextLost())
       }

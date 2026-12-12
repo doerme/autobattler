@@ -239,7 +239,7 @@ function startCombat(state: MatchState, now: number) {
   state.phase = 'combat'
   state.phaseId += 1
   state.battleStartedAt = now
-  state.deadline = now + Math.min(economy.maxBattleMs, Math.max(3500, beats * 640 + 1800))
+  state.deadline = now + economy.battleStartDelayMs + Math.min(economy.maxBattleMs, Math.max(3500, beats * 640 + 1800))
   state.battles = battles
 }
 
