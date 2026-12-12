@@ -56,6 +56,8 @@ const dom = {
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
   matchArena: element('match-arena'), arenaTitle: element('arena-title'), arenaMap: element('arena-map'),
+  arenaBar: element('arena-bar'), arenaHeading: element('arena-heading'), arenaLocation: element('arena-location'),
+  battleOverlay: element('battle-overlay'),
   boardFrame: element('board-frame'), boardCount: element('board-count'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
@@ -144,6 +146,7 @@ const playerHealth = new Map<number, DisplayStat>()
 const playerMaxHealth = new Map<number, number>()
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const landscapeRecruit = matchMedia('(orientation: landscape) and (max-height: 460px)')
+const portraitTouch = matchMedia('(orientation: portrait) and (pointer: coarse)')
 const invites = new Map<number, string>()
 
 element('seat-total').textContent = String(MAX_PLAYERS)
@@ -527,7 +530,17 @@ async function applyRoomState(state: RoomState) {
           const { BattleScene } = await loadArena()
           if (roomState !== state) return
           dom.scene.hidden = false
-          scene = new BattleScene(dom.scene, arenaThemes[state.arenaId], () => {}, reducedMotion)
+          scene = new BattleScene(dom.scene, arenaThemes[state.arenaId], () => {}, reducedMotion, (near, far) => {
+            for (const [panel, anchor] of [[dom.heroPower, near], [dom.enemyHero, far]] as const) {
+              if (anchor) {
+                panel.style.setProperty('--hero-x', `${anchor.x.toFixed(1)}px`)
+                panel.style.setProperty('--hero-y', `${anchor.y.toFixed(1)}px`)
+              } else {
+                panel.style.removeProperty('--hero-x')
+                panel.style.removeProperty('--hero-y')
+              }
+            }
+          })
         } catch (error) {
           if (roomState !== state) return
           console.warn('Battle scene unavailable.', error)
@@ -1857,8 +1870,14 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     copy.className = 'hero-card-copy'
     const vitals = document.createElement('span')
     vitals.className = 'hero-card-vitals'
-    vitals.append(icon('heart'), `${hero.health} 生命`)
-    if (hero.armor) vitals.append(icon('shield'), `${hero.armor} 护甲`)
+    const health = document.createElement('span')
+    health.append(icon('heart'), `${hero.health} 生命`)
+    vitals.append(health)
+    if (hero.armor) {
+      const armor = document.createElement('span')
+      armor.append(icon('shield'), `${hero.armor} 护甲`)
+      vitals.append(armor)
+    }
     copy.append(name, vitals, kind, description)
     const mark = icon('check')
     mark.classList.add('hero-selected')
@@ -2102,10 +2121,21 @@ function renderBattle(state: Snapshot) {
   dom.matchArena.dataset.arena = theme.id
   dom.boardFrame.toggleAttribute('data-recruit', recruiting)
   dom.stage.hidden = recruiting
-  dom.stage.toggleAttribute('data-combat', !!battle)
+  dom.stage.toggleAttribute('data-combat', fighting)
   dom.stage.toggleAttribute('data-flat', !scene)
   dom.scene.hidden = !scene && !recruiting
   dom.fallback.hidden = !!scene
+  dom.arenaBar.hidden = fighting
+  dom.battleOverlay.hidden = !fighting
+  if (fighting && dom.matchRaces.parentElement !== dom.battleOverlay) {
+    dom.battleOverlay.prepend(dom.matchRaces, dom.arenaHeading, dom.arenaLocation)
+    dom.enemyHeroDescription.tabIndex = dom.heroPowerDescription.tabIndex = 0
+  } else if (!fighting && dom.matchRaces.parentElement === dom.battleOverlay) {
+    dom.arenaBar.before(dom.matchRaces)
+    dom.arenaBar.prepend(dom.arenaHeading, dom.arenaLocation)
+    dom.enemyHeroDescription.removeAttribute('tabindex')
+    dom.heroPowerDescription.removeAttribute('tabindex')
+  }
   dom.recruitHero.hidden = !recruiting || !figures.near
   const heroHost = recruiting ? dom.recruitHero : dom.stage
   if (dom.heroPower.parentElement !== heroHost) {
@@ -2330,7 +2360,7 @@ dom.download.addEventListener('click', async () => {
 })
 dom.help.addEventListener('click', () => dom.helpDialog.showModal())
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || dom.helpDialog.open) return
+  if (portraitTouch.matches || event.key !== 'Escape' || dom.helpDialog.open) return
   if (powerTarget) {
     event.preventDefault()
     powerTarget = undefined
@@ -2344,7 +2374,7 @@ document.addEventListener('keydown', event => {
   cancelSelection()
 })
 document.addEventListener('click', event => {
-  if (!selection && !placement) return
+  if (portraitTouch.matches || (!selection && !placement)) return
   if (event.composedPath().some(node => node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
       node === dom.spellHand || node === dom.placement || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
@@ -2352,6 +2382,15 @@ document.addEventListener('click', event => {
 window.addEventListener('scroll', positionUnitPopover, { passive: true })
 window.addEventListener('resize', positionUnitPopover)
 
+function focusLandscapePrompt() {
+  if (!portraitTouch.matches) return
+  clearDrag()
+  if (dom.helpDialog.open) dom.helpDialog.close()
+  element('landscape-title').focus({ preventScroll: true })
+}
+
+portraitTouch.addEventListener('change', focusLandscapePrompt)
+focusLandscapePrompt()
 window.addEventListener('hashchange', () => { void joinFromFragment() })
 window.addEventListener('popstate', () => restoreRoomFromHistory())
 if (session) {

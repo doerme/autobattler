@@ -6,7 +6,7 @@ import {
   OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from 'three'
-import { createHarborArena, FAR_COLOR, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING, slotCenter } from './scene/arena'
+import { createHarborArena, FAR_COLOR, harborSlotCenter, makeContactShadow, makeRing, NEAR_COLOR, PAD_Y, ROW_DEPTH, SLOT_SPACING } from './scene/arena'
 import type { ArenaReaction } from './scene/arena-reactions'
 import type { ArenaTheme } from './scene/arena-themes'
 import { Character, CharacterLibrary, disposeVisualResources } from './scene/characters'
@@ -92,6 +92,7 @@ const MAX_HERO_FRAME_MS = 80
 const ATTACK_GUST_AT = 0.29
 const ATTACK_RETREAT_AT = 0.79
 const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
+const BATTLE_PORTRAIT_SCALE = 1.1
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
@@ -153,7 +154,7 @@ export class BattleScene {
   private readonly goldRing = makeRing(0.735, 0.758, 0xf7c56c, 0.94)
   private readonly playTargets = Array.from({ length: BOARD_SIZE }, (_, slot) => {
     const ring = makeRing(0.79, 0.87, 0xa4e0bd, 0.93)
-    ring.position.copy(slotCenter(slot, true))
+    ring.position.copy(harborSlotCenter(slot, true))
     ring.position.y += 0.012
     ring.visible = false
     return ring
@@ -256,10 +257,13 @@ export class BattleScene {
   setBoard(board: Array<UnitView | null>, selectedSlot?: number, offers: Array<UnitView | null> = [],
     unitStats?: ReadonlyMap<string, DisplayUnitStats>): void {
     if (this.disposed) return
-    if (this.combat) this.clearEffects()
+    if (this.combat) {
+      this.clearEffects()
+      this.combat = false
+      this.frameCamera()
+    }
     this.playback = undefined
     this.resolvedStrike = undefined
-    this.combat = false
     this.arrange(board, offers, unitStats)
     this.setSelected(selectedSlot)
     this.setPlayTargets([])
@@ -269,13 +273,14 @@ export class BattleScene {
     const hadHeroes = this.heroes.visible
     this.heroes.set(heroes)
     if (hadHeroes !== this.heroes.visible) this.frameCamera()
+    else this.updateHeroAnchors()
   }
 
   setSelected(slot: number | undefined): void {
     if (this.disposed) return
     this.selection.visible = !this.combat && slot !== undefined && Number.isInteger(slot) && slot >= 0 && slot < BOARD_SIZE
     if (this.selection.visible && slot !== undefined) {
-      this.selection.position.copy(slotCenter(slot, true))
+      this.selection.position.copy(harborSlotCenter(slot, true))
       this.selection.position.y += 0.011
     }
   }
@@ -297,7 +302,10 @@ export class BattleScene {
     if (this.disposed) return
     this.clearEffects()
     this.resolvedStrike = undefined
-    this.combat = true
+    if (!this.combat) {
+      this.combat = true
+      this.frameCamera()
+    }
     this.setSelected(undefined)
     this.setPlayTargets([])
     const elapsed = options.elapsedMs ?? 0
@@ -388,19 +396,24 @@ export class BattleScene {
 
   seatRect(slot: number, friendly: boolean, unitId?: string): DOMRect {
     this.resize()
-    const home = slotCenter(slot, friendly)
+    const home = harborSlotCenter(slot, friendly)
     const actor = unitId ? this.actors.get(unitId) : undefined
     const height = actor ? this.actorHeight(actor) : 0
     const head = this.project(home, height, actor ? 0 : -0.86)
     const foot = this.project(home, 0, 0.94)
     const center = this.project(home)
-    const next = this.project(slotCenter(slot + 1, friendly))
+    const next = this.project(harborSlotCenter(slot + 1, friendly))
     const width = Math.max(0, next.x - center.x - 4)
     return new DOMRect(center.x - width / 2, head.y, width, foot.y - head.y)
   }
 
   private actorHeight(actor: Actor): number {
-    return (actor.character?.bounds.max.y ?? 0.62) * (actor.unit.golden ? 1.06 : 1)
+    return (actor.character?.bounds.max.y ?? 0.62) * this.actorScale(actor)
+  }
+
+  private actorScale(actor: Actor): number {
+    const golden = actor.unit.golden ? 1.06 : 1
+    return this.combat && actor.character instanceof PaintedFigure ? golden * BATTLE_PORTRAIT_SCALE : golden
   }
 
   unitRect(id: string): DOMRect | undefined {
@@ -462,16 +475,24 @@ export class BattleScene {
     const { width, height } = this
     if (!width || !height) return
     const aspect = width / height
-    const halfHeight = Math.max(this.heroes.visible ? 7.1 : 4.4, 9.48 / aspect)
+    const halfWidth = this.combat ? 9.1 : 9.48
+    const halfHeight = Math.max(this.heroes.visible ? (this.combat ? 7.25 : 7.1) : 4.4, halfWidth / aspect)
+    const center = this.combat ? 0.62 : 0.48
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect
-    this.camera.top = halfHeight + 0.48
-    this.camera.bottom = -halfHeight + 0.48
+    this.camera.top = halfHeight + center
+    this.camera.bottom = -halfHeight + center
     this.camera.updateProjectionMatrix()
     const slotWidth = (SLOT_SPACING - 0.13) * width / (this.camera.right - this.camera.left)
     this.labels.toggleAttribute('data-stacked-stats', slotWidth < 49)
     this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
-    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, 15)}px`)
+    this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, this.combat ? 19 : 15)}px`)
+    this.updateHeroAnchors()
+  }
+
+  private updateHeroAnchors(): void {
+    if (!this.width || !this.height) return
+    this.onHeroAnchors?.(this.heroes.anchor('near', this.projectHero), this.heroes.anchor('far', this.projectHero))
   }
 
   private arrange(own: Array<UnitView | null>, enemy: Array<UnitView | null>,
@@ -517,7 +538,7 @@ export class BattleScene {
 
   private place(actor: Actor, slot: number): void {
     actor.slot = slot
-    actor.home.copy(slotCenter(slot, actor.friendly))
+    actor.home.copy(harborSlotCenter(slot, actor.friendly))
     actor.root.position.copy(actor.home)
     actor.label.dataset.slot = String(slot)
   }
@@ -574,7 +595,7 @@ export class BattleScene {
     this.labels.append(label)
 
     return {
-      unit, slot, friendly, home: slotCenter(slot, friendly), root, pivot, marker, character, shadow,
+      unit, slot, friendly, home: harborSlotCenter(slot, friendly), root, pivot, marker, character, shadow,
       shieldRing, shieldShell, gilding, pulse,
       label, badges, passiveLabel, statValues,
     }
@@ -808,7 +829,7 @@ export class BattleScene {
       const anchor = this.heroes.effectAnchor(id === `hero-${this.playback.ownSide}` ? 'near' : 'far')
       return anchor && { id, ...anchor }
     }
-    const height = Math.max(0.62, actor.character?.bounds.max.y ?? 0.62) * (actor.unit.golden ? 1.06 : 1)
+    const height = Math.max(0.62, actor.character?.bounds.max.y ?? 0.62) * this.actorScale(actor)
     return { id, position: actor.retired ? actor.root.position.clone() : actor.root.position, height }
   }
 
@@ -866,7 +887,6 @@ export class BattleScene {
       this.effects.clear()
       playback.heroCueStarted = true
     }
-    this.onHeroAnchors?.(this.heroes.anchor('near', this.projectHero), this.heroes.anchor('far', this.projectHero))
     const strike = attack && !reduced ? 1 - smooth(Math.abs(phase - IMPACT) / 0.22) : 0
     if (reduced) this.arena.clearReactions()
     else if (playback) this.reactToAttacks(playback, time)
@@ -894,7 +914,7 @@ export class BattleScene {
     let yaw = actor.friendly ? 1.23 : -0.22
     let tilt = 0
     let retreating = false
-    let scale = actor.unit.golden ? 1.06 : 1
+    let scale = this.actorScale(actor)
     this.positionAt(actor, time, root.position)
     const target = attack && attack.attackerId === actor.unit.id
       ? this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)

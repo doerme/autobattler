@@ -87,7 +87,6 @@ body {
 .hero-card-model {
   position: relative;
   min-height: 0;
-  height: clamp(154px, 20vw, 284px);
   align-self: stretch;
   background: var(--hero-card-art) center / cover, #1a233e;
   border-bottom: 1px solid #dcc89a53;
@@ -97,6 +96,8 @@ body {
   z-index: 2;
   inset: 0;
   width: auto;
+  aspect-ratio: auto;
+  translate: none;
   border: 0;
   border-radius: 0;
   background: linear-gradient(0deg, #19243bb3, transparent 28%);
@@ -165,7 +166,7 @@ body {
   .home-arenas li { padding: 7px; }
 }
 @media (max-width: 560px) {
-  .hero-card-model { height: clamp(105px, 30vw, 146px); align-self: center; border-bottom: 0; }
+  .hero-card-model { align-self: center; border-bottom: 0; }
   .hero-card-copy { padding: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {

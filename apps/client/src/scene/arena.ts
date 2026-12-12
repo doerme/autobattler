@@ -2,8 +2,8 @@ import { BOARD_SIZE } from '@autobattler/protocol'
 import {
   BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DirectionalLight,
   ExtrudeGeometry, Float32BufferAttribute, Group, HemisphereLight, InstancedMesh, MathUtils,
-  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, RingGeometry,
-  Shape, SRGBColorSpace, Vector2, Vector3,
+  Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Path, PlaneGeometry, RingGeometry,
+  Shape, ShapeGeometry, SRGBColorSpace, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createArenaReactions } from './arena-reactions'
@@ -22,9 +22,14 @@ const DECK_Y = 0.043
 const DECK_WIDTH = 17.04
 const DECK_DEPTH = 7.43
 const DECK_CORNER = 0.65
+const HARBOR_FAR_ROW_DEPTH = 2.95
 
 export function slotCenter(slot: number, friendly: boolean): Vector3 {
   return new Vector3((slot - (BOARD_SIZE - 1) / 2) * SLOT_SPACING, PAD_Y, friendly ? ROW_DEPTH : -ROW_DEPTH)
+}
+
+export function harborSlotCenter(slot: number, friendly: boolean): Vector3 {
+  return slotCenter(slot, friendly).setZ(friendly ? ROW_DEPTH : -HARBOR_FAR_ROW_DEPTH)
 }
 
 function pavingTexture(machine: boolean): CanvasTexture | null {
@@ -363,31 +368,61 @@ export function createArena(theme: ArenaTheme) {
   }
 }
 
+function harborPlate(width: number, depth: number, cut: number, rim = 0): ShapeGeometry {
+  const shape = new Shape(outline(width, depth, cut))
+  if (rim) shape.holes.push(new Path(outline(width - 2 * rim, depth - 2 * rim, cut - rim * 0.58).reverse()))
+  return new ShapeGeometry(shape).rotateX(-Math.PI / 2)
+}
+
 export function createHarborArena(theme: ArenaTheme) {
   const group = new Group()
   group.name = theme.name
   const reactions = createArenaReactions(theme.id, () => PAD_Y)
-  const deck = new Mesh(slab(DECK_WIDTH, DECK_DEPTH, DECK_CORNER, DECK_Y, 0.15, 0.025), new MeshBasicMaterial({
-    color: theme.stone, transparent: true, opacity: 0.72,
-  }))
-  const border = new Mesh(slab(DECK_WIDTH + 0.18, DECK_DEPTH + 0.18, DECK_CORNER, DECK_Y - 0.13, 0.07, 0.02),
-    new MeshBasicMaterial({ color: theme.trim, transparent: true, opacity: 0.68 }))
+  const extraDepth = HARBOR_FAR_ROW_DEPTH - ROW_DEPTH
+  const depth = DECK_DEPTH + extraDepth
+  const deckZ = -extraDepth / 2
+  const brass = new Color(theme.trim).lerp(new Color(0xf3cf8d), 0.42)
+  const enamel = new Color(theme.stone).lerp(new Color(0x131b32), 0.68)
+  const tint = (color: Color | number, opacity: number) => new MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false })
+  const plate = (geometry: BufferGeometry, material: MeshBasicMaterial, y: number, z: number, order: number) => {
+    const mesh = new Mesh(geometry, material)
+    mesh.position.set(0, y, z)
+    mesh.renderOrder = order
+    group.add(mesh)
+  }
+  plate(slab(DECK_WIDTH + 0.24, depth + 0.24, 0.74, DECK_Y, 0.17, 0.025), tint(enamel, 0.92), 0, deckZ, -6)
+  plate(harborPlate(DECK_WIDTH + 0.21, depth + 0.21, 0.73, 0.09), tint(brass, 0.9), DECK_Y + 0.01, deckZ, -5)
+  plate(harborPlate(DECK_WIDTH - 0.28, depth - 0.28, 0.57, 0.03), tint(brass, 0.45), DECK_Y + 0.01, deckZ, -5)
+  plate(new PlaneGeometry(DECK_WIDTH - 1.3, 0.035).rotateX(-Math.PI / 2), tint(brass, 0.44), DECK_Y + 0.01, deckZ, -5)
+  plate(new CircleGeometry(0.2, 4).rotateX(-Math.PI / 2), tint(brass, 0.8), DECK_Y + 0.012, deckZ, -4)
 
-  const padGeometry = new CircleGeometry(0.85, 8, Math.PI / 8).rotateX(-Math.PI / 2)
-  const pads = [true, false].flatMap(friendly => {
-    const color = friendly ? NEAR_COLOR : FAR_COLOR
-    const mat = new MeshBasicMaterial({ color, transparent: true, opacity: 0.17 })
-    return Array.from({ length: BOARD_SIZE }, (_, slot) => {
-      const pad = new Mesh(padGeometry, mat)
-      pad.position.copy(slotCenter(slot, friendly))
-      const edge = makeRing(0.81, 0.86, color, 0.73, 8)
-      edge.position.y = 0.005
-      edge.rotation.z = Math.PI / 8
-      pad.add(edge)
-      return pad
-    })
+  const seatFloor = harborPlate(1.79, 1.65, 0.24)
+  const seatRim = harborPlate(1.79, 1.65, 0.24, 0.055)
+  const seatInset = harborPlate(1.54, 1.4, 0.19, 0.026)
+  const seatMark = new CircleGeometry(0.105, 4).rotateX(-Math.PI / 2)
+  const transform = new Matrix4()
+  const wells = [true, false].map(friendly => {
+    const accent = new Color(friendly ? NEAR_COLOR : FAR_COLOR)
+    const rim = tint(accent.clone().lerp(brass, 0.24), 0.74)
+    const well = tint(enamel.clone().lerp(accent, 0.21), 0.64)
+    const { z } = harborSlotCenter(0, friendly)
+    plate(harborPlate(DECK_WIDTH - 0.78, 2.65, 0.39), tint(accent, 0.08), DECK_Y + 0.01, z, -4)
+    const tiles = (geometry: BufferGeometry, material: MeshBasicMaterial, lift: number, order: number) => {
+      const mesh = new InstancedMesh(geometry, material, BOARD_SIZE)
+      for (let slot = 0; slot < BOARD_SIZE; slot += 1) {
+        const { x, y, z } = harborSlotCenter(slot, friendly)
+        mesh.setMatrixAt(slot, transform.makeTranslation(x, y + lift, z))
+      }
+      mesh.renderOrder = order
+      group.add(mesh)
+    }
+    tiles(seatFloor, well, 0, -3)
+    tiles(seatRim, rim, 0.006, -2)
+    tiles(seatInset, tint(accent, 0.27), 0.008, -2)
+    tiles(seatMark, tint(accent, 0.53), 0.01, -2)
+    return well
   })
-  group.add(deck, border, reactions.chips, ...pads, ...createUnitLights())
+  group.add(reactions.chips, ...createUnitLights())
   return {
     group,
     react: reactions.react,
@@ -396,7 +431,7 @@ export function createHarborArena(theme: ArenaTheme) {
     update(seconds: number, energy: number, reduced: boolean, reactionSeconds = seconds) {
       const impulse = reactions.update(reactionSeconds, seconds, reduced)
       const glow = Math.min(1, energy + impulse * 0.34)
-      for (const pad of pads) pad.material.opacity = 0.14 + glow * 0.10
+      for (const well of wells) well.opacity = 0.64 + glow * 0.14
     },
   }
 }

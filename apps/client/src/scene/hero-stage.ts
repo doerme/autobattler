@@ -22,7 +22,7 @@ interface Figure {
 }
 
 const sides = ['near', 'far'] as const
-const home = { near: new Vector3(0, 0.03, 5.8), far: new Vector3(0, 0.03, -5.8) }
+const home = { near: new Vector3(0, 0.03, 5.8), far: new Vector3(0, 0.03, -6.55) }
 const angle = { near: 0.46, far: -0.48 }
 const smooth = (x: number) => MathUtils.smoothstep(x, 0, 1)
 const baseY = 0.29
@@ -172,7 +172,11 @@ export class HeroStage {
 
   anchor(side: Side, project: Project) {
     const figure = this.figures[side]
-    return figure && project(this.source.copy(figure.group.position).add(this.target.set(0, baseY + 0.08, 0)))
+    if (!figure) return undefined
+    const bounds = figure.character.bounds
+    const right = Math.max(1.17, bounds.max.x)
+    const middle = baseY + (bounds.min.y + bounds.max.y) / 2
+    return project(this.source.copy(figure.group.position).add(this.target.set(right, middle, 0)))
   }
 
   effectAnchor(side: Side) {

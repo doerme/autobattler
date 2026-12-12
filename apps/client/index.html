@@ -6,10 +6,17 @@
     <meta name="theme-color" content="#10162b" />
     <meta name="description" content="星渡港是一款手绘奇幻八人自走棋。挑选英雄，招募队员，踏上浮空群岛的战场。" />
     <link rel="icon" href="/harbor-mark.png" type="image/png" />
+    <link rel="stylesheet" href="/src/landscape-prompt.css" />
     <title>星渡港</title>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
+    <section class="landscape-prompt" aria-labelledby="landscape-title" aria-describedby="landscape-instructions">
+      <div class="landscape-prompt-content">
+        <h1 id="landscape-title" tabindex="-1">请横屏游玩</h1>
+        <p id="landscape-instructions">将设备转为横屏后即可继续</p>
+      </div>
+    </section>
     <header class="masthead" id="masthead">
       <div class="masthead-inner">
         <span class="brand">星渡港</span>
@@ -67,14 +74,16 @@
 
       <section class="panel hero-selection" id="hero-selection" aria-labelledby="hero-title" hidden>
         <div class="hero-header">
-          <div>
+          <div class="hero-heading">
             <h1 class="display-title" id="hero-title" tabindex="-1">选择英雄</h1>
             <p id="hero-instructions">从你的候选中选择一名英雄。</p>
-            <p class="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="draft-arena-map"></span></p>
           </div>
           <div class="hero-clock"><span class="icon" data-icon="clock" aria-hidden="true"></span><span class="timer" id="hero-timer" role="timer" aria-label="剩余选人时间"></span></div>
         </div>
-        <ul class="active-races" id="draft-races" aria-label="本局队员种族"></ul>
+        <div class="hero-context">
+          <p class="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="draft-arena-map"></span></p>
+          <ul class="active-races" id="draft-races" aria-label="本局队员种族"></ul>
+        </div>
         <div class="hero-cards" id="hero-cards" role="group" aria-label="你的候选英雄"></div>
         <div class="hero-footer">
           <p id="hero-status" role="status"></p>
@@ -109,9 +118,9 @@
               <div class="shop-items" id="shop-items" role="group" aria-label="招募所队员"></div>
             </section>
             <ul class="active-races" id="match-races" aria-label="本局队员种族"></ul>
-            <div class="panel-bar arena-bar">
-              <div class="panel-heading"><span class="icon" data-icon="board" aria-hidden="true"></span><h2 id="arena-title">战场</h2><span class="board-count pill" id="board-count" hidden></span></div>
-              <div class="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="arena-map"></span></div>
+            <div class="panel-bar arena-bar" id="arena-bar">
+              <div class="panel-heading" id="arena-heading"><span class="icon" data-icon="board" aria-hidden="true"></span><h2 id="arena-title">战场</h2><span class="board-count pill" id="board-count" hidden></span></div>
+              <div class="arena-location" id="arena-location"><span class="icon" data-icon="spark" aria-hidden="true"></span><span id="arena-map"></span></div>
               <div class="recruit-hero" id="recruit-hero" hidden></div>
               <div class="placement" id="placement" hidden>
                 <p id="placement-hint" role="status" aria-atomic="true"></p>
@@ -120,7 +129,9 @@
             </div>
             <div class="board-frame" id="board-frame">
               <div class="stage" id="stage">
-                <div class="stage-caption" id="stage-caption"></div>
+                <div class="battle-overlay" id="battle-overlay" hidden>
+                  <div class="stage-caption" id="stage-caption"></div>
+                </div>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
                   <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
                   <details class="hero-skill">

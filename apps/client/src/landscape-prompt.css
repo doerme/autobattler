@@ -1,0 +1,32 @@
+.landscape-prompt { display: none; }
+
+@media (orientation: portrait) and (pointer: coarse) {
+  html { overflow: hidden; }
+  body > :not(.landscape-prompt) { display: none !important; }
+
+  .landscape-prompt {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    background: radial-gradient(ellipse at 80% 0%, #25395f, transparent 65%), #10162b;
+    text-align: center;
+    font-family: var(--display, 'Songti SC', 'SimSun', serif);
+  }
+
+  .landscape-prompt-content { margin: auto; }
+  .landscape-prompt h1 {
+    margin: 0;
+    color: #ffe3a9;
+    font-size: clamp(1.75rem, 7vw, 2.5rem);
+    line-height: 1.2;
+  }
+  .landscape-prompt p {
+    margin: 12px 0 0;
+    color: #c4cada;
+    font: 1rem/1.5 system-ui, sans-serif;
+  }
+}
