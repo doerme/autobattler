@@ -22,7 +22,7 @@ const DECK_Y = 0.043
 const DECK_WIDTH = 17.04
 const DECK_DEPTH = 7.43
 const DECK_CORNER = 0.65
-const HARBOR_FAR_ROW_DEPTH = 2.95
+const HARBOR_FAR_ROW_DEPTH = 3.3
 
 export function slotCenter(slot: number, friendly: boolean): Vector3 {
   return new Vector3((slot - (BOARD_SIZE - 1) / 2) * SLOT_SPACING, PAD_Y, friendly ? ROW_DEPTH : -ROW_DEPTH)
@@ -382,7 +382,7 @@ export function createHarborArena(theme: ArenaTheme) {
   const depth = DECK_DEPTH + extraDepth
   const deckZ = -extraDepth / 2
   const brass = new Color(theme.trim).lerp(new Color(0xf3cf8d), 0.42)
-  const enamel = new Color(theme.stone).lerp(new Color(0x131b32), 0.68)
+  const enamel = new Color(theme.stone).lerp(new Color(0x162135), 0.52)
   const tint = (color: Color | number, opacity: number) => new MeshBasicMaterial({ color, opacity, transparent: true, depthWrite: false })
   const plate = (geometry: BufferGeometry, material: MeshBasicMaterial, y: number, z: number, order: number) => {
     const mesh = new Mesh(geometry, material)
@@ -390,9 +390,10 @@ export function createHarborArena(theme: ArenaTheme) {
     mesh.renderOrder = order
     group.add(mesh)
   }
-  plate(slab(DECK_WIDTH + 0.24, depth + 0.24, 0.74, DECK_Y, 0.17, 0.025), tint(enamel, 0.92), 0, deckZ, -6)
-  plate(harborPlate(DECK_WIDTH + 0.21, depth + 0.21, 0.73, 0.09), tint(brass, 0.9), DECK_Y + 0.01, deckZ, -5)
-  plate(harborPlate(DECK_WIDTH - 0.28, depth - 0.28, 0.57, 0.03), tint(brass, 0.45), DECK_Y + 0.01, deckZ, -5)
+  const deck = tint(enamel, 0.74)
+  plate(slab(DECK_WIDTH + 0.24, depth + 0.24, 0.74, DECK_Y, 0.17, 0.025), deck, 0, deckZ, -6)
+  plate(harborPlate(DECK_WIDTH + 0.21, depth + 0.21, 0.73, 0.09), tint(brass, 0.77), DECK_Y + 0.01, deckZ, -5)
+  plate(harborPlate(DECK_WIDTH - 0.28, depth - 0.28, 0.57, 0.03), tint(brass, 0.38), DECK_Y + 0.01, deckZ, -5)
   plate(new PlaneGeometry(DECK_WIDTH - 1.3, 0.035).rotateX(-Math.PI / 2), tint(brass, 0.44), DECK_Y + 0.01, deckZ, -5)
   plate(new CircleGeometry(0.2, 4).rotateX(-Math.PI / 2), tint(brass, 0.8), DECK_Y + 0.012, deckZ, -4)
 

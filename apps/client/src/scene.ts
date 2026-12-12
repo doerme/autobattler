@@ -93,7 +93,7 @@ const MAX_HERO_FRAME_MS = 80
 const ATTACK_GUST_AT = 0.29
 const ATTACK_RETREAT_AT = 0.79
 const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
-const BATTLE_PORTRAIT_SCALE = 1.1
+const BATTLE_PORTRAIT_SCALE = 1.24
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
@@ -139,8 +139,6 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
     startDelayMs: options.startDelayMs, offset, onImpact: options.onImpact, onFinish: options.onFinish,
   }
 }
-
-type ProjectedHero = { x: number; y: number }
 
 export class BattleScene {
   private readonly renderer: WebGLRenderer
@@ -207,7 +205,6 @@ export class BattleScene {
   private readonly host: HTMLElement
   private readonly onSlot: (slot?: number) => void
   private readonly reducedMotion: MediaQueryList
-  private readonly onHeroAnchors?: (near?: ProjectedHero, far?: ProjectedHero) => void
   private width = 0
   private height = 0
   private speed = 1
@@ -216,12 +213,10 @@ export class BattleScene {
   private combat = false
   private playback?: Playback
 
-  constructor(host: HTMLElement, theme: ArenaTheme, onSlot: (slot?: number) => void, reducedMotion: MediaQueryList,
-    onHeroAnchors?: (near?: ProjectedHero, far?: ProjectedHero) => void) {
+  constructor(host: HTMLElement, theme: ArenaTheme, onSlot: (slot?: number) => void, reducedMotion: MediaQueryList) {
     this.host = host
     this.onSlot = onSlot
     this.reducedMotion = reducedMotion
-    this.onHeroAnchors = onHeroAnchors
     const canvas = document.createElement('canvas')
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.outputColorSpace = SRGBColorSpace
@@ -274,7 +269,6 @@ export class BattleScene {
     const hadHeroes = this.heroes.visible
     this.heroes.set(heroes)
     if (hadHeroes !== this.heroes.visible) this.frameCamera()
-    else this.updateHeroAnchors()
   }
 
   setSelected(slot: number | undefined): void {
@@ -477,9 +471,9 @@ export class BattleScene {
     const { width, height } = this
     if (!width || !height) return
     const aspect = width / height
-    const halfWidth = this.combat ? 9.1 : 9.48
-    const halfHeight = Math.max(this.heroes.visible ? (this.combat ? 7.25 : 7.1) : 4.4, halfWidth / aspect)
-    const center = this.combat ? 0.62 : 0.48
+    const halfWidth = this.combat ? 9 : 9.48
+    const halfHeight = Math.max(this.heroes.visible ? (this.combat ? 6.65 : 7.1) : 4.4, halfWidth / aspect)
+    const center = this.combat ? 0.96 : 0.48
     this.camera.left = -halfHeight * aspect
     this.camera.right = halfHeight * aspect
     this.camera.top = halfHeight + center
@@ -489,12 +483,6 @@ export class BattleScene {
     this.labels.toggleAttribute('data-stacked-stats', slotWidth < 49)
     this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
     this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, this.combat ? 19 : 15)}px`)
-    this.updateHeroAnchors()
-  }
-
-  private updateHeroAnchors(): void {
-    if (!this.width || !this.height) return
-    this.onHeroAnchors?.(this.heroes.anchor('near', this.projectHero), this.heroes.anchor('far', this.projectHero))
   }
 
   private arrange(own: Array<UnitView | null>, enemy: Array<UnitView | null>,
@@ -973,6 +961,7 @@ export class BattleScene {
       // Keep both rows' stats readable while a model crosses the board to attack.
       const { x, y } = this.project(actor.home, 0.06, 0.81)
       actor.label.toggleAttribute('data-attacking', !!target)
+      actor.label.toggleAttribute('data-targeted', attack?.targetId === actor.unit.id)
       actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,var(--battle-stat-offset, -25%))`
     }
   }

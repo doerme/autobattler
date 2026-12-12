@@ -170,15 +170,6 @@ export class HeroStage {
     }
   }
 
-  anchor(side: Side, project: Project) {
-    const figure = this.figures[side]
-    if (!figure) return undefined
-    const bounds = figure.character.bounds
-    const right = Math.max(1.17, bounds.max.x)
-    const middle = baseY + (bounds.min.y + bounds.max.y) / 2
-    return project(this.source.copy(figure.group.position).add(this.target.set(right, middle, 0)))
-  }
-
   effectAnchor(side: Side) {
     const figure = this.figures[side]
     return figure && { position: figure.group.position, height: figure.character.bounds.max.y + baseY }

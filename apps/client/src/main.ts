@@ -53,13 +53,13 @@ const dom = {
   buyBuddy: element<HTMLButtonElement>('buy-buddy'), spellHand: element('spell-hand'),
   questControl: element<HTMLDetailsElement>('quest-control'), questSummary: element('quest-summary'), questDescription: element('quest-description'),
   secretControl: element<HTMLDetailsElement>('secret-control'), secretSummary: element('secret-summary'), secretDescription: element('secret-description'),
-  matchBar: element('match-bar'), round: element('round'), phase: element('phase'),
+  matchBar: element('match-bar'), matchHeading: element('match-heading'), round: element('round'), phase: element('phase'),
   timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
   matchArena: element('match-arena'), arenaTitle: element('arena-title'), arenaMap: element('arena-map'),
   arenaBar: element('arena-bar'), arenaHeading: element('arena-heading'), arenaLocation: element('arena-location'),
-  battleOverlay: element('battle-overlay'),
+  battleOverlay: element('battle-overlay'), battleDock: element('battle-dock'),
   boardFrame: element('board-frame'), boardCount: element('board-count'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
@@ -548,17 +548,7 @@ async function applyRoomState(state: RoomState) {
           const { BattleScene } = await loadArena()
           if (roomState !== state) return
           dom.scene.hidden = false
-          scene = new BattleScene(dom.scene, arenaThemes[state.arenaId], () => {}, reducedMotion, (near, far) => {
-            for (const [panel, anchor] of [[dom.heroPower, near], [dom.enemyHero, far]] as const) {
-              if (anchor) {
-                panel.style.setProperty('--hero-x', `${anchor.x.toFixed(1)}px`)
-                panel.style.setProperty('--hero-y', `${anchor.y.toFixed(1)}px`)
-              } else {
-                panel.style.removeProperty('--hero-x')
-                panel.style.removeProperty('--hero-y')
-              }
-            }
-          })
+          scene = new BattleScene(dom.scene, arenaThemes[state.arenaId], () => {}, reducedMotion)
         } catch (error) {
           if (roomState !== state) return
           console.warn('Battle scene unavailable.', error)
@@ -1849,7 +1839,7 @@ function updateTimer() {
   const selecting = state?.phase === 'heroSelect'
   const recruiting = state?.phase === 'recruit'
   dom.recruitTimer.hidden = deadline === null || !recruiting
-  dom.timer.hidden = deadline === null || recruiting || selecting
+  dom.timer.hidden = deadline === null || state?.phase !== 'combat'
   if (deadline === null) return
   const remaining = Math.max(0, deadline - performance.now() - clockOffset)
   const seconds = Math.ceil(remaining / 1000)
@@ -2168,12 +2158,16 @@ function renderBattle(state: Snapshot) {
   dom.fallback.hidden = !!scene
   dom.arenaBar.hidden = fighting
   dom.battleOverlay.hidden = !fighting
+  dom.battleDock.hidden = !fighting
   if (fighting && dom.matchRaces.parentElement !== dom.battleOverlay) {
-    dom.battleOverlay.prepend(dom.matchRaces, dom.arenaHeading, dom.arenaLocation)
+    dom.battleOverlay.append(dom.arenaHeading, dom.arenaLocation, dom.matchRaces, dom.matchHeading)
+    dom.battleDock.before(dom.recruitEffectStatus)
     dom.enemyHeroDescription.tabIndex = dom.heroPowerDescription.tabIndex = 0
   } else if (!fighting && dom.matchRaces.parentElement === dom.battleOverlay) {
     dom.arenaBar.before(dom.matchRaces)
     dom.arenaBar.prepend(dom.arenaHeading, dom.arenaLocation)
+    dom.matchBar.prepend(dom.matchHeading)
+    dom.boardFrame.append(dom.recruitEffectStatus)
     dom.enemyHeroDescription.removeAttribute('tabindex')
     dom.heroPowerDescription.removeAttribute('tabindex')
   }
@@ -2181,7 +2175,8 @@ function renderBattle(state: Snapshot) {
   const heroHost = recruiting ? dom.recruitHero : dom.stage
   if (dom.heroPower.parentElement !== heroHost) {
     dom.heroPower.querySelectorAll('details').forEach(details => { details.open = false })
-    heroHost.append(dom.heroPower)
+    if (recruiting) dom.recruitHero.append(dom.heroPower)
+    else dom.battleImpactStatus.before(dom.heroPower)
   }
   const flatCombat = !!battle && !scene
   if (flatCombat && dom.slots.parentElement !== dom.stage) {
@@ -2380,9 +2375,13 @@ dom.freeze.addEventListener('click', () => send({ type: 'SetShopFrozen', frozen:
 dom.speed.addEventListener('click', () => {
   speed = speed === 1 ? 2 : 1
   dom.speed.textContent = `${speed}×`
+  dom.speed.setAttribute('aria-label', `切换播放速度，当前 ${speed} 倍速`)
   scene?.setSpeed(speed)
 })
-dom.skip.addEventListener('click', () => scene?.skip())
+dom.skip.addEventListener('click', () => {
+  if (document.activeElement === dom.skip) dom.phase.focus({ preventScroll: true })
+  scene?.skip()
+})
 dom.download.addEventListener('click', async () => {
   const value = session
   if (!value) return

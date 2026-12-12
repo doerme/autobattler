@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10151b">
+    <title>战斗桌台 · 星浮港</title>
+    <link rel="icon" href="../../apps/client/public/harbor-mark.png" type="image/png">
+    <link rel="stylesheet" href="../star-harbor-cards/card-stats.css">
+    <link rel="stylesheet" href="preview.css">
+    <script src="preview.js" defer></script>
+  </head>
+  <body>
+    <main class="page">
+      <header class="page-heading">
+        <img src="../../apps/client/public/harbor-mark.png" alt="" width="44" height="44">
+        <div><p>星浮港</p><h1>战斗桌台</h1></div>
+      </header>
+      <div class="options" role="tablist" aria-label="桌台方案">
+        <button id="table-tab" type="button" role="tab" aria-selected="true" aria-controls="table-panel" data-design="table">航海棋桌</button>
+        <button id="tactics-tab" type="button" role="tab" aria-selected="false" aria-controls="tactics-panel" data-design="tactics" tabindex="-1">战术桌台</button>
+        <button id="cinema-tab" type="button" role="tab" aria-selected="false" aria-controls="cinema-panel" data-design="cinema" tabindex="-1">战场剧场</button>
+      </div>
+
+      <section id="table-panel" class="tab-panel" role="tabpanel" aria-labelledby="table-tab">
+        <div class="preview" data-design="table" data-beat="impact">
+          <div class="match" aria-label="七对七战斗演示">
+            <header class="round"><span>铃风渡口</span><strong>第 8 回合</strong></header>
+            <div class="duel">
+              <div class="hero" data-team="enemy">
+                <img src="../../apps/client/src/assets/harbor/heroes/BG20_HERO_283.webp" alt="" width="45" height="45">
+                <div class="hero-name"><span>对手</span><strong>风翼航首·凌野</strong></div>
+                <div class="hero-vitals"></div>
+              </div>
+              <div class="hero" data-team="own">
+                <img src="../../apps/client/src/assets/harbor/heroes/BG20_HERO_102.webp" alt="" width="45" height="45">
+                <div class="hero-name"><span>你</span><strong>港卫元帅·铁垣</strong></div>
+                <div class="hero-vitals"></div>
+              </div>
+            </div>
+            <div class="board">
+              <div class="surface" aria-hidden="true"></div>
+              <div class="middle" aria-hidden="true"><i></i></div>
+              <ol class="line" data-team="enemy" aria-label="对方七个站位"></ol>
+              <ol class="line" data-team="own" aria-label="己方七个站位"></ol>
+            </div>
+            <div class="dock">
+              <p class="event" role="status"><span class="event-mark" aria-hidden="true"></span><span id="event-text"></span></p>
+              <div class="controls" role="group" aria-label="演示播放控制">
+                <button id="speed" type="button" aria-label="切换倍速，当前一倍速">1×</button>
+                <button id="replay" class="replay" type="button">重播攻击</button>
+                <button id="skip" type="button">跳过</button>
+              </div>
+            </div>
+          </div>
+          <p class="description" id="direction">铜边斜面棋桌，上下英雄牌与两排站位对齐。</p>
+        </div>
+      </section>
+      <section id="tactics-panel" class="tab-panel" role="tabpanel" aria-labelledby="tactics-tab" hidden></section>
+      <section id="cinema-panel" class="tab-panel" role="tabpanel" aria-labelledby="cinema-tab" hidden></section>
+    </main>
+  </body>
+</html>

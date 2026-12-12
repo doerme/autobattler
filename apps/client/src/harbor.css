@@ -140,6 +140,12 @@ body {
 .report[data-outcome='loss'] .report-content { background: linear-gradient(130deg, #422e45, #202842); }
 
 .stage::before { background: radial-gradient(ellipse at 50% 31%, transparent 38%, #0a102b61 98%), var(--arena-art) center 41% / cover; }
+.stage[data-combat]::before {
+  background:
+    radial-gradient(ellipse at 50% 46%, transparent 35%, #090f1caa 98%),
+    linear-gradient(180deg, #10182724 28%, #0b132465 81%, #0b1324ac),
+    var(--arena-art) center / cover no-repeat;
+}
 .stage::after {
   position: absolute;
   inset: 0;
@@ -155,7 +161,7 @@ body {
   content: '';
 }
 @keyframes harbor-flecks { to { background-position: 16px -56px, -23px -31px, 27px -39px; } }
-.stage-caption, .hero-hud { border-color: #c0a0807d; background: #151d36ec; }
+.hero-hud { border-color: #c0a0807d; background: #151d36ec; }
 
 @media (max-width: 650px) {
   .home-cover { min-height: clamp(510px, 130vw, 650px); }

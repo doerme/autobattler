@@ -132,9 +132,7 @@
             </div>
             <div class="board-frame" id="board-frame">
               <div class="stage" id="stage">
-                <div class="battle-overlay" id="battle-overlay" hidden>
-                  <div class="stage-caption" id="stage-caption"></div>
-                </div>
+                <header class="battle-overlay" id="battle-overlay" hidden></header>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
                   <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
                   <details class="hero-skill">
@@ -177,6 +175,14 @@
                   </div>
                 </div>
                 <div class="battle-impact-status" id="battle-impact-status" role="status" aria-atomic="true"></div>
+                <footer class="battle-dock" id="battle-dock" hidden>
+                  <p class="stage-caption" id="stage-caption"></p>
+                  <span id="timer" class="timer combat-timer" role="timer" aria-label="战斗剩余时间" hidden></span>
+                  <div id="playback" class="toolbar" role="group" aria-label="战斗播放控制" hidden>
+                    <button type="button" id="speed" aria-label="切换播放速度，当前 1 倍速">1×</button>
+                    <button type="button" id="skip">跳过演出<span class="icon" data-icon="skip" aria-hidden="true"></span></button>
+                  </div>
+                </footer>
               </div>
               <ul class="slots enemy-slots" id="enemy-slots" aria-label="对方阵容" hidden></ul>
               <div class="slots board-seats" id="slots" role="group" aria-label="上场阵容站位"></div>
@@ -193,7 +199,7 @@
 
         <aside class="side-column" aria-label="对局侧栏">
           <section class="panel match-bar" id="match-bar" aria-labelledby="phase">
-            <div class="match-heading">
+            <div class="match-heading" id="match-heading">
               <div class="round-number"><span>回合</span><strong id="round"></strong></div>
               <h1 id="phase" tabindex="-1"></h1>
             </div>
@@ -202,11 +208,6 @@
                 <div class="recruit-timer-heading"><span class="icon" data-icon="clock" aria-hidden="true"></span><strong class="timer" id="recruit-time" role="timer" aria-label="剩余招募时间"></strong></div>
                 <div class="recruit-timer-track" aria-hidden="true"><div class="recruit-timer-fill"></div></div>
                 <progress id="recruit-progress" max="1" value="1" aria-label="剩余招募时间"></progress>
-              </div>
-              <span id="timer" class="timer combat-timer" role="timer" aria-label="战斗剩余时间" hidden></span>
-              <div id="playback" class="toolbar" role="group" aria-label="战斗播放控制" hidden>
-                <button type="button" id="speed" aria-label="切换播放速度">1×</button>
-                <button type="button" id="skip">跳过演出<span class="icon" data-icon="skip" aria-hidden="true"></span></button>
               </div>
               <button class="primary" type="button" id="ready" hidden><span id="ready-label">结束招募</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
               <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
