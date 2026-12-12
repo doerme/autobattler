@@ -187,4 +187,4 @@ speedButton.addEventListener('click', () => {
 replayButton.addEventListener('click', replay)
 skipButton.addEventListener('click', finish)
 prefersReducedMotion.addEventListener('change', finish)
-select(tabs[0])
+select(tabs.find(tab => tab.getAttribute('aria-selected') === 'true'))

@@ -1,0 +1,113 @@
+.cinema-field { position: absolute; inset: 0; pointer-events: none; }
+.cinema-surface {
+  position: absolute;
+  inset-inline: 3%;
+  border: 1px solid #e3bd8c60;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #542d3b8f, #15202cae 46% 54%, #18404bbc);
+  box-shadow: 0 8px 26px #090d18ac, inset 0 0 0 4px #2023306b;
+  transform: perspective(630px) rotateX(29deg);
+  pointer-events: none;
+}
+.cinema-surface::before {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid #dec0985c;
+  border-radius: 6px;
+  content: '';
+}
+.cinema-divider { position: absolute; inset: 50% 0 auto; color: #edc1a4; pointer-events: none; }
+.cinema-divider::before {
+  position: absolute;
+  inset: 0 2% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor 35% 65%, transparent);
+  opacity: .6;
+  content: '';
+}
+.cinema-divider::after {
+  position: absolute;
+  left: 50%;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  background: #302938;
+  box-shadow: 0 0 19px #f7cb9270;
+  transform: translate(-50%, -50%) rotate(45deg);
+  content: '';
+}
+.cinema-portrait {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--cinema-portrait-width);
+  aspect-ratio: 4 / 5;
+  border: 1px solid #bd9c77;
+  border-radius: 7px;
+  background: #222c30;
+  box-shadow: 0 4px 8px #080b0cc2;
+  transform-origin: center bottom;
+  pointer-events: auto;
+}
+.cinema-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.cinema-portrait > .unit-passives[data-placed] {
+  position: absolute;
+  z-index: 1;
+  inset: 2px 0 auto;
+  width: auto;
+  --passive-size: clamp(7px, calc(var(--cinema-portrait-width) * .18), 11px);
+}
+.cinema-portrait .unit-passive-column > .unit-passive { justify-self: start; padding-inline: 0; }
+.cinema-portrait .unit-passive-column[data-position='center'] > .unit-passive { justify-self: center; }
+.cinema-portrait .unit-passive-column[data-position='right'] > .unit-passive { justify-self: end; }
+.cinema-well {
+  position: absolute;
+  width: min(10.6%, calc(var(--cinema-portrait-width) + 20px));
+  height: clamp(7px, 1.35cqi, 14px);
+  border: 1px solid color-mix(in srgb, var(--team) 62%, #554e39);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #141d20 28%, color-mix(in srgb, var(--team) 25%, #30372d) 73%);
+  box-shadow: 0 3px 0 -1px #171c1b, inset 0 0 0 3px #12191e8a;
+  opacity: .75;
+  transform: translate(-50%, -30%);
+}
+.cinema-well[data-side='enemy'] { --team: #ffb6a5; }
+.cinema-well[data-side='friendly'] { --team: #a2e3d9; }
+.stage[data-combat] .battle-scene-label {
+  --compact-stat-size: clamp(9px, 1.28cqi, 13px);
+  --compact-stat-padding: clamp(1px, .3cqi, 3px);
+  --battle-stat-offset: 2px;
+  z-index: 1;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.stage[data-combat] .battle-scene-label .card-stats { flex-wrap: nowrap; }
+.stage[data-combat] .battle-scene-label .card-stat-value { min-inline-size: 2ch; }
+.cinema-portrait[data-golden] { border-color: #ffe0a0; box-shadow: 0 0 0 1px #99703d, 0 4px 9px #100c08; }
+.cinema-portrait[data-attacking], .cinema-portrait[data-targeted] {
+  border-color: var(--cue);
+  box-shadow: 0 0 0 2px var(--cue), 0 0 19px color-mix(in srgb, var(--cue) 59%, transparent);
+}
+.cinema-portrait[data-attacking] { --cue: #fff0ab; z-index: 3; }
+.cinema-portrait[data-targeted] { --cue: #ff967e; z-index: 2; }
+.cinema-damage {
+  position: absolute;
+  z-index: 4;
+  right: -1px;
+  bottom: 3px;
+  padding: 3px 5px;
+  border: 1px solid #f19784;
+  border-radius: 4px;
+  background: #541f22;
+  color: #fff0e8;
+  font: 800 12px/1.15 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+@container battlefield (max-width: 420px) {
+  .cinema-portrait { border-radius: 4px; }
+  .cinema-divider::after { width: 10px; height: 10px; }
+  .cinema-damage { font-size: 9px; padding: 2px 3px; }
+}

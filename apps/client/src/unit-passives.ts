@@ -8,7 +8,11 @@ export const keywordNames: Record<Keyword, string> = {
 }
 
 type PassiveTone = 'guard' | 'strike' | 'spirit' | 'growth' | 'recruit'
-type PassiveMark = readonly [label: string, short: string, tone: PassiveTone]
+type PassiveBadge = readonly [label: string, short: string, tone: PassiveTone]
+type PassiveMark = readonly [...PassiveBadge, id: string]
+
+export type PassivePlacement = { position: 'left' | 'center' | 'right'; color: string }
+type PassivePlacements = ReadonlyMap<string, PassivePlacement>
 
 const keywordMarks: readonly [Keyword, string, PassiveTone][] = [
   ['taunt', '嘲', 'guard'], ['shield', '盾', 'guard'], ['poisonous', '毒', 'growth'], ['reborn', '复', 'spirit'],
@@ -26,6 +30,8 @@ const marks = {
   deathrattleExtra: ['额外亡语', '响', 'spirit'],
   retainEnchantments: ['保留战斗增益', '留', 'growth'],
   eternalKnight: ['阵亡成长', '长', 'growth'],
+  rebornWithEnchantments: ['保留增益复生', '续', 'spirit'],
+  immuneWhileAttacking: ['攻击时免疫', '免', 'guard'],
   beforeAttack: ['攻击时', '攻', 'strike'],
   beforeAttacked: ['被攻击时', '御', 'guard'],
   afterAttack: ['攻击后', '追', 'strike'],
@@ -58,7 +64,7 @@ const marks = {
   onUpgrade: ['升阶时', '升', 'recruit'],
   onGem: ['赤晶联动', '晶', 'growth'],
   onDiscover: ['发现联动', '寻', 'recruit'],
-} as const satisfies Record<string, PassiveMark>
+} as const satisfies Record<string, PassiveBadge>
 
 type MarkId = keyof typeof marks
 const markOrder = Object.keys(marks) as MarkId[]
@@ -75,10 +81,10 @@ const recruitTriggers: Readonly<Partial<Record<string, MarkId>>> = {
 }
 
 // Read the parts of the season rules that identify a mechanic, independent of its actions and amounts.
-type CombatRules = Partial<Record<'aura' | 'deathrattleExtra' | 'retainEnchantments' | 'eternalKnight' |
+type CombatRules = Partial<Record<'aura' | 'deathrattleExtra' | 'retainEnchantments' | 'eternalKnight' | 'rebornWithEnchantments' |
   'attackPerFriendlyDeath' | 'cleave' | 'attackTarget', unknown>> & {
   deathrattle?: readonly unknown[]
-  hooks?: readonly { trigger: string; avenge?: unknown; frenzy?: true }[]
+  hooks?: readonly { trigger: string; avenge?: unknown; frenzy?: true; actions?: readonly { kind: string }[] }[]
 }
 type RecruitRules = Partial<Record<'turnStart' | 'turnEnd' | 'spellcraft' | 'shopAura' | 'gemAura' | 'battlecryMultiplier' |
   'endTurnMultiplier' | 'extraOffers' | 'combineCount' | 'replaceHeroDamage' | 'heroModifier' | 'onGem' |
@@ -100,7 +106,7 @@ export function unitPassives(unit: PassiveUnit, combat = false): PassiveMark[] {
   if (keywords.has('megaWindfury')) keywords.delete('windfury')
   const indicators: PassiveMark[] = []
   for (const [keyword, short, tone] of keywordMarks) {
-    if (keywords.has(keyword)) indicators.push([keywordNames[keyword], short, tone])
+    if (keywords.has(keyword)) indicators.push([keywordNames[keyword], short, tone, keyword === 'charge' ? 'immediateAttack' : keyword])
   }
 
   const mechanisms = new Set<MarkId>()
@@ -117,10 +123,12 @@ export function unitPassives(unit: PassiveUnit, combat = false): PassiveMark[] {
     if (rules.deathrattleExtra) mechanisms.add('deathrattleExtra')
     if (rules.retainEnchantments) mechanisms.add('retainEnchantments')
     if (id === unit.unitId && rules.eternalKnight) mechanisms.add('eternalKnight')
+    if (combat && keywords.has('reborn') && rules.rebornWithEnchantments) mechanisms.add('rebornWithEnchantments')
     if (rules.cleave) mechanisms.add('cleave')
     if (rules.attackTarget) mechanisms.add('lowestAttack')
     for (const hook of rules.hooks ?? []) {
-      const mark = hook.avenge ? 'avenge' : hook.frenzy ? 'frenzy' : combatHooks[hook.trigger]
+      const mark = combat && hook.actions?.some(action => action.kind === 'immuneWhileAttacking')
+        ? 'immuneWhileAttacking' : hook.avenge ? 'avenge' : hook.frenzy ? 'frenzy' : combatHooks[hook.trigger]
       if (mark) mechanisms.add(mark)
     }
   }
@@ -149,18 +157,56 @@ export function unitPassives(unit: PassiveUnit, combat = false): PassiveMark[] {
     }
   }
 
-  return [...indicators, ...markOrder.filter(id => mechanisms.has(id)).map(id => marks[id])]
+  return [...indicators, ...markOrder.filter(id => mechanisms.has(id)).map(id =>
+    [...marks[id], id === 'onGain' ? 'onCardGain' : id === 'heroPower' ? 'onHeroPowerDamage' : id] as const)]
 }
 
 export function passiveSummary(passives: readonly PassiveMark[]): string {
   return passives.map(([label]) => label).join('、')
 }
 
-export function renderPassiveBadges(row: HTMLElement, passives: readonly PassiveMark[]): void {
+function renderPlacedBadges(row: HTMLElement, passives: readonly PassiveMark[], placements: PassivePlacements): void {
+  const columns = new Map<PassivePlacement['position'], { label: string; short: string; tone: PassiveTone; color?: string }[]>()
+  for (const [label, short, tone, id] of passives) {
+    const style = placements.get(id)
+    const position = style?.position ?? 'center'
+    const marks = columns.get(position) ?? []
+    if (!columns.has(position)) columns.set(position, marks)
+    marks.push({ label, short, tone, color: style?.color })
+  }
+  row.replaceChildren(...Array.from(columns).map(([position, [first, ...rest]]) => {
+    const column = document.createElement('span')
+    column.className = 'unit-passive-column'
+    column.dataset.position = position
+    column.setAttribute('aria-hidden', 'true')
+    const badge = document.createElement('span')
+    badge.className = 'unit-passive'
+    badge.dataset.tone = first.tone
+    if (first.color) badge.style.setProperty('--effect-mark-color', first.color)
+    badge.textContent = first.short
+    badge.title = first.label
+    column.append(badge)
+    if (rest.length) {
+      const count = document.createElement('span')
+      count.className = 'unit-passive unit-passive-more'
+      count.textContent = `+${rest.length}`
+      count.title = rest.map(mark => mark.label).join('、')
+      column.append(count)
+    }
+    return column
+  }))
+}
+
+export function renderPassiveBadges(row: HTMLElement, passives: readonly PassiveMark[], placements?: PassivePlacements): void {
   const summary = passiveSummary(passives)
   row.hidden = !summary
-  if (row.getAttribute('aria-label') === summary) return
+  if (row.getAttribute('aria-label') === summary && row.hasAttribute('data-placed') === !!placements) return
   row.setAttribute('aria-label', summary)
+  row.toggleAttribute('data-placed', !!placements)
+  if (placements) {
+    renderPlacedBadges(row, passives, placements)
+    return
+  }
   const compact = row.hasAttribute('data-compact')
   const badges = passives.slice(0, compact ? 2 : undefined).map(([label, short, tone], index) => {
     const badge = document.createElement('span')
@@ -185,11 +231,11 @@ export function renderPassiveBadges(row: HTMLElement, passives: readonly Passive
   row.replaceChildren(...badges)
 }
 
-export function passiveBadges(passives: readonly PassiveMark[], compact = false): HTMLElement {
+export function passiveBadges(passives: readonly PassiveMark[], compact = false, placements?: PassivePlacements): HTMLElement {
   const row = document.createElement('span')
   row.className = 'unit-passives'
   row.setAttribute('role', 'group')
   row.toggleAttribute('data-compact', compact)
-  renderPassiveBadges(row, passives)
+  renderPassiveBadges(row, passives, placements)
   return row
 }

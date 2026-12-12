@@ -377,6 +377,8 @@ function harborPlate(width: number, depth: number, cut: number, rim = 0): ShapeG
 export function createHarborArena(theme: ArenaTheme) {
   const group = new Group()
   group.name = theme.name
+  const table = new Group()
+  group.add(table)
   const reactions = createArenaReactions(theme.id, () => PAD_Y)
   const extraDepth = HARBOR_FAR_ROW_DEPTH - ROW_DEPTH
   const depth = DECK_DEPTH + extraDepth
@@ -388,7 +390,7 @@ export function createHarborArena(theme: ArenaTheme) {
     const mesh = new Mesh(geometry, material)
     mesh.position.set(0, y, z)
     mesh.renderOrder = order
-    group.add(mesh)
+    table.add(mesh)
   }
   const deck = tint(enamel, 0.74)
   plate(slab(DECK_WIDTH + 0.24, depth + 0.24, 0.74, DECK_Y, 0.17, 0.025), deck, 0, deckZ, -6)
@@ -415,7 +417,7 @@ export function createHarborArena(theme: ArenaTheme) {
         mesh.setMatrixAt(slot, transform.makeTranslation(x, y + lift, z))
       }
       mesh.renderOrder = order
-      group.add(mesh)
+      table.add(mesh)
     }
     tiles(seatFloor, well, 0, -3)
     tiles(seatRim, rim, 0.006, -2)
@@ -426,6 +428,7 @@ export function createHarborArena(theme: ArenaTheme) {
   group.add(reactions.chips, ...createUnitLights())
   return {
     group,
+    table,
     react: reactions.react,
     reactToEffect: reactions.reactToEffect,
     clearReactions: reactions.clearReactions,

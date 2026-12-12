@@ -20,6 +20,8 @@ button:focus-visible { outline: 2px solid #f5d699; outline-offset: 3px; }
 .page-heading img { border-radius: 10px; }
 .page-heading p { margin: 0 0 2px; color: #ddbb7e; font-size: 12px; letter-spacing: .23em; }
 .page-heading h1 { margin: 0; font-size: clamp(23px, 3vw, 32px); line-height: 1.2; }
+.effect-frames-link { margin-inline-start: auto; color: #ffe4af; font-size: 13px; text-underline-offset: 4px; }
+.effect-frames-link span { margin-inline-start: 2px; }
 .options { display: flex; gap: 6px; margin-block: 17px 11px; }
 .options button {
   padding: 9px 17px;

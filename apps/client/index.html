@@ -134,7 +134,7 @@
               <div class="stage" id="stage">
                 <header class="battle-overlay" id="battle-overlay" hidden></header>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
-                  <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
+                  <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><span class="battle-hero-side">对手</span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
                   <details class="hero-skill">
                     <summary class="hero-power-summary" id="enemy-hero-skill">
                       <span class="hero-power-icon" aria-hidden="true"></span><span class="hero-power-summary-name"></span>
@@ -146,7 +146,7 @@
                 <div id="scene" class="scene" role="img" aria-label="英雄与队员的战场"></div>
                 <p class="scene-fallback" id="scene-fallback" hidden>战场速览</p>
                 <div class="hero-hud hero-power" id="hero-power" data-side="near" role="group" aria-labelledby="hero-power-name" tabindex="-1" hidden>
-                  <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><strong id="hero-power-name"></strong><span id="hero-power-health" class="hero-health"></span><span id="hero-power-armor" class="hero-armor" hidden></span></div>
+                  <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><span class="battle-hero-side" id="battle-near-side"></span><strong id="hero-power-name"></strong><span id="hero-power-health" class="hero-health"></span><span id="hero-power-armor" class="hero-armor" hidden></span></div>
                   <div class="hero-abilities">
                     <div class="hero-power-control">
                       <button class="hero-power-button" type="button" id="use-hero-power" aria-describedby="hero-power-description" hidden>
@@ -200,7 +200,7 @@
         <aside class="side-column" aria-label="对局侧栏">
           <section class="panel match-bar" id="match-bar" aria-labelledby="phase">
             <div class="match-heading" id="match-heading">
-              <div class="round-number"><span>回合</span><strong id="round"></strong></div>
+              <div class="round-number" id="match-round"><span class="battle-round-prefix">第</span><strong id="round"></strong><span>回合</span></div>
               <h1 id="phase" tabindex="-1"></h1>
             </div>
             <div class="match-actions">

@@ -1,3 +1,4 @@
+import './scene/battle-cinema.css'
 import { units } from '@autobattler/content'
 import { BOARD_SIZE } from '@autobattler/protocol'
 import type { BattleView, CombatEvent, UnitEffect, UnitView } from '@autobattler/protocol'
@@ -22,6 +23,7 @@ import { createUnitStatBadges, initialUnitStats, renderUnitStatBadges, trackUnit
 import type { DisplayUnitStats, UnitStatBadges } from './stat-display'
 import { effectLook } from './unit-effects'
 import { passiveBadges, passiveSummary, renderPassiveBadges, unitPassives } from './unit-passives'
+import { combatPassiveStyles } from './combat-passive-styles'
 
 export { battleSides } from './scene/battle-presentation'
 export type { PlayerImpact } from './scene/battle-presentation'
@@ -62,6 +64,7 @@ interface Effect {
   kind: 'hit' | 'block' | 'death' | 'summon' | 'update'
   at: number
   duration: number
+  amount?: number
 }
 
 interface Actor {
@@ -82,6 +85,8 @@ interface Actor {
   badges: UnitStatBadges
   statValues: DisplayUnitStats
   passiveLabel: HTMLElement
+  portrait?: HTMLElement
+  damage?: HTMLElement
   reaction?: Effect
   retired?: Effect
   arrival?: Effect
@@ -94,6 +99,8 @@ const ATTACK_GUST_AT = 0.29
 const ATTACK_RETREAT_AT = 0.79
 const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
 const BATTLE_PORTRAIT_SCALE = 1.24
+const CINEMA_HALF_WIDTH = 8.8
+const CINEMA_STAT_SPACE = 42
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
@@ -146,6 +153,15 @@ export class BattleScene {
   private readonly camera = new OrthographicCamera(-10, 10, 5, -5, 0.1, 120)
   private readonly arena: ReturnType<typeof createHarborArena>
   private readonly labels: HTMLDivElement
+  private readonly cinema = document.createElement('div')
+  private readonly surface = document.createElement('div')
+  private readonly divider = document.createElement('div')
+  private readonly wells = [false, true].flatMap(friendly => Array.from({ length: BOARD_SIZE }, (_, slot) => {
+    const element = document.createElement('span')
+    element.className = 'cinema-well'
+    element.dataset.side = friendly ? 'friendly' : 'enemy'
+    return { element, home: harborSlotCenter(slot, friendly) }
+  }))
   private readonly effects: EffectLayer
   private readonly heroes: HeroStage
   private resolvedStrike?: PlayerImpact
@@ -207,6 +223,7 @@ export class BattleScene {
   private readonly reducedMotion: MediaQueryList
   private width = 0
   private height = 0
+  private portraitWidth = 0
   private speed = 1
   private frameId = 0
   private disposed = false
@@ -241,7 +258,13 @@ export class BattleScene {
     this.labels.className = 'battle-scene-labels'
     this.labels.setAttribute('aria-hidden', 'true')
     Object.assign(this.labels.style, { position: 'absolute', inset: '0', overflow: 'hidden', pointerEvents: 'none' })
-    host.append(canvas, this.labels)
+    this.cinema.className = 'cinema-field'
+    this.cinema.setAttribute('aria-hidden', 'true')
+    this.cinema.hidden = true
+    this.surface.className = 'cinema-surface'
+    this.divider.className = 'cinema-divider'
+    this.cinema.append(this.surface, this.divider, ...this.wells.map(({ element }) => element))
+    host.append(this.cinema, canvas, this.labels)
     this.effects = new EffectLayer(host)
     canvas.addEventListener('click', this.click)
     this.observer = new ResizeObserver(() => this.resize())
@@ -256,6 +279,8 @@ export class BattleScene {
     if (this.combat) {
       this.clearEffects()
       this.combat = false
+      this.cinema.hidden = true
+      this.arena.table.visible = this.heroes.group.visible = true
       this.frameCamera()
     }
     this.playback = undefined
@@ -299,6 +324,8 @@ export class BattleScene {
     this.resolvedStrike = undefined
     if (!this.combat) {
       this.combat = true
+      this.cinema.hidden = false
+      this.arena.table.visible = this.heroes.group.visible = false
       this.frameCamera()
     }
     this.setSelected(undefined)
@@ -408,8 +435,7 @@ export class BattleScene {
   }
 
   private actorScale(actor: Actor): number {
-    const golden = actor.unit.golden ? 1.06 : 1
-    return this.combat && actor.character instanceof PaintedFigure ? golden * BATTLE_PORTRAIT_SCALE : golden
+    return actor.unit.golden && !(this.combat && actor.portrait) ? 1.06 : 1
   }
 
   unitRect(id: string): DOMRect | undefined {
@@ -445,6 +471,7 @@ export class BattleScene {
     this.renderer.forceContextLoss()
     this.effects.dispose()
     this.renderer.domElement.remove()
+    this.cinema.remove()
     this.labels.remove()
   }
 
@@ -471,16 +498,40 @@ export class BattleScene {
     const { width, height } = this
     if (!width || !height) return
     const aspect = width / height
-    const halfWidth = this.combat ? 9 : 9.48
-    const halfHeight = Math.max(this.heroes.visible ? (this.combat ? 6.65 : 7.1) : 4.4, halfWidth / aspect)
-    const center = this.combat ? 0.96 : 0.48
-    this.camera.left = -halfHeight * aspect
-    this.camera.right = halfHeight * aspect
-    this.camera.top = halfHeight + center
-    this.camera.bottom = -halfHeight + center
+    if (this.combat) {
+      const halfWidth = CINEMA_HALF_WIDTH * Math.max(1, width / 1120)
+      const slotWidth = SLOT_SPACING * width / (2 * halfWidth)
+      this.portraitWidth = Math.max(1, Math.min(98, slotWidth - 6, (height - CINEMA_STAT_SPACE - 50) * 0.4))
+      const portraitHeight = this.portraitWidth * 1.25
+      const farY = portraitHeight + 6
+      const nearY = height - CINEMA_STAT_SPACE
+      const far = harborSlotCenter(0, false).applyMatrix4(this.camera.matrixWorldInverse).y
+      const near = harborSlotCenter(0, true).applyMatrix4(this.camera.matrixWorldInverse).y
+      const viewHeight = height * (far - near) / Math.max(1, nearY - farY)
+      this.camera.left = -halfWidth
+      this.camera.right = halfWidth
+      this.camera.top = far + farY / height * viewHeight
+      this.camera.bottom = this.camera.top - viewHeight
+      this.surface.style.insetBlock = `${farY - portraitHeight * 0.43}px ${CINEMA_STAT_SPACE - 5}px`
+      this.divider.style.top = `${(farY + 32 + nearY - portraitHeight) / 2}px`
+      this.host.style.setProperty('--cinema-portrait-width', `${this.portraitWidth}px`)
+    } else {
+      const halfHeight = Math.max(this.heroes.visible ? 7.1 : 4.4, 9.48 / aspect)
+      this.camera.left = -halfHeight * aspect
+      this.camera.right = halfHeight * aspect
+      this.camera.top = halfHeight + 0.48
+      this.camera.bottom = -halfHeight + 0.48
+    }
     this.camera.updateProjectionMatrix()
+    if (this.combat) {
+      for (const { element, home } of this.wells) {
+        const { x, y } = this.project(home)
+        element.style.left = `${x}px`
+        element.style.top = `${y}px`
+      }
+    }
     const slotWidth = (SLOT_SPACING - 0.13) * width / (this.camera.right - this.camera.left)
-    this.labels.toggleAttribute('data-stacked-stats', slotWidth < 49)
+    this.labels.toggleAttribute('data-stacked-stats', !this.combat && slotWidth < 49)
     this.labels.style.setProperty('--battle-scene-label-width', `${slotWidth}px`)
     this.labels.style.setProperty('--battle-scene-label-size', `${MathUtils.clamp((slotWidth - 2) / 3.8, 10, this.combat ? 19 : 15)}px`)
   }
@@ -521,6 +572,12 @@ export class BattleScene {
     actor.friendly = friendly
     actor.label.dataset.side = friendly ? 'friendly' : 'enemy'
     actor.label.hidden = !friendly && !this.combat
+    if (actor.portrait) {
+      actor.portrait.hidden = !this.combat
+      if (actor.character) actor.character.model.visible = !this.combat
+      if (this.combat) actor.portrait.append(actor.passiveLabel)
+      else actor.label.append(actor.passiveLabel)
+    }
     this.place(actor, slot)
     this.stats(actor, animateStats)
     return actor
@@ -536,10 +593,10 @@ export class BattleScene {
   private createActor(unit: UnitView, slot: number, friendly: boolean, statValues: DisplayUnitStats): Actor {
     const root = new Group()
     const pivot = new Group()
+    const image = unitPortrait(unit.unitId)
     let character: Character | PaintedFigure | undefined
     try {
-      const portrait = unitPortrait(unit.unitId)
-      character = portrait ? new PaintedFigure(portrait) : this.assets.create(unit.unitId)
+      character = image ? new PaintedFigure(image) : this.assets.create(unit.unitId)
     } catch (error) {
       console.warn(`Could not build the battle figure for ${unit.unitId}.`, error)
     }
@@ -583,11 +640,26 @@ export class BattleScene {
     const passiveLabel = passiveBadges([], true)
     label.append(badges.element, passiveLabel)
     this.labels.append(label)
+    let portrait: HTMLElement | undefined
+    let damage: HTMLElement | undefined
+    if (image && character) {
+      portrait = document.createElement('span')
+      portrait.className = 'cinema-portrait'
+      portrait.dataset.unitId = unit.id
+      const art = new Image()
+      art.alt = ''
+      art.src = image
+      damage = document.createElement('span')
+      damage.className = 'cinema-damage'
+      damage.hidden = true
+      portrait.append(art, damage)
+      this.labels.append(portrait)
+    }
 
     return {
       unit, slot, friendly, home: harborSlotCenter(slot, friendly), root, pivot, marker, character, shadow,
       shieldRing, shieldShell, gilding, pulse,
-      label, badges, passiveLabel, statValues,
+      label, badges, passiveLabel, statValues, portrait, damage,
     }
   }
 
@@ -595,11 +667,17 @@ export class BattleScene {
     const { keywords } = actor.unit
     actor.statValues = trackUnitStats(actor.unit, actor.statValues)
     renderUnitStatBadges(actor.badges, actor.statValues, animate)
-    actor.shieldRing.visible = actor.shieldShell.visible = keywords.includes('shield')
-    actor.gilding.visible = actor.unit.golden
+    const illustrated = this.combat && actor.portrait
+    actor.shadow.visible = !illustrated
+    actor.shieldRing.visible = actor.shieldShell.visible = !illustrated && keywords.includes('shield')
+    actor.gilding.visible = !illustrated && actor.unit.golden
     const passives = unitPassives(actor.unit, this.combat)
-    renderPassiveBadges(actor.passiveLabel, passives)
+    renderPassiveBadges(actor.passiveLabel, passives, this.combat ? combatPassiveStyles : undefined)
     actor.label.title = [unitName(actor.unit), passiveSummary(passives), ...unitCardText(actor.unit)].filter(Boolean).join('\n')
+    if (actor.portrait) {
+      actor.portrait.title = actor.label.title
+      actor.portrait.toggleAttribute('data-golden', actor.unit.golden)
+    }
     actor.label.toggleAttribute('data-golden', actor.unit.golden)
     actor.character?.setGolden(actor.unit.golden)
   }
@@ -608,6 +686,7 @@ export class BattleScene {
     actor.character?.dispose()
     disposeVisualResources(actor.shieldRing, actor.pulse)
     actor.label.remove()
+    actor.portrait?.remove()
     actor.root.removeFromParent()
   }
 
@@ -664,7 +743,8 @@ export class BattleScene {
       case 'Damage':
         if (react) this.reactAtActor('damage', actor, time)
         actor.unit = { ...actor.unit, health: event.health }
-        actor.reaction = { kind: 'hit', at: time, duration: beatMs * 0.32 }
+        actor.reaction = { kind: 'hit', at: time, duration: beatMs * 0.45, amount: animateStats ? event.amount : undefined }
+        if (actor.damage && animateStats) actor.damage.textContent = `−${event.amount}`
         this.stats(actor, animateStats)
         break
       case 'ShieldBroken':
@@ -744,7 +824,7 @@ export class BattleScene {
     if (!impact || !playback.heroStrike || playback.reduced || this.reducedMotion.matches) return
     const sinceImpact = (time - impact.at) / playback.scale
     if (sinceImpact < -(HERO_WINDUP_MS + HERO_TRAVEL_MS) || sinceImpact >= HERO_RECOVERY_MS) return
-    const shot = this.heroes.strike(impact, this.projectHero)
+    const shot = this.heroes.strike(impact, this.projectHero, this.combat ? side => this.projectHeroHud(side) : undefined)
     const scale = this.width / (this.camera.right - this.camera.left)
     if (shot) this.effects.drawHeroStrike(shot.start, shot.end, shot.attack, sinceImpact, scale, impact, shot.heroId)
   }
@@ -833,6 +913,13 @@ export class BattleScene {
 
   private readonly projectHero = (position: Vector3) => this.project(position)
 
+  private projectHeroHud(side: 'near' | 'far') {
+    const hud = this.host.parentElement?.querySelector(`.hero-hud[data-side='${side}']`)
+    const field = this.host.getBoundingClientRect()
+    const rect = hud?.getBoundingClientRect()
+    return { x: rect ? rect.left - field.left + rect.width / 2 : field.width / 2, y: side === 'near' ? field.height - 12 : 12 }
+  }
+
   private lunge(position: Vector3, target: Actor, time: number, phase: number): Vector3 {
     const forward = this.attackVector.subVectors(this.positionAt(target, time, this.targetPosition), position)
     const distance = forward.length()
@@ -843,9 +930,16 @@ export class BattleScene {
     return forward
   }
 
-  private readonly projectEffect = ({ position, height }: EffectAnchor) => ({
-    foot: this.project(position, 0.06), head: this.project(position, height),
-  })
+  private readonly projectEffect = ({ id, position, height }: EffectAnchor) => {
+    if (this.combat && (id === 'hero-left' || id === 'hero-right')) {
+      const foot = this.projectHeroHud(id === `hero-${this.playback?.ownSide}` ? 'near' : 'far')
+      return { foot, head: { ...foot, y: foot.y - 24 } }
+    }
+    const foot = this.project(position, 0.06)
+    const actor = this.actors.get(id) ?? this.retiring.get(id)
+    const head = this.combat && actor?.portrait ? { x: foot.x, y: foot.y - this.portraitWidth * 1.25 } : this.project(position, height)
+    return { foot, head }
+  }
 
   private readonly frame = (now: number) => {
     if (this.disposed) return
@@ -892,11 +986,17 @@ export class BattleScene {
       const target = this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
       const source = this.actors.get(attack.attackerId)
       if (source && target) this.effects.drawAttack(
-        this.project(source.home, 0.84), this.project(target.root.position, 0.94),
+        this.projectAttack(source, source.home), this.projectAttack(target, target.root.position),
         (phase - 0.24) / 0.43, this.width / (this.camera.right - this.camera.left),
       )
     }
     if (playback) this.drawHeroStrike(playback, time)
+  }
+
+  private projectAttack(actor: Actor, position: Vector3) {
+    if (!actor.portrait || !this.combat) return this.project(position, 0.9)
+    const foot = this.project(position)
+    return { x: foot.x, y: foot.y - this.portraitWidth * 0.62 }
   }
 
   private drawActor(actor: Actor, now: number, time: number, attack?: Attack, phase = 0): void {
@@ -908,6 +1008,7 @@ export class BattleScene {
     let tilt = 0
     let retreating = false
     let scale = this.actorScale(actor)
+    let opacity = 1
     this.positionAt(actor, time, root.position)
     const target = attack && attack.attackerId === actor.unit.id
       ? this.actors.get(attack.targetId) ?? this.retiring.get(attack.targetId)
@@ -938,8 +1039,10 @@ export class BattleScene {
         progress = clamp01(age / 0.79)
         root.position.y -= smooth((age - 0.44) / 0.56) * 0.71
         scale *= 1 - smooth((age - 0.40) / 0.60) * 0.99
+        opacity = 1 - progress * 0.66
       } else if (effect.kind === 'summon') {
         scale *= 0.16 + 0.84 * smooth(age / 0.72)
+        opacity = smooth(age / 0.72)
         root.position.y += 0.28 * Math.sin(age * Math.PI)
       } else if (effect.kind === 'update') {
         scale *= 1 + 0.06 * Math.sin(age * Math.PI)
@@ -955,13 +1058,23 @@ export class BattleScene {
     pivot.rotation.set(tilt, yaw, 0, 'YXZ')
     pivot.scale.setScalar(scale)
     actor.shadow.rotation.z = yaw
-    actor.character?.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
+    if (actor.character?.model.visible) actor.character.sample(pose, pose === 'run' && retreating ? 1 - progress : progress, idleSeconds)
     if (actor.marker) actor.marker.rotation.y = idleSeconds * 1.1
+    if (this.combat && actor.portrait) {
+      const { x, y } = this.project(root.position)
+      const rotation = (pose === 'attack' ? -6 : pose === 'hit' ? 4 : 0) * Math.sin(progress * Math.PI)
+      actor.portrait.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${scale}) rotate(${rotation}deg)`
+      actor.portrait.style.opacity = String(opacity)
+      actor.portrait.toggleAttribute('data-attacking', !!target)
+      actor.portrait.toggleAttribute('data-targeted', attack?.targetId === actor.unit.id)
+      const hit = actor.reaction
+      if (actor.damage) actor.damage.hidden = !hit?.amount || time < hit.at || time >= hit.at + hit.duration
+    }
     if (!actor.retired) {
       // Keep both rows' stats readable while a model crosses the board to attack.
-      const { x, y } = this.project(actor.home, 0.06, 0.81)
-      actor.label.toggleAttribute('data-attacking', !!target)
-      actor.label.toggleAttribute('data-targeted', attack?.targetId === actor.unit.id)
+      const { x, y } = this.combat ? this.project(actor.home) : this.project(actor.home, 0.06, 0.81)
+      actor.label.toggleAttribute('data-attacking', !!target && !actor.portrait)
+      actor.label.toggleAttribute('data-targeted', attack?.targetId === actor.unit.id && !actor.portrait)
       actor.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,var(--battle-stat-offset, -25%))`
     }
   }

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10161e">
+    <title>战斗效果边框 · 星浮港</title>
+    <link rel="icon" href="../../apps/client/public/harbor-mark.png" type="image/png">
+    <link rel="stylesheet" href="../star-harbor-cards/card-stats.css">
+    <link rel="stylesheet" href="effect-frames.css">
+    <script src="effect-frame-rules.js" defer></script>
+    <script src="effect-frame-data.js" defer></script>
+    <script src="effect-frames.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="back-link" href="index.html"><span aria-hidden="true">←</span> 战斗桌台</a>
+        <button id="review" class="review-button" type="button"><span>查看已选</span><span id="progress">0</span></button>
+      </div>
+    </header>
+    <main class="frame-page">
+      <header class="page-intro">
+        <h1>战斗效果边框</h1>
+        <p>攻击触发放左上，被攻击或阵亡触发放右上，其余放顶部居中。</p>
+      </header>
+      <div class="frame-workspace">
+        <aside class="catalog" aria-label="选择战斗效果">
+          <div class="catalog-title"><h2>战斗效果</h2><span id="effect-count"></span></div>
+          <label class="effect-picker">切换效果<select id="effect-picker"></select></label>
+          <div class="effect-list" id="effect-list"></div>
+        </aside>
+
+        <div class="main-column">
+          <section class="comparison" aria-labelledby="effect-name">
+            <header class="comparison-header">
+              <div>
+                <div class="effect-title"><span id="effect-mark" class="effect-mark" aria-hidden="true"></span><h2 id="effect-name"></h2></div>
+                <p id="effect-description"></p>
+              </div>
+              <label class="gray-toggle"><input type="checkbox" id="gray-view">灰度对照</label>
+            </header>
+            <div class="variants" id="variants" role="group" aria-label="三款边框"></div>
+          </section>
+
+          <section class="board-preview" aria-labelledby="board-title">
+            <header class="board-header">
+              <h2 id="board-title">满编桌台</h2>
+              <span>7 对 7</span>
+            </header>
+            <div class="battle-table" id="battle-table">
+              <ol class="battle-row" id="far-row" aria-label="对方七个站位"></ol>
+              <ol class="battle-row" id="near-row" aria-label="己方七个站位"></ol>
+            </div>
+            <p class="board-caption" id="board-caption" role="status"></p>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <dialog id="selection-dialog" aria-labelledby="selection-title">
+      <div class="dialog-content">
+        <header class="dialog-header">
+          <h2 id="selection-title">已选边框</h2>
+          <form method="dialog"><button class="close-button" type="submit" aria-label="关闭">×</button></form>
+        </header>
+        <p id="empty-selection">选择任意一款边框后，记录会出现在这里。</p>
+        <ul id="selection-list"></ul>
+        <footer class="dialog-footer"><button id="copy-selection" type="button">复制选择</button><span id="copy-status" role="status"></span></footer>
+      </div>
+    </dialog>
+  </body>
+</html>

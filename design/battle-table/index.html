@@ -15,15 +15,18 @@
       <header class="page-heading">
         <img src="../../apps/client/public/harbor-mark.png" alt="" width="44" height="44">
         <div><p>星浮港</p><h1>战斗桌台</h1></div>
+        <a class="effect-frames-link" href="effect-frames.html">战斗效果边框 <span aria-hidden="true">↗</span></a>
       </header>
       <div class="options" role="tablist" aria-label="桌台方案">
-        <button id="table-tab" type="button" role="tab" aria-selected="true" aria-controls="table-panel" data-design="table">航海棋桌</button>
+        <button id="table-tab" type="button" role="tab" aria-selected="false" aria-controls="table-panel" data-design="table" tabindex="-1">航海棋桌</button>
         <button id="tactics-tab" type="button" role="tab" aria-selected="false" aria-controls="tactics-panel" data-design="tactics" tabindex="-1">战术桌台</button>
-        <button id="cinema-tab" type="button" role="tab" aria-selected="false" aria-controls="cinema-panel" data-design="cinema" tabindex="-1">战场剧场</button>
+        <button id="cinema-tab" type="button" role="tab" aria-selected="true" aria-controls="cinema-panel" data-design="cinema">战场剧场</button>
       </div>
 
-      <section id="table-panel" class="tab-panel" role="tabpanel" aria-labelledby="table-tab">
-        <div class="preview" data-design="table" data-beat="impact">
+      <section id="table-panel" class="tab-panel" role="tabpanel" aria-labelledby="table-tab" hidden></section>
+      <section id="tactics-panel" class="tab-panel" role="tabpanel" aria-labelledby="tactics-tab" hidden></section>
+      <section id="cinema-panel" class="tab-panel" role="tabpanel" aria-labelledby="cinema-tab">
+        <div class="preview" data-design="cinema" data-beat="impact">
           <div class="match" aria-label="七对七战斗演示">
             <header class="round"><span>铃风渡口</span><strong>第 8 回合</strong></header>
             <div class="duel">
@@ -53,11 +56,9 @@
               </div>
             </div>
           </div>
-          <p class="description" id="direction">铜边斜面棋桌，上下英雄牌与两排站位对齐。</p>
+          <p class="description" id="direction">场景插画铺满战区，英雄信息贴边，放大棋子并为攻击路径留出空间。</p>
         </div>
       </section>
-      <section id="tactics-panel" class="tab-panel" role="tabpanel" aria-labelledby="tactics-tab" hidden></section>
-      <section id="cinema-panel" class="tab-panel" role="tabpanel" aria-labelledby="cinema-tab" hidden></section>
     </main>
   </body>
 </html>

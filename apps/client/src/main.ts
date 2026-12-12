@@ -22,6 +22,7 @@ import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNum
 import type { DisplayStat, DisplayUnitStats, StatLayout } from './stat-display'
 import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './unit-effects'
 import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
+import { combatPassiveStyles } from './combat-passive-styles'
 import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -45,6 +46,7 @@ const dom = {
   heroPowerDescription: element('hero-power-description'), heroPowerTargets: element('hero-power-targets'),
   heroTargetPrompt: element('hero-target-prompt'), heroTargetOptions: element('hero-target-options'),
   enemyHero: element('enemy-hero'), enemyHeroName: element('enemy-hero-name'), enemyHeroHealth: element('enemy-hero-health'),
+  battleNearSide: element('battle-near-side'),
   enemyHeroArmor: element('enemy-hero-armor'), enemyHeroSkill: element('enemy-hero-skill'), enemyHeroDescription: element('enemy-hero-description'),
   useHeroPower: element<HTMLButtonElement>('use-hero-power'),
   heroPowerDetails: element<HTMLDetailsElement>('hero-power-details'), heroActionName: element('hero-action-name'),
@@ -53,7 +55,7 @@ const dom = {
   buyBuddy: element<HTMLButtonElement>('buy-buddy'), spellHand: element('spell-hand'),
   questControl: element<HTMLDetailsElement>('quest-control'), questSummary: element('quest-summary'), questDescription: element('quest-description'),
   secretControl: element<HTMLDetailsElement>('secret-control'), secretSummary: element('secret-summary'), secretDescription: element('secret-description'),
-  matchBar: element('match-bar'), matchHeading: element('match-heading'), round: element('round'), phase: element('phase'),
+  matchBar: element('match-bar'), matchHeading: element('match-heading'), matchRound: element('match-round'), round: element('round'), phase: element('phase'),
   timer: element('timer'), playback: element('playback'),
   speed: element<HTMLButtonElement>('speed'), skip: element<HTMLButtonElement>('skip'),
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
@@ -1340,7 +1342,7 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
       label.textContent = name
       setUnitRace(button, units[unit.unitId])
       if (recruiting || !scene) button.append(unitModel(unit))
-      button.append(label, passiveBadges(passives, true), unitStats(unit, 'compact', recruiting))
+      button.append(label, passiveBadges(passives, true, recruiting ? undefined : combatPassiveStyles), unitStats(unit, 'compact', recruiting))
     } else {
       const label = document.createElement('span')
       label.className = 'slot-position'
@@ -1636,7 +1638,7 @@ function renderEnemySlots(board?: Snapshot['you']['board']) {
       name.textContent = unitName(unit)
       const passives = unitPassives(unit, true)
       slot.title = [name.textContent, passiveSummary(passives), ...unitDetails(unit)].filter(Boolean).join('\n')
-      slot.append(unitModel(unit), name, passiveBadges(passives, true), unitStats(unit, 'compact', false))
+      slot.append(unitModel(unit), name, passiveBadges(passives, true, combatPassiveStyles), unitStats(unit, 'compact', false))
     }
     return slot
   }))
@@ -1968,6 +1970,7 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   const impact = !view.ghost && playerImpact?.seat === view.seat ? playerImpact : undefined
   renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
   const name = harborText(power?.name ?? hero.powerName)
+  hud.skill.title = name
   const id = heroPowerIconId(hero.powerId, power?.name)
   const passive = power ? power.passive === true : hero.kind === 'passive'
   const cost = passive ? undefined : power?.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
@@ -1986,6 +1989,7 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
 
 function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoard>) {
   const power = state.phase === 'recruit' ? state.you.heroPower : undefined
+  dom.battleNearSide.textContent = figures.near?.seat === state.you.seat && !figures.near.ghost ? '你' : '观战方'
   const skill = renderHeroIdentity(figures.near, 'near', power)
   renderHeroIdentity(figures.far, 'far')
   const available = canUseHeroPower(state)
@@ -2102,7 +2106,7 @@ function renderTurn(state: Snapshot) {
   dom.ready.hidden = state.phase !== 'recruit' || (!stillIn && !canAdvance)
   dom.ready.disabled = !canInteract() || !!state.you.choice || (player?.ready === true && !canAdvance)
   dom.readyLabel.textContent = canAdvance ? '开始下一场' : player?.ready ? '已结束招募' : '结束招募'
-  dom.round.textContent = String(state.round).padStart(2, '0')
+  dom.round.textContent = state.phase === 'combat' ? String(state.round) : String(state.round).padStart(2, '0')
   dom.phase.textContent = state.phase === 'finished' ? '对局结算' : state.phase === 'combat' ? '战斗阶段' : '招募阶段'
   dom.matchBar.dataset.phase = state.phase
 
@@ -2159,14 +2163,15 @@ function renderBattle(state: Snapshot) {
   dom.arenaBar.hidden = fighting
   dom.battleOverlay.hidden = !fighting
   dom.battleDock.hidden = !fighting
-  if (fighting && dom.matchRaces.parentElement !== dom.battleOverlay) {
-    dom.battleOverlay.append(dom.arenaHeading, dom.arenaLocation, dom.matchRaces, dom.matchHeading)
+  if (fighting && dom.matchRound.parentElement !== dom.battleOverlay) {
+    dom.battleOverlay.append(dom.arenaLocation, dom.matchRound)
+    dom.matchUtilities.before(dom.matchRaces)
     dom.battleDock.before(dom.recruitEffectStatus)
     dom.enemyHeroDescription.tabIndex = dom.heroPowerDescription.tabIndex = 0
-  } else if (!fighting && dom.matchRaces.parentElement === dom.battleOverlay) {
+  } else if (!fighting && dom.matchRound.parentElement === dom.battleOverlay) {
     dom.arenaBar.before(dom.matchRaces)
-    dom.arenaBar.prepend(dom.arenaHeading, dom.arenaLocation)
-    dom.matchBar.prepend(dom.matchHeading)
+    dom.arenaHeading.after(dom.arenaLocation)
+    dom.matchHeading.prepend(dom.matchRound)
     dom.boardFrame.append(dom.recruitEffectStatus)
     dom.enemyHeroDescription.removeAttribute('tabindex')
     dom.heroPowerDescription.removeAttribute('tabindex')

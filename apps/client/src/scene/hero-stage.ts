@@ -175,15 +175,20 @@ export class HeroStage {
     return figure && { position: figure.group.position, height: figure.character.bounds.max.y + baseY }
   }
 
-  strike(impact: PlayerImpact, project: Project) {
-    const from = impact.near ? this.figures.far : this.figures.near
-    const to = impact.near ? this.figures.near : this.figures.far
+  strike(impact: PlayerImpact, project: Project, projectHud?: (side: Side) => ReturnType<Project>) {
+    const fromSide = impact.near ? 'far' : 'near'
+    const toSide = impact.near ? 'near' : 'far'
+    const from = this.figures[fromSide]
+    const to = this.figures[toSide]
     if (!from || !to) return undefined
+    const attack = heroAttack(from.view.id)
+    const heroId = from.view.id
+    if (projectHud) return { start: projectHud(fromSide), end: projectHud(toSide), attack, heroId }
     const source = from.character.socket('cast', this.source)
     const target = to.character.socket('impact', this.target)
     if (!source || !target) return undefined
     const start = project(source)
     const end = project(target)
-    return { start, end, attack: heroAttack(from.view.id), heroId: from.view.id }
+    return { start, end, attack, heroId }
   }
 }

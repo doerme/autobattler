@@ -376,7 +376,11 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
   const heroPower = heroPowerFor(state, player, now)
   const shopActions = shopActionsFor(state, player, now)
   const benchPlayTargets = benchPlayTargetsFor(state, player)
-  const choice = recruitChoiceFor(player)
+  const pendingChoice = recruitChoiceFor(player)
+  // Saved choices may include rule metadata on their text options.
+  const choice = pendingChoice?.kind === 'options'
+    ? { ...pendingChoice, options: pendingChoice.options.map(({ id, label }) => ({ id, label })) }
+    : pendingChoice && structuredClone(pendingChoice)
   const buddy = buddyFor(state, player, now)
   const spells = spellViewsFor(state, player, now)
   const secrets = secretViewsFor(player)
@@ -411,7 +415,7 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
       ...(buddy && { buddy }), ...(spells?.length && { spells }),
       ...(secrets?.length && { secrets }),
       ...(quests?.length && { quests }),
-      ...(choice && { choice: structuredClone(choice) }),
+      ...(choice && { choice }),
       ...(player.kind === 'human' && player.effects ? { effects: structuredClone(player.effects) } : {}),
       ...(selectingHero && player.heroOffers ? {
         heroSelection: { offers: [...player.heroOffers], ...(player.heroId && { selectedId: player.heroId }) },

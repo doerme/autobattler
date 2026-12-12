@@ -66,6 +66,30 @@ test('season hero powers spend their own cost and route their effects through re
   assert.ok(command({ type: 'UseHeroPower', targetId: target.id }))
 })
 
+test('Gryphon flights send valid route options and grant their reward on arrival', () => {
+  const { state, command, snapshot, add } = fixture('BG20_HERO_283')
+  const minion = add('BG24_009')
+  const { attack, health } = minion
+  const { gold } = snapshot().you
+  assert.equal(command({ type: 'UseHeroPower' }), null)
+  const { choice } = snapshot().you
+  assert.equal(choice?.kind, 'options')
+  assert.deepEqual(choice.options.map(option => option.id), ['westfall', 'ironforge', 'plaguelands'])
+  assert.equal(command({ type: 'ChooseOption', choiceId: choice.id, optionId: 'westfall' }), null)
+  const flying = snapshot().you
+  assert.equal(flying.choice, undefined)
+  assert.equal(flying.gold, gold)
+  assert.equal(flying.heroPower?.canUse, false)
+  assert.match(flying.heroPower?.description ?? '', /还剩1个回合/)
+  assert.deepEqual([minion.attack, minion.health], [attack, health])
+
+  assert.equal(command({ type: 'Ready' }), null)
+  assert.ok(advanceMatch(state, state.deadline!))
+  assert.deepEqual([minion.attack, minion.health], [attack + 2, health + 2])
+  assert.equal(command({ type: 'UseHeroPower' }), null)
+  assert.deepEqual(snapshot().you.choice?.options.map(option => option.id), ['ironforge', 'plaguelands'])
+})
+
 test('Arcane Alteration with a golden Nexus Lord replaces a minion two tiers higher', () => {
   const { state, player, command, add } = fixture('TB_BaconShop_HERO_58')
   add('TB_BaconShop_HERO_58_Buddy').golden = true

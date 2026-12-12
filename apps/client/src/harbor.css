@@ -142,9 +142,9 @@ body {
 .stage::before { background: radial-gradient(ellipse at 50% 31%, transparent 38%, #0a102b61 98%), var(--arena-art) center 41% / cover; }
 .stage[data-combat]::before {
   background:
-    radial-gradient(ellipse at 50% 46%, transparent 35%, #090f1caa 98%),
-    linear-gradient(180deg, #10182724 28%, #0b132465 81%, #0b1324ac),
-    var(--arena-art) center / cover no-repeat;
+    linear-gradient(180deg, #11182370 1%, #111c2850 23%, #131d2950 48%, #0c1621bc 87%),
+    radial-gradient(ellipse at 50% 44%, transparent 37%, #0a101ca0 98%),
+    var(--arena-art) center 51% / cover no-repeat;
 }
 .stage::after {
   position: absolute;

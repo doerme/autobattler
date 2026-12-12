@@ -139,6 +139,15 @@
 .recruit-unit-name { display: block; max-width: 100%; min-width: 0; overflow: hidden; color: inherit; font-size: 12px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
 :is(.slot.occupied, .recruit-unit[data-recruit-id]) { container: unit-seat / inline-size; }
 :is(.slot, .recruit-unit):has(> .unit-model[data-model]) > .unit-passives { position: absolute; inset-block-start: 6px; inset-inline-start: 5px; max-width: calc(100% - 10px); }
+.slot.occupied > .unit-passives[data-placed][data-compact] {
+  position: absolute;
+  z-index: 1;
+  inset: 3px 2px auto;
+  width: auto;
+  max-width: none;
+  --passive-size: 9px;
+}
+.slot.occupied:not(:has(> .unit-model[data-model])):has(> .unit-passives[data-placed]:not([hidden])) { padding-top: 16px; }
 @container unit-seat (max-width: 48px) {
   .unit-passives[data-compact] {
     --passive-gap: 1px;
