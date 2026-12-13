@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CONTENT_VERSION, heroRoster, minionRaces, recruitUnits } from '@autobattler/content'
-import { BOARD_SIZE, MAX_PLAYERS, PROTOCOL_VERSION, snapshotSchema } from '@autobattler/protocol'
+import { ACTIVE_RACE_COUNT, BOARD_SIZE, MAX_PLAYERS, PROTOCOL_VERSION, snapshotSchema } from '@autobattler/protocol'
 import type { BattleView, Snapshot } from '@autobattler/protocol'
 import { Mesh, Vector3 } from 'three'
-import { battleImpact, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard, impactLoss,
+import { battleImpact, battleInitiative, battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard, impactLoss,
   resolvedBattleBoards } from './battle-presentation.ts'
 import { CharacterLibrary } from './characters.ts'
 import { drawHeroEffects } from './hero-effects.ts'
@@ -78,9 +78,28 @@ const board = Array<null>(BOARD_SIZE).fill(null)
 const battle: BattleView = {
   left: board, right: board, leftSeat: 1, rightSeat: 4, ghostSeat: null, winner: 'left', playerDamage: 8, events: [],
 }
+
+test('the displayed initiative follows the viewer and marks the first actual attack even when tied', () => {
+  const lookout = recruitUnits.find(unit => unit.voyage.role === 'lookout')!
+  const crew = { id: 'left-crew', unitId: lookout.id, attack: lookout.attack, health: lookout.health, golden: false, keywords: [] }
+  const left = [crew, { ...crew, id: 'left-lookout-2' }]
+  const right = [{ ...crew, id: 'right-crew' }]
+  const match: BattleView = {
+    ...battle, left, right, events: [{ type: 'Attack', attackerId: 'left-crew', targetId: 'right-crew' }],
+  }
+  const sides = battleSides(match, match.rightSeat)
+  const value = lookout.voyage.strength
+  assert.deepEqual(battleInitiative(match, sides), { near: { value, first: false }, far: { value: value * 2, first: true } })
+  match.left = [crew]
+  match.events = [{ type: 'Attack', attackerId: 'right-crew', targetId: 'left-crew' }]
+  assert.deepEqual(battleInitiative(match, sides), { near: { value, first: true }, far: { value, first: false } })
+  match.left = match.right = []
+  match.events = []
+  assert.deepEqual(battleInitiative(match, sides), { near: { value: 0, first: false }, far: { value: 0, first: false } })
+})
 const snapshot = snapshotSchema.parse({
   type: 'Snapshot', round: 1, phase: 'combat', phaseId: 3, serverTime: 0, deadline: 3500, battleStartedAt: 0,
-  arenaId: 'grassland', activeRaces: [...minionRaces],
+  arenaId: 'grassland', activeRaces: minionRaces.slice(0, ACTIVE_RACE_COUNT),
   contentVersion: CONTENT_VERSION, rulesVersion: '0.7.0', protocolVersion: PROTOCOL_VERSION,
   players: heroRoster.slice(0, MAX_PLAYERS).map(({ name, id, health }, seat) => ({ seat, name, heroId: id, kind: 'human',
     ready: false, health: seat === 4 ? 3 : health, armor: 0, tier: 1, rank: null })),

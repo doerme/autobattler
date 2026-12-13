@@ -1,10 +1,11 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 11
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
 export const HERO_OPTIONS_PER_SEAT = 3
+export const ACTIVE_RACE_COUNT = 5
 export const HOST_SEAT = 0
 
 export const arenaIds = ['grassland', 'desert', 'machine-city'] as const
@@ -138,7 +139,7 @@ export const snapshotSchema = z.strictObject({
   serverTime: z.number(), deadline: z.number().nullable(), battleStartedAt: z.number().nullable(),
   contentVersion: z.string(), rulesVersion: z.string(), protocolVersion: z.literal(PROTOCOL_VERSION),
   arenaId: z.enum(arenaIds),
-  activeRaces: z.array(minionRace).length(minionRaces.length).refine(races => new Set(races).size === races.length),
+  activeRaces: z.array(minionRace).length(ACTIVE_RACE_COUNT).refine(races => new Set(races).size === races.length),
   you: z.strictObject({
     seat, gold: z.number().int().nonnegative(), upgradeCost: z.number().int().nonnegative().nullable(),
     frozen: z.boolean(), shop: z.array(z.strictObject({
@@ -169,6 +170,7 @@ export const snapshotSchema = z.strictObject({
       cargo: stat,
       last: z.strictObject({
         round: stat, name: z.string(), delivered: stat, points: stat, completed: z.boolean(),
+        cargoLoaded: stat, shipHealth: stat, damagedHoldLostCargo: z.boolean(),
         reward: z.string().optional(),
       }).optional(),
     }).optional(),

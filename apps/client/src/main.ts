@@ -8,7 +8,7 @@ import type {
 } from '@autobattler/protocol'
 import type { BattleScene } from './scene'
 import { arenaThemes, arenas } from './scene/arena-themes'
-import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
+import { battleImpact, battleInitiative, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import { createGuide } from './guide'
 import { createGameAudio } from './music'
@@ -65,7 +65,10 @@ const dom = {
   stage: element('stage'), scene: element('scene'), fallback: element('scene-fallback'), caption: element('stage-caption'),
   matchArena: element('match-arena'), arenaTitle: element('arena-title'), arenaMap: element('arena-map'),
   arenaBar: element('arena-bar'), arenaHeading: element('arena-heading'), arenaLocation: element('arena-location'),
-  battleOverlay: element('battle-overlay'), battleDock: element('battle-dock'),
+  battleOverlay: element('battle-overlay'), battleOverlayMeta: element('battle-overlay-meta'), battleDock: element('battle-dock'),
+  battleInitiative: element('battle-initiative'),
+  initiativeNear: { label: element('initiative-near-label'), value: element('initiative-near-value'), first: element('initiative-near-first') },
+  initiativeFar: { label: element('initiative-far-label'), value: element('initiative-far-value'), first: element('initiative-far-first') },
   boardFrame: element('board-frame'), boardCount: element('board-count'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
@@ -85,6 +88,10 @@ const dom = {
   reroll: element<HTMLButtonElement>('reroll'), rerollCost: element('reroll-cost'),
   shopItems: element('shop-items'), shopHint: element('shop-hint'),
   voyageOrder: element('voyage-order'), voyageResult: element('voyage-result'),
+  roundCargo: element('round-cargo'), roundCargoValue: element('round-cargo-value'),
+  voyageSettlement: element('voyage-settlement'), voyageSettlementRound: element('voyage-settlement-round'),
+  voyageShipHealth: element('voyage-ship-health'), voyageCargoLoaded: element('voyage-cargo-loaded'),
+  voyageCargoDelivered: element('voyage-cargo-delivered'), voyageCargoLoss: element('voyage-cargo-loss'),
   shopDetail: element<HTMLDialogElement>('shop-detail'), shopDetailTitle: element('shop-detail-title'),
   shopDetailArt: element('shop-detail-art'), shopDetailCopy: element('shop-detail-copy'),
   download: element<HTMLButtonElement>('download'),
@@ -333,6 +340,7 @@ function resetRoom() {
   battlePhase = undefined
   flatBattleBoards = undefined
   delete dom.matchBar.dataset.phase
+  dom.voyageSettlement.hidden = true
   replayAvailable = false
   pendingReport = undefined
   afterBattle = undefined
@@ -2223,15 +2231,30 @@ function renderTurn(state: Snapshot) {
   dom.hint.hidden = !hint
 
   const voyage = state.you.voyage
+  dom.roundCargo.hidden = !voyage || state.phase !== 'recruit'
+  if (voyage && state.phase === 'recruit') {
+    dom.roundCargoValue.textContent = `${voyage.cargo} / ${economy.cargoCap}`
+  }
   const contract = voyage?.contract
   dom.voyageOrder.hidden = !contract || state.phase === 'finished'
   if (contract) {
     dom.voyageOrder.replaceChildren(
       contractCategoryBadge(contract.kind),
-      `${contract.name} · 货舱 ${voyage.cargo} 箱。 ${contract.description}`,
+      `${contract.name} · ${contract.description}`,
     )
   }
   const last = voyage?.last
+  if (last && state.phase !== 'combat') {
+    const round = `第 ${last.round} 轮返港`
+    if (dom.voyageSettlement.hidden || dom.voyageSettlementRound.textContent !== round) {
+      dom.voyageSettlementRound.textContent = round
+      dom.voyageShipHealth.textContent = String(last.shipHealth)
+      dom.voyageCargoLoaded.textContent = String(last.cargoLoaded)
+      dom.voyageCargoDelivered.textContent = String(last.delivered)
+      dom.voyageCargoLoss.hidden = !last.damagedHoldLostCargo
+    }
+  }
+  dom.voyageSettlement.hidden = !last || state.phase === 'combat'
   dom.voyageResult.hidden = !last
   if (last) dom.voyageResult.textContent = `第 ${last.round} 轮 · ${last.name}${last.completed ? '完成' : '未完成'} · 交货 ${last.delivered} 箱 · +${last.points} 分${last.reward ? ' · ' + last.reward : ''}`
 }
@@ -2277,12 +2300,12 @@ function renderBattle(state: Snapshot) {
   dom.arenaBar.hidden = fighting
   dom.battleOverlay.hidden = !fighting
   dom.battleDock.hidden = !fighting
-  if (fighting && dom.matchRound.parentElement !== dom.battleOverlay) {
-    dom.battleOverlay.append(dom.arenaLocation, dom.matchRound)
+  if (fighting && dom.matchRound.parentElement !== dom.battleOverlayMeta) {
+    dom.battleOverlayMeta.append(dom.arenaLocation, dom.matchRound)
     dom.matchUtilities.before(dom.matchRaces)
     dom.battleDock.before(dom.recruitEffectStatus)
     dom.enemyHeroDescription.tabIndex = dom.heroPowerDescription.tabIndex = 0
-  } else if (!fighting && dom.matchRound.parentElement === dom.battleOverlay) {
+  } else if (!fighting && dom.matchRound.parentElement === dom.battleOverlayMeta) {
     dom.recruitTimer.before(dom.matchRaces)
     dom.arenaHeading.after(dom.arenaLocation)
     dom.matchHeading.prepend(dom.matchRound)
@@ -2308,12 +2331,21 @@ function renderBattle(state: Snapshot) {
   dom.arenaMap.textContent = theme.name
   dom.boardCount.hidden = !recruiting
   dom.boardCount.textContent = `${board.filter(Boolean).length} / ${BOARD_SIZE}`
+  dom.battleInitiative.hidden = !battle
   if (battle && sides) {
     const name = (seat: number) => seat === state.you.seat && battle.ghostSeat !== seat ? '你'
       : state.players.find(player => player.seat === seat)?.name ?? '对手'
     const nearSeat = sides.near === 'left' ? battle.leftSeat : battle.rightSeat
     const farSeat = sides.far === 'left' ? battle.leftSeat : battle.rightSeat
+    const ownBattle = nearSeat === state.you.seat && battle.ghostSeat !== nearSeat
     dom.caption.textContent = `${name(nearSeat)} 对阵 ${name(farSeat)}${battle.ghostSeat === null ? '' : ' · 含淘汰者幻影'}`
+    const initiative = battleInitiative(battle, sides)
+    dom.initiativeNear.label.textContent = `${name(nearSeat)} · 先航`
+    dom.initiativeFar.label.textContent = `${ownBattle ? '对手' : name(farSeat)} · 先航`
+    dom.initiativeNear.value.textContent = String(initiative.near.value)
+    dom.initiativeFar.value.textContent = String(initiative.far.value)
+    dom.initiativeNear.first.hidden = !initiative.near.first
+    dom.initiativeFar.first.hidden = !initiative.far.first
   } else {
     dom.caption.textContent = ''
   }

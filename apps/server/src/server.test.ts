@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { WebSocket } from '@fastify/websocket'
 import { CONTENT_VERSION, economy, getContent } from '@autobattler/content'
 import { createMatch, RULES_VERSION } from '@autobattler/game-core'
-import { HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
+import { ACTIVE_RACE_COUNT, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
 import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
 import { buildServer } from './server.ts'
 import type { RoomStore, StoredRoom } from './room-store.ts'
@@ -231,7 +231,7 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   assert.equal(snapshot.players.length, MAX_PLAYERS)
   assert.equal(snapshot.deadline, null)
   assert.ok(snapshot.you.shop.some(Boolean))
-  assert.equal(snapshot.activeRaces.length, 10)
+  assert.equal(snapshot.activeRaces.length, ACTIVE_RACE_COUNT)
   assert.ok(snapshot.you.buddy)
   assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'heroId', 'kind', 'name', 'rank', 'ready', 'score', 'seat', 'tier'])
 })
@@ -579,6 +579,7 @@ test('restores an active hero draft and fills its disconnected seat after the de
   assert.equal(restoredHost.type, 'Snapshot')
   assert.equal(restoredHost.deadline, selection.deadline)
   assert.equal(restoredHost.arenaId, selection.arenaId)
+  assert.deepEqual(restoredHost.activeRaces, selection.activeRaces)
   assert.deepEqual(restoredHost.you.heroSelection, { ...selection.you.heroSelection, selectedId: choice })
   const restoredGuest = await join(await restored.connect(guest), guest)
   assert.equal(restoredGuest.type, 'Snapshot')

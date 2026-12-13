@@ -1,5 +1,5 @@
 import { BOARD_SIZE } from '@autobattler/protocol'
-import { economy, heroes } from '@autobattler/content'
+import { economy, fleetInitiative, heroes } from '@autobattler/content'
 import type { BattleView, Snapshot, UnitView } from '@autobattler/protocol'
 
 export interface CombatHero {
@@ -31,6 +31,15 @@ export const HERO_FOLLOW_THROUGH_MS = 190
 export function battleSides(battle: BattleView, seat: number) {
   const near = seat === battle.rightSeat && seat !== battle.ghostSeat ? 'right' : 'left'
   return { near, far: near === 'right' ? 'left' : 'right' } as const
+}
+
+export function battleInitiative(battle: BattleView, sides: ReturnType<typeof battleSides>) {
+  const firstAttack = battle.events.find(event => event.type === 'Attack')
+  const sideStats = (side: 'left' | 'right') => ({
+    value: fleetInitiative(battle[side]),
+    first: !!firstAttack && battle[side].some(unit => unit?.id === firstAttack.attackerId),
+  })
+  return { near: sideStats(sides.near), far: sideStats(sides.far) }
 }
 
 export function resolvedBattleBoards(battle: BattleView): Pick<BattleView, 'left' | 'right'> {

@@ -1,6 +1,6 @@
 import { CONTENT_VERSION, contracts, economy, heroRoster, heroes, minionRaces, units } from '@autobattler/content'
-import { arenaIds, BOARD_SIZE, HAND_SIZE, HERO_OPTIONS_PER_SEAT, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION } from '@autobattler/protocol'
-import type { ArenaId, BattleView, Command, Snapshot } from '@autobattler/protocol'
+import { ACTIVE_RACE_COUNT, arenaIds, BOARD_SIZE, HAND_SIZE, HERO_OPTIONS_PER_SEAT, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION } from '@autobattler/protocol'
+import type { ArenaId, BattleView, Command, MinionRace, Snapshot } from '@autobattler/protocol'
 import { simulateBattle } from './combat.ts'
 import type { Voyager } from './combat.ts'
 import { battleSeed, nextInt, shopSeed } from './random.ts'
@@ -11,13 +11,14 @@ import {
 import type { Player } from './recruit.ts'
 
 export { simulateBattle } from './combat.ts'
-export const RULES_VERSION = 'harbor-voyage-1'
+export const RULES_VERSION = 'harbor-voyage-2'
 const HERO_SELECT_MS = 30_000
 const botNames = ['铆灯工坊', '栎湾货队', '长灯值班船', '晶关护航队', '浅沙商会', '回响摆渡队', '盘风邮船']
 
 export interface MatchState {
   readonly seed: number
   readonly arenaId: ArenaId
+  readonly activeRaces: readonly MinionRace[]
   random: number
   nextId: number
   round: number
@@ -61,7 +62,9 @@ function startRecruit(state: MatchState, now: number) {
 }
 
 export function createMatch(seed: number, now: number, humanSeats: readonly number[] = [HOST_SEAT]): MatchState {
-  const deck = shuffle(heroRoster.map(hero => hero.id), (seed ^ 0xb5297a4d) >>> 0)
+  const activeRaces = shuffle([...minionRaces], (seed ^ 0x9e3779b9) >>> 0).slice(0, ACTIVE_RACE_COUNT)
+  const eligibleHeroes = heroRoster.filter(hero => hero.race === 'NONE' || activeRaces.includes(hero.race))
+  const deck = shuffle(eligibleHeroes.map(hero => hero.id), (seed ^ 0xb5297a4d) >>> 0)
   const deliveries = Object.values(contracts).filter(contract => contract.kind === 'delivery')
   const escorts = Object.values(contracts).filter(contract => contract.kind === 'escort')
   const players = Array.from({ length: MAX_PLAYERS }, (_, seat): Player => {
@@ -76,7 +79,7 @@ export function createMatch(seed: number, now: number, humanSeats: readonly numb
     }
   })
   const state: MatchState = {
-    seed, arenaId: arenaForSeed(seed), random: shopSeed(seed), nextId: 0, round: 1,
+    seed, arenaId: arenaForSeed(seed), activeRaces, random: shopSeed(seed), nextId: 0, round: 1,
     phase: 'heroSelect', phaseId: 1, deadline: now + HERO_SELECT_MS, battleStartedAt: null, players,
     routes: deliveries.map((contract, i) => [contract.id, escorts[i].id]), battles: [], survivors: {},
   }
@@ -141,8 +144,9 @@ function scoreVoyage(state: MatchState, player: Player) {
     if (role === 'purser') player.bonusSupply += strength
     return sum + 1 + (role === 'carrier' ? strength : 0)
   }, 0)
-  const damagedHold = player.health <= 4
-  const delivered = Math.max(0, Math.min(player.cargo, capacity) - Number(damagedHold))
+  const deliverable = Math.min(player.cargo, capacity)
+  const damagedHoldLostCargo = player.health <= 4 && deliverable > 0
+  const delivered = deliverable - Number(damagedHoldLostCargo)
   const rearGuards = survivors.filter(crew => crew.slot >= BOARD_SIZE - 2).length
   const completed = contract.kind === 'delivery' ? delivered >= contract.goal : rearGuards >= contract.goal
   const points = delivered + (completed ? contract.points : 0)
@@ -152,6 +156,7 @@ function scoreVoyage(state: MatchState, player: Player) {
   if (completed) player.completed += 1
   player.lastVoyage = {
     round: state.round, name: contract.name, delivered, points, completed,
+    cargoLoaded: player.cargo, shipHealth: player.health, damagedHoldLostCargo,
     ...(completed && { reward: grantContractReward(state, player, contract.kind) }),
   }
 }
@@ -231,7 +236,7 @@ export function snapshotFor(state: MatchState, seat: number, now: number): Snaps
   return {
     type: 'Snapshot', phase: state.phase, phaseId: state.phaseId, round: state.round, deadline: state.deadline,
     battleStartedAt: state.battleStartedAt, serverTime: now, arenaId: state.arenaId,
-    activeRaces: [...minionRaces], contentVersion: CONTENT_VERSION, rulesVersion: RULES_VERSION, protocolVersion: PROTOCOL_VERSION,
+    activeRaces: [...state.activeRaces], contentVersion: CONTENT_VERSION, rulesVersion: RULES_VERSION, protocolVersion: PROTOCOL_VERSION,
     players: state.players.map(({ seat, name, kind, ready, health, tier, rank, heroId, score }) => ({
       seat, name, kind, ready, health, tier, rank, score,
       ...(selecting ? { heroLocked: !!heroId } : { heroId }),

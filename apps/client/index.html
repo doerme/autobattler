@@ -151,7 +151,13 @@
             </div>
             <div class="board-frame" id="board-frame">
               <div class="stage" id="stage">
-                <header class="battle-overlay" id="battle-overlay" hidden></header>
+                <header class="battle-overlay" id="battle-overlay" hidden>
+                  <div class="battle-overlay-meta" id="battle-overlay-meta"></div>
+                  <div class="battle-initiative" id="battle-initiative" role="group" aria-label="双方先航值" hidden>
+                    <div class="battle-initiative-side"><span id="initiative-near-label"></span><strong id="initiative-near-value"></strong><span class="initiative-first" id="initiative-near-first" hidden>先攻</span></div>
+                    <div class="battle-initiative-side"><span id="initiative-far-label"></span><strong id="initiative-far-value"></strong><span class="initiative-first" id="initiative-far-first" hidden>先攻</span></div>
+                  </div>
+                </header>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
                   <div class="hero-identity"><span class="hero-portrait" aria-hidden="true"></span><span class="battle-hero-side">对手</span><strong id="enemy-hero-name"></strong><span id="enemy-hero-health" class="hero-health"></span><span id="enemy-hero-armor" class="hero-armor" hidden></span></div>
                   <details class="hero-skill">
@@ -225,6 +231,12 @@
             <div class="match-actions">
               <button class="primary" type="button" id="ready" hidden><span id="ready-label">出航</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
               <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+            </div>
+            <p class="round-cargo" id="round-cargo" hidden>本轮货舱 <strong id="round-cargo-value"></strong> 箱</p>
+            <div class="voyage-settlement" id="voyage-settlement" role="status" aria-atomic="true" hidden>
+              <strong id="voyage-settlement-round"></strong>
+              <p class="voyage-settlement-values"><span>船况 <b id="voyage-ship-health"></b></span> <span>货舱 <b id="voyage-cargo-loaded"></b> 箱</span> <span>实交 <b id="voyage-cargo-delivered"></b> 箱</span></p>
+              <p class="voyage-settlement-loss" id="voyage-cargo-loss" hidden>船况过低，少交 1 箱</p>
             </div>
             <p class="turn-hint" id="turn-hint" role="status" hidden></p>
             <p class="voyage-order" id="voyage-order" hidden></p>
@@ -350,7 +362,7 @@
         </section>
         <section class="guide-page" id="guide-races" role="tabpanel" aria-labelledby="guide-races-tab" tabindex="0" hidden>
           <h3 class="display-title">十个队员种族</h3>
-          <p class="guide-intro">十个种族均可遇到。每份合约会优先从两支船队招募，也有中立和双种族队员。</p>
+          <p class="guide-intro">每局随机开放五个种族，船长和补给包都从本局开放种族与中立卡中抽取。双种族队员有一个种族开放即可出现。合约优先招募其对应的开放种族。</p>
           <div class="guide-race-layout">
             <div class="guide-race-list" role="group" aria-label="选择要了解的种族"></div>
             <article class="guide-race-detail" id="guide-race-detail" aria-labelledby="guide-race-title">

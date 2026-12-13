@@ -64,6 +64,14 @@ export function unitTier(unit: { unitId: string }): number {
   return units[unit.unitId].tier
 }
 
+export function fleetInitiative(board: readonly ({ unitId: string } | null)[]): number {
+  return board.reduce((total, unit) => {
+    if (!unit) return total
+    const { role, strength } = units[unit.unitId].voyage
+    return total + (role === 'lookout' ? strength : 0)
+  }, 0)
+}
+
 export let recruitUnits: readonly UnitDefinition[]
 export let units: Readonly<Record<string, UnitDefinition>>
 export let heroRoster: readonly HeroDefinition[]

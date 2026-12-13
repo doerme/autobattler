@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { economy, getContent, minionRaces, units } from '@autobattler/content'
-import { MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
+import { contracts, economy, getContent, heroes, minionRaces, raceNames, tacticCards, unitRaces, units } from '@autobattler/content'
+import { ACTIVE_RACE_COUNT, HERO_OPTIONS_PER_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
 
 test('the original catalog preserves the full roster and every crew belongs to the new namespace', () => {
@@ -13,6 +13,56 @@ test('the original catalog preserves the full roster and every crew belongs to t
   assert.equal(recruits.filter(unit => unit.race === 'NONE').length, 20)
   assert.equal(recruits.filter(unit => unit.races?.length === 2).length, 12)
   assert.ok(Object.keys(units).every(id => id.startsWith('harbor-')))
+})
+
+test('each match drafts unique eligible captains and uses its five races for contract shops and rerolls', () => {
+  const combinations = new Set<string>()
+  let sawContractWithoutPreferredRaces = false
+  for (let seed = 0; seed < 32; seed += 1) {
+    const state = createMatch(seed, 0, [0, 1])
+    const races = state.activeRaces
+    const available = (race: typeof minionRaces[number] | 'NONE') => race === 'NONE' || races.includes(race)
+    assert.equal(new Set(races).size, ACTIVE_RACE_COUNT)
+    combinations.add([...races].sort().join(','))
+    const offers = state.players.flatMap(player => player.heroOffers!)
+    assert.equal(new Set(offers).size, MAX_PLAYERS * HERO_OPTIONS_PER_SEAT)
+    assert.ok(offers.every(id => available(heroes[id].race)))
+    assert.deepEqual(createMatch(seed, 1, [0, 1]).activeRaces, races)
+    for (const seat of [0, 1]) assert.deepEqual(snapshotSchema.parse(snapshotFor(state, seat, 0)).activeRaces, races)
+
+    assert.ok(advanceMatch(state, state.deadline!))
+    const choice = snapshotFor(state, 0, 0).you.choice
+    assert.ok(choice?.kind === 'options')
+    for (const option of choice.options) {
+      const recruit = structuredClone(state)
+      const host = recruit.players[0]
+      host.tier = 6
+      const preferred = contracts[option.id].races.filter(available)
+      sawContractWithoutPreferredRaces ||= !preferred.length
+      assert.ok(option.label.includes(preferred.length
+        ? '优先招募 ' + preferred.map(race => raceNames[race]).join('、')
+        : '从本局卡池招募'))
+      assert.equal(applyCommand(recruit, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: option.id }, 0), null)
+      const firstShop = host.shop
+      assert.equal(applyCommand(recruit, 0, { type: 'RerollShop' }, 0), null)
+      for (const shop of [firstShop, host.shop]) {
+        assert.equal(shop.length, economy.shopSize)
+        for (const [slot, offer] of shop.entries()) {
+          assert.ok(offer)
+          const unit = units[offer.unitId]
+          const types = unitRaces(unit)
+          assert.ok(unit.race === 'NONE' || types.some(available))
+          if (slot < 2 && preferred.length) assert.ok(types.some(race => preferred.includes(race)))
+          if (!offer.tacticId) continue
+          const card = tacticCards[offer.tacticId]
+          assert.ok(available(card.race))
+          if (card.action.kind === 'dispatch') assert.ok(available(card.action.race))
+        }
+      }
+    }
+  }
+  assert.ok(combinations.size > 1)
+  assert.ok(sawContractWithoutPreferredRaces)
 })
 
 test('eight crews each meet seven distinct opponents and finish in score order', () => {
@@ -37,7 +87,13 @@ test('eight crews each meet seven distinct opponents and finish in score order',
       for (const player of state.players) {
         assert.ok(player.lastVoyage)
         assert.ok(player.health >= 4)
-        snapshotSchema.parse(snapshotFor(state, player.seat, 100))
+        const snapshot = snapshotSchema.parse(snapshotFor(state, player.seat, 100))
+        assert.deepEqual(snapshot.activeRaces, state.activeRaces)
+        for (const unit of [...player.board, ...player.bench]) {
+          if (!unit) continue
+          const definition = units[unit.unitId]
+          assert.ok(definition.race === 'NONE' || unitRaces(definition).some(race => state.activeRaces.includes(race)))
+        }
       }
     }
     assert.equal(state.phase, 'finished')
@@ -80,4 +136,35 @@ test('a timed round assigns a contract before resolving a disconnected human', (
   assert.ok(state.players.every(player => player.contractId))
   assert.ok(advanceMatch(state, state.deadline!))
   assert.ok(state.players.every(player => player.lastVoyage?.round === 1))
+})
+
+test('the voyage snapshot keeps the outgoing cargo and returned ship condition after the round resets', () => {
+  const state = createMatch(52, 0, [0, 1])
+  assert.ok(advanceMatch(state, state.deadline!))
+  assert.ok(advanceMatch(state, state.deadline!))
+  const guard = getContent().recruits.find(unit => unit.voyage.role === 'guard')!
+  const crew = { id: 'returning-guard', unitId: guard.id, attack: guard.attack, health: guard.health, golden: false, keywords: [] }
+  for (const [health, survives, finalRound, delivered, damagedHoldLostCargo] of [
+    [7, true, false, 1, false],
+    [3, true, false, 0, true],
+    [3, false, false, 0, false],
+    [3, true, true, 0, true],
+  ] as const) {
+    const match = structuredClone(state)
+    match.round = finalRound ? economy.maxRounds : 1
+    match.players[0].health = health
+    match.players[0].cargo = 6
+    match.battles.forEach(battle => { battle.winner = 'draw' })
+    match.survivors[0] = survives ? [{ unit: crew, slot: 0, guarded: false }] : []
+    const now = match.deadline!
+    assert.ok(advanceMatch(match, now))
+    const snapshot = snapshotSchema.parse(snapshotFor(match, 0, now))
+    const voyage = snapshot.you.voyage!
+    assert.equal(voyage.cargo, finalRound ? 6 : 1)
+    assert.equal(voyage.last?.round, finalRound ? economy.maxRounds : 1)
+    assert.equal(voyage.last?.cargoLoaded, 6)
+    assert.equal(voyage.last?.shipHealth, Math.max(4, health))
+    assert.equal(voyage.last?.delivered, delivered)
+    assert.equal(voyage.last?.damagedHoldLostCargo, damagedHoldLostCargo)
+  }
 })

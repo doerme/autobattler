@@ -72,6 +72,14 @@ function addCargo(player: Player, amount: number) {
   player.cargo = Math.min(economy.cargoCap, player.cargo + amount)
 }
 
+function preferredRaces(state: MatchState, contract: ContractDefinition) {
+  return contract.races.filter(race => state.activeRaces.includes(race))
+}
+
+function isAvailableAction(state: MatchState, action: VoyageAction): boolean {
+  return action.kind !== 'dispatch' || action.race === 'NONE' || state.activeRaces.includes(action.race)
+}
+
 export function beginRecruit(state: MatchState, player: Player) {
   player.ready = false
   player.usedPower = false
@@ -84,11 +92,15 @@ export function beginRecruit(state: MatchState, player: Player) {
 }
 
 function fillShop(state: MatchState, player: Player, contract: ContractDefinition) {
-  const available = recruitUnits.filter(unit => unit.tier <= player.tier)
-  const favoured = available.filter(unit => contract.races.some(race => hasRace(unit, race)))
+  const preferred = preferredRaces(state, contract)
+  const available = recruitUnits.filter(unit => unit.tier <= player.tier
+    && (hasRace(unit, 'NONE') || state.activeRaces.some(race => hasRace(unit, race))))
+  const favoured = available.filter(unit => preferred.some(race => hasRace(unit, race)))
   const common = available.filter(unit => hasRace(unit, 'NONE'))
+  const tacticRaces = preferred.length ? preferred : state.activeRaces
   const tactics = Object.values(tacticCards).filter(card => card.tier <= player.tier
-    && (card.race === 'NONE' || contract.races.some(race => card.race === race)))
+    && (card.race === 'NONE' || tacticRaces.includes(card.race))
+    && isAvailableAction(state, card.action))
   const offered = new Set<string>()
   player.shop = Array.from({ length: economy.shopSize }, (_, slot) => {
     const candidates = slot < 2 ? favoured : slot === 2 ? common : available
@@ -108,9 +120,12 @@ export function contractChoice(state: MatchState, player: Player): Snapshot['you
   if (state.phase !== 'recruit' || player.contractId) return undefined
   return {
     id: 'contracts-' + state.phaseId, kind: 'options', title: '选择本轮航运合约',
-    options: roundContracts(state).map(({ id, name, text, points, races }) => ({
-      id, label: name + ' · ' + text + ' 完成 +' + points + ' 分 · 优先招募 ' + races.map(race => raceNames[race]).join('、'),
-    })),
+    options: roundContracts(state).map(contract => {
+      const { id, name, text, points } = contract
+      const preferred = preferredRaces(state, contract)
+      const recruitment = preferred.length ? '优先招募 ' + preferred.map(race => raceNames[race]).join('、') : '从本局卡池招募'
+      return { id, label: name + ' · ' + text + ' 完成 +' + points + ' 分 · ' + recruitment }
+    }),
   }
 }
 
@@ -324,7 +339,8 @@ export function spellViewsFor(player: Player, enabled: boolean): NonNullable<Sna
 }
 
 export function grantContractReward(state: MatchState, player: Player, kind: ContractDefinition['kind']): string {
-  const all = getContent().rewards.filter(reward => reward.contractKind === kind && reward.tier <= player.tier)
+  const all = getContent().rewards.filter(reward => reward.contractKind === kind && reward.tier <= player.tier
+    && isAvailableAction(state, reward.action))
   const highest = Math.max(...all.map(reward => reward.tier))
   const reward = pick(state, all.filter(reward => reward.tier === highest))
   if (reward.action.kind === 'supply') player.bonusSupply += reward.action.amount

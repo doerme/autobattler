@@ -1,4 +1,4 @@
-import { units } from '@autobattler/content'
+import { fleetInitiative, units } from '@autobattler/content'
 import type { BattleView, CombatEvent, UnitView } from '@autobattler/protocol'
 
 type Board = (UnitView | null)[]
@@ -25,12 +25,8 @@ export function simulateBattle(left: Board, right: Board, leftSeat: number, righ
   const line = { left: formation(left), right: formation(right) }
   const events: CombatEvent[] = []
   const living = (side: Side) => line[side].filter(crew => crew.unit.health > 0)
-  const initiative = (side: Side) => line[side].reduce((sum, crew) => {
-    const { role: job, strength } = role(crew)
-    return sum + (job === 'lookout' ? strength : 0)
-  }, 0)
-  const leftPriority = initiative('left')
-  const rightPriority = initiative('right')
+  const leftPriority = fleetInitiative(left)
+  const rightPriority = fleetInitiative(right)
   let turn: Side = leftPriority === rightPriority ? sides[seed & 1] : leftPriority > rightPriority ? 'left' : 'right'
   const lastSlot = { left: -1, right: -1 }
 
