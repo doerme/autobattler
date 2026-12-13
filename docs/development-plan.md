@@ -1,6 +1,6 @@
 # 3D 自走棋开发方案
 
-当前项目选择 Vite、Three.js 和 DOM 客户端。房间支持 8 个席位，房主可用 AI 填席或邀请好友。服务端采用 Node.js 24、Fastify、WebSocket 和可选的 PostgreSQL。第三赛季末版酒馆收录 1–6 阶的 192 个随从。下文保留正式角色制作、Jev 和生产环境的分阶段规划。 [项目启动说明](../README.md)
+当前项目选择 Vite、Three.js 和 DOM 客户端。房间支持 8 个席位，房主可用 AI 填席或邀请好友。服务端采用 Node.js 24、Fastify、WebSocket 和 PostgreSQL。第三赛季末版酒馆收录 1–6 阶的 192 个随从。下文保留正式角色制作、Jev 和生产环境的分阶段规划。 [项目启动说明](../README.md)
 
 ## 1. 产品范围
 
@@ -14,7 +14,7 @@
 
 ## 2. 数据审计与导入
 
-卡牌数据采用第三赛季收官补丁 26.0.4.173781 的简体中文快照。常规池 1–6 阶依次为 24、32、35、40、34、27 个随从。每局从 10 个种族中抽取 5 个，并按酒馆种族标签判断随从能否入池。 [battlegrounds-173781-zhCN.json](../packages/content/source/battlegrounds-173781-zhCN.json)
+第三赛季内容以 `26.0.4.173781` 为版本保存在 PostgreSQL。常规池 1–6 阶依次为 24、32、35、40、34、27 个随从。每局从 10 个种族中抽取 5 个，并按酒馆种族标签判断随从能否入池。下表记录旧快照字段的历史映射。 [迁移说明](../README.md#本地启动)
 
 | 源字段或缺口 | 导入与使用方式 |
 | --- | --- |
@@ -26,7 +26,7 @@
 | `premiumDbfId` | 关联同一补丁的金色卡牌记录，导入属性、关键词和文本 |
 | 英雄、衍生物、商店参数 | 英雄与伙伴由快照关联，亡语生成的小鬼等进入衍生物目录，商店按卡池配置抽取 |
 
-导入时校验关键词、触发类型、衍生物及金色引用。每局记录 `contentVersion`、`rulesVersion` 和 `protocolVersion`，与当前服务版本匹配的房间可以恢复对局和访问回放。正式发布前确认源数据及素材的使用权，项目维护原创名称、模型、音效和 UI 作为正式内容。源数据里的职业定位、种族、阶级和效果可作为设计参考。若计划按炉石原角色的外观重建并对外发布，另行确认对应角色和美术设定的授权范围。 [招募效果](../packages/content/source/recruit-173781.mjs) · [战斗效果](../packages/content/source/combat-173781.mjs)
+旧导入器校验了关键词、触发类型、衍生物及金色引用。PostgreSQL 迁移保留已生成的效果配置和卡牌 ID。每局记录 `contentVersion`、`rulesVersion` 和 `protocolVersion`，与当前服务版本匹配的房间可以恢复对局和访问回放。正式发布前确认源数据及素材的使用权，项目维护原创名称、模型、音效和 UI 作为正式内容。源数据里的职业定位、种族、阶级和效果可作为设计参考。若计划按炉石原角色的外观重建并对外发布，另行确认对应角色和美术设定的授权范围。
 
 运行时区分 `UnitDefinition`、`OwnedUnit` 和 `CombatUnit`。定义承载基础数值和技能。实例承载归属、永久增益、升阶状态及占用的池副本数。战斗单位从阵容快照派生，承载临时生命、护盾和召唤关系。
 
@@ -36,17 +36,18 @@
 
 ```mermaid
 flowchart LR
-    Web[浏览器客户端] -->|HTTP 大厅和回放| Server[Fastify 游戏服务]
+    Web[浏览器客户端] -->|HTTP 内容、大厅和回放| Server[Fastify 游戏服务]
     Web <-->|WebSocket 指令和事件| Room[权威房间]
     Server --> Room
     Room --> Engine[规则引擎]
     Room --> DB[(PostgreSQL)]
-    Import[数据导入与内容校验] --> Content[版本化内容包]
-    Content --> Engine
+    Import[数据导入与内容校验] --> DB
+    Server -->|读取版本化内容| DB
+    Server --> Engine
     Web --> Assets[静态模型和音效]
 ```
 
-建议目录为 `apps/client`、`apps/server`、`packages/protocol`、`packages/game-core`、`packages/content` 和 `tools/content-import`。`game-core` 无浏览器、数据库和网络依赖，`protocol` 声明消息结构并提供运行时校验，`content` 管理游戏配置与发布清单。客户端只加载展示所需的内容数据和版本化资源。
+代码位于 `apps/client`、`apps/server`、`packages/protocol`、`packages/game-core` 和 `packages/content`。`game-core` 无浏览器、数据库和网络依赖。`protocol` 声明消息结构并提供运行时校验，`content` 校验游戏内容并提供运行时查询。客户端通过 `/api/content` 读取内容，静态资源由前端构建发布。
 
 ### 前端模块
 

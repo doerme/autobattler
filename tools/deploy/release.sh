@@ -16,7 +16,6 @@ cd "$(dirname "$0")/../.."
 
 corepack pnpm install --frozen-lockfile
 corepack pnpm --filter '@autobattler/server...' -r typecheck
-node tools/content-import/season3.mjs --check
 corepack pnpm --filter '@autobattler/server...' -r test
 
 release="$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -24,6 +23,9 @@ bundle=$(mktemp -d)
 trap 'rm -rf "$bundle"' EXIT
 
 git ls-files -z --cached --others --exclude-standard -- package.json pnpm-lock.yaml pnpm-workspace.yaml apps/server packages | \
+  while IFS= read -r -d '' path; do
+    if [[ -f "$path" ]]; then printf '%s\0' "$path"; fi
+  done | \
   LC_ALL=C COPYFILE_DISABLE=1 tar --no-xattrs -cf "$bundle/source.tar" --null -T -
 ssh "${ssh_options[@]}" "$target" "umask 077; mkdir -p ~/autobattler/uploads; mkdir ~/autobattler/uploads/$release"
 if ! scp "${ssh_options[@]}" "$bundle/source.tar" "$target:autobattler/uploads/$release/"; then

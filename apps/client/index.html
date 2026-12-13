@@ -8,7 +8,7 @@
     <link rel="icon" href="/harbor-mark.png" type="image/png" />
     <link rel="stylesheet" href="/src/landscape-prompt.css" />
     <title>星渡港</title>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/game-entry.ts"></script>
   </head>
   <body>
     <section class="landscape-prompt" aria-labelledby="landscape-title" aria-describedby="landscape-instructions">
@@ -42,7 +42,7 @@
             <p>雾海断航。集结队员，开辟归途。</p>
             <div class="cover-action">
               <div class="cover-buttons">
-                <button class="primary create-room" id="create-room" type="button"><span id="create-label">创建房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+                <button class="primary create-room" id="create-room" type="button" disabled><span id="create-label">创建房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
                 <button class="quiet" id="home-guide" type="button" aria-haspopup="dialog" aria-controls="help-dialog" disabled><span class="icon" data-icon="help" aria-hidden="true"></span>新手引导</button>
               </div>
               <small>可邀请好友，空席由 AI 补齐</small>

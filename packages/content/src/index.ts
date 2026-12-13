@@ -1,13 +1,11 @@
 import { minionRaces } from '@autobattler/protocol'
 import type { Keyword, MinionRace } from '@autobattler/protocol'
-import recruits from './season3-recruits.json' with { type: 'json' }
-import seasonNonShop from './season3-non-shop.json' with { type: 'json' }
-import seasonHeroes from './season3-heroes.json' with { type: 'json' }
+import type { ContentCatalog } from './catalog.ts'
+export { CONTENT_VERSION, parseContent } from './catalog.ts'
 export { minionRaces }
-export type { MinionRace }
+export type { ContentCatalog, MinionRace }
 
-export const CONTENT_VERSION = '26.0.4.173781'
-export const economy = {
+const economyDefaults = {
   startingHealth: 30,
   startingGold: 3,
   goldCap: 10,
@@ -15,14 +13,14 @@ export const economy = {
   sell: 1,
   reroll: 1,
   shopSize: [3, 4, 4, 5, 5, 6],
-  copies: seasonNonShop.copiesByTier,
-  upgrade: seasonNonShop.upgradeCosts,
   recruitMs: 45_000,
   battleStartDelayMs: 1_000,
   maxBattleMs: 20_000,
   maxRounds: 24,
   damageCap: 15,
 } as const
+
+export let economy: typeof economyDefaults & { copies: readonly number[]; upgrade: readonly number[] }
 
 export type Race = 'NONE' | 'ALL' | MinionRace
 export type EffectValue = number | readonly [number, number]
@@ -59,12 +57,9 @@ export interface UnitDefinition {
   dbfId?: number
 }
 
-export const recruitUnits: readonly UnitDefinition[] = recruits as UnitDefinition[]
-const buddies = seasonNonShop.buddies as UnitDefinition[]
-const tokens = seasonNonShop.tokens as UnitDefinition[]
-export const units: Readonly<Record<string, UnitDefinition>> = Object.fromEntries(
-  [...recruitUnits, ...buddies, ...tokens].map(unit => [unit.id, unit]),
-)
+export let recruitUnits: readonly UnitDefinition[]
+export let units: Readonly<Record<string, UnitDefinition>>
+let undeadCreation: ContentCatalog['undeadCreation']
 
 export function unitRaces(unit: UnitDefinition): readonly MinionRace[] {
   const races = unit.races ?? [unit.race]
@@ -115,7 +110,7 @@ export function shopUnitAvailable(unit: UnitDefinition, activeRaces: readonly Mi
 }
 
 export function undeadCreationOptions(tier: number, component: 'primary' | 'secondary', first?: string, festergut = false): UnitDefinition[] {
-  const rules = seasonNonShop.undeadCreation
+  const rules = undeadCreation
   const eternalSummoner = first === 'BG25_009'
   return rules[component].map(id => units[id]).filter(unit => unit.tier <= tier &&
     (!festergut || !rules.festergutExcluded.includes(unit.id)) &&
@@ -151,14 +146,39 @@ export function heroAvailable(hero: HeroDefinition, races: readonly MinionRace[]
     !hero.excludedRaces?.some(race => races.includes(race))
 }
 
-export const heroRoster: readonly HeroDefinition[] = seasonHeroes as HeroDefinition[]
-export const heroes: Readonly<Record<string, HeroDefinition>> = Object.fromEntries(heroRoster.map(hero => [hero.id, hero]))
+export let heroRoster: readonly HeroDefinition[]
+export let heroes: Readonly<Record<string, HeroDefinition>>
+export let season3Spells: Readonly<Record<string, ContentCatalog['spells'][number]>>
+export let season3HeroPowers: Readonly<ContentCatalog['heroPowers']>
+export let season3Quests: Readonly<Record<string, ContentCatalog['quests'][number]>>
+export let season3Rewards: Readonly<Record<string, ContentCatalog['rewards'][number]>>
+export let season3BuddyRules: ContentCatalog['buddyRules']
+export let season3BuddyDiscovery: readonly UnitDefinition[]
+let loadedContent: ContentCatalog | undefined
 
-export const season3Spells: Readonly<Record<string, { name: string; text: string; prizeTier?: number; action?: unknown; target?: unknown; spellcraft?: boolean }>> =
-  Object.fromEntries(seasonNonShop.spells.map(spell => [spell.id, spell]))
-export const season3HeroPowers = seasonNonShop.heroPowers
-export const season3Quests = Object.fromEntries(seasonNonShop.quests.map(quest => [quest.id, quest]))
-export const season3Rewards = Object.fromEntries(seasonNonShop.rewards.map(reward => [reward.id, reward]))
-export const season3BuddyRules = seasonNonShop.buddyRules
-export const season3BuddyDiscovery = buddies.filter(buddy =>
-  !season3BuddyRules.sharedDiscovery.excludedBuddyIds.includes(buddy.id))
+function indexById<T extends { id: string }>(entries: readonly T[]): Record<string, T> {
+  return Object.fromEntries(entries.map(entry => [entry.id, entry]))
+}
+
+export function initializeContent(content: ContentCatalog): void {
+  if (loadedContent) throw new Error('Game content is already initialized')
+  economy = { ...economyDefaults, copies: content.copiesByTier, upgrade: content.upgradeCosts }
+  recruitUnits = content.recruits
+  units = indexById([...content.recruits, ...content.buddies, ...content.tokens])
+  undeadCreation = content.undeadCreation
+  heroRoster = content.heroes
+  heroes = indexById(heroRoster)
+  season3Spells = indexById(content.spells)
+  season3HeroPowers = content.heroPowers
+  season3Quests = indexById(content.quests)
+  season3Rewards = indexById(content.rewards)
+  season3BuddyRules = content.buddyRules
+  season3BuddyDiscovery = content.buddies.filter(buddy =>
+    !season3BuddyRules.sharedDiscovery.excludedBuddyIds.includes(buddy.id))
+  loadedContent = content
+}
+
+export function getContent(): ContentCatalog {
+  if (!loadedContent) throw new Error('Game content has not been initialized')
+  return loadedContent
+}

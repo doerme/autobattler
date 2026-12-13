@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static'
 import fastifyWebsocket from '@fastify/websocket'
 import Fastify, { LogController } from 'fastify'
 import type { FastifyError } from 'fastify'
-import { CONTENT_VERSION } from '@autobattler/content'
+import { CONTENT_VERSION, getContent } from '@autobattler/content'
 import { isUntimedRecruit, RULES_VERSION } from '@autobattler/game-core'
 import { arenaIds, clientMessageSchema, createRoomSchema, HOST_SEAT, inviteSchema, MAX_PLAYERS, PROTOCOL_VERSION, sessionSchema } from '@autobattler/protocol'
 import { hashRoomToken, rejectSocket, REQUEST_ERROR, Room, ROOM_RETENTION_MS, sendMessage } from './room.ts'
@@ -120,6 +120,7 @@ export function buildServer({
   })
   app.register(async server => {
     server.get('/api/health', () => ({ ok: true, ...VERSIONS }))
+    server.get('/api/content', (_request, reply) => reply.header('Cache-Control', 'no-cache').send(getContent()))
 
     server.post('/api/rooms', { bodyLimit: 4_096 }, async (request, reply) => {
       const body = createRoomSchema.safeParse(request.body)

@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/pages.yml
       - apps/client/**
+      - apps/server/src/content-*.ts
+      - apps/server/src/test-content.ts
       - design/star-harbor-cards/**
       - packages/content/**
       - packages/protocol/**
@@ -25,14 +27,33 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://autobattler:autobattler@127.0.0.1:5432/autobattler
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: autobattler
+          POSTGRES_PASSWORD: autobattler
+          POSTGRES_DB: autobattler
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U autobattler -d autobattler"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24
       - id: pages
         uses: actions/configure-pages@v6
       - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm content:migrate
       - run: corepack pnpm --filter @autobattler/client test
       - name: Build frontend
         env:

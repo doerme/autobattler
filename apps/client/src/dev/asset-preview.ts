@@ -1,4 +1,4 @@
-import { minionRaces } from '@autobattler/content'
+import { heroes, minionRaces, units } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
 import { arenas } from '../scene/arena-themes.ts'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
@@ -28,7 +28,6 @@ const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitio
 const sources = import.meta.glob<string>([
   '../scene/models/*.ts', '../scene/hero-{identities,creatures,dragons,effects}.ts', '../unit-effects.ts',
   '../scene/arena{,-themes,-terrain,-scenery,-nature,-city,-erosion,-reactions}.ts',
-  '../../../../packages/content/src/season3-{heroes,recruits,non-shop}.json',
 ], { query: '?raw', import: 'default' })
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -220,8 +219,7 @@ function updateDemoButtons(): void {
 let sourceRequest = 0
 async function showSource(file: string): Promise<void> {
   const request = ++sourceRequest
-  const sourceRoot = '../../../../'
-  dom.sourceTitle.textContent = file.startsWith(sourceRoot) ? file.slice(sourceRoot.length) : `apps/client/src/${file.slice(3)}`
+  dom.sourceTitle.textContent = `apps/client/src/${file.slice(3)}`
   dom.sourceContent.textContent = '正在加载…'
   dom.sourceDialog.showModal()
   try {
@@ -232,12 +230,12 @@ async function showSource(file: string): Promise<void> {
   }
 }
 
-function renderSources(entries: [label: string, file: string][]): void {
-  dom.sources.replaceChildren(...entries.map(([label, file]) => {
+function renderSources(entries: [label: string, source: string | (() => void)][]): void {
+  dom.sources.replaceChildren(...entries.map(([label, source]) => {
     const button = document.createElement('button')
     button.type = 'button'
     button.textContent = label
-    button.onclick = () => void showSource(file)
+    button.onclick = typeof source === 'string' ? () => void showSource(source) : source
     return button
   }))
 }
@@ -275,10 +273,14 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   dom.description.textContent = description
   dom.description.hidden = !description
   const modelFile = unit ? modelFiles.get(unitModelId(asset.id) ?? '') : heroModelSource(asset.id)
-  const file = unit ? (asset.token || asset.buddy ? 'season3-non-shop.json' : 'season3-recruits.json') : 'season3-heroes.json'
-  const entries: [string, string][] = [
+  const entries: Parameters<typeof renderSources>[0] = [
     ['特效源码', unit ? '../unit-effects.ts' : '../scene/hero-effects.ts'],
-    ['内容数据', `../../../../packages/content/src/${file}`],
+    ['内容数据', () => {
+      sourceRequest++
+      dom.sourceTitle.textContent = `内容数据 · ${asset.id}`
+      dom.sourceContent.textContent = JSON.stringify(unit ? units[asset.id] : heroes[asset.id], null, 2)
+      dom.sourceDialog.showModal()
+    }],
   ]
   if (modelFile) entries.unshift(['模型源码', `../scene/${unit ? 'models/' : ''}${modelFile}.ts`])
   renderSources(entries)

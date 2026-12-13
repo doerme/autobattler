@@ -270,10 +270,13 @@ const secretIds = [
   'TB_Bacon_Secrets_01', 'TB_Bacon_Secrets_02', 'TB_Bacon_Secrets_04', 'TB_Bacon_Secrets_05', 'TB_Bacon_Secrets_07',
   'TB_Bacon_Secrets_08', 'TB_Bacon_Secrets_10', 'TB_Bacon_Secrets_11', 'TB_Bacon_Secrets_12', 'TB_Bacon_Secrets_13',
 ]
-const spellcraftCards = recruitUnits.flatMap(unit => {
-  const id = recruitEffectsFor(unit)?.spellcraft?.[0]
-  return id && season3Spells[id]?.spellcraft ? [{ id, unit }] : []
-})
+let spellcraftCards: { id: string; unit: UnitDefinition }[] | undefined
+function spellcraftPool() {
+  return spellcraftCards ??= recruitUnits.flatMap(unit => {
+    const id = recruitEffectsFor(unit)?.spellcraft?.[0]
+    return id && season3Spells[id]?.spellcraft ? [{ id, unit }] : []
+  })
+}
 
 function randomSelection<T>(candidates: readonly T[], limit: number, choose: (options: readonly T[]) => T | undefined): T[] {
   const remaining = [...candidates]
@@ -838,7 +841,7 @@ export function simulateBattle(
   }
 
   function cardChoices(source: CombatUnit, pool: Exclude<CombatPool, 'fallenMechs' | 'undeadCreations'>): string[] {
-    if (pool === 'spellcraft') return spellcraftCards.filter(({ unit }) => unit.tier <= tiers[source.side] &&
+    if (pool === 'spellcraft') return spellcraftPool().filter(({ unit }) => unit.tier <= tiers[source.side] &&
       (!activeRaces || shopUnitAvailable(unit, activeRaces))).map(({ id }) => id)
     const { race, tier, mechanic, other } = pool
     return combatPool.filter(unit => (!race || hasRace(unit, race)) && (!other || unit.id !== source.definition.id) &&

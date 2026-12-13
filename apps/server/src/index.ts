@@ -1,5 +1,8 @@
+import { initializeContent } from '@autobattler/content'
+import { loadPostgresContent } from './content-store.ts'
 import { buildServer } from './server.ts'
 
+initializeContent(await loadPostgresContent())
 const app = buildServer()
 
 try {

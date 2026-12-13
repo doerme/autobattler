@@ -1,8 +1,3 @@
-import './style.css'
-import '../../../design/star-harbor-cards/card-stats.css'
-import './recruit.css'
-import './harbor.css'
-import './guide.css'
 import { CONTENT_VERSION, economy, hasRace, heroRoster, season3Spells, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
@@ -25,6 +20,7 @@ import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives
 import { combatPassiveStyles } from './combat-passive-styles'
 import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 import { readSafeArea, setupSafeArea } from './safe-area'
+import { apiOrigin } from './api.ts'
 
 setupSafeArea()
 
@@ -110,7 +106,6 @@ if (import.meta.env.DEV) {
 
 const tiers = ['一阶', '二阶', '三阶', '四阶', '五阶', '六阶']
 
-const apiOrigin = import.meta.env.VITE_API_ORIGIN || location.origin
 const storageKey = `autobattler-room-v${PROTOCOL_VERSION}`
 const initialReport = '首场战斗结束后可在这里查看结果。'
 const invitePrefix = '#invite='

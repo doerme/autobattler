@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebSocket } from '@fastify/websocket'
-import { CONTENT_VERSION, economy } from '@autobattler/content'
+import { CONTENT_VERSION, economy, getContent } from '@autobattler/content'
 import { createMatch, RULES_VERSION } from '@autobattler/game-core'
 import { HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
 import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
@@ -164,6 +164,10 @@ test('allows the hosted frontend to call the API and redirects old room links', 
   const allowed = await app.inject({ url: '/api/health', headers: { origin } })
   assert.equal(allowed.headers['access-control-allow-origin'], origin)
   assert.match(String(allowed.headers.vary), /\bOrigin\b/i)
+  const catalog = await app.inject({ url: '/api/content', headers: { origin } })
+  assert.equal(catalog.statusCode, 200)
+  assert.equal(catalog.headers['access-control-allow-origin'], origin)
+  assert.deepEqual(catalog.json(), getContent())
   const preview = await app.inject({ url: '/api/health', headers: { origin: previewOrigin } })
   assert.equal(preview.headers['access-control-allow-origin'], previewOrigin)
   const other = await app.inject({ url: '/api/health', headers: { origin: 'https://other.example' } })
