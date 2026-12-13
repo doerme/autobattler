@@ -16,6 +16,8 @@ import type { EffectAnchor } from './scene/effect-layer'
 import { setUnitRace, unitCardText, unitName } from './presentation'
 import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './scene/battle-presentation'
 import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
+import { ATTACK_GUST_AT, IMPACT, battleSounds } from './scene/battle-sounds'
+import type { Sound } from './sound-design'
 import { HeroStage } from './scene/hero-stage'
 import { PaintedFigure } from './scene/painted-figure'
 import { unitPortrait } from './harbor-content'
@@ -38,6 +40,7 @@ interface Cue {
 }
 
 interface Playback {
+  playSounds: ReturnType<typeof battleSounds>
   cues: Cue[]
   attacks: Array<Attack | undefined>
   cursor: number
@@ -93,9 +96,7 @@ interface Actor {
   move?: { from: Vector3; at: number; duration: number }
 }
 
-const IMPACT = 0.43
 const MAX_HERO_FRAME_MS = 80
-const ATTACK_GUST_AT = 0.29
 const ATTACK_RETREAT_AT = 0.79
 const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
 const BATTLE_PORTRAIT_SCALE = 1.24
@@ -116,6 +117,7 @@ const smooth = (value: number) => MathUtils.smoothstep(value, 0, 1)
 
 function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: number, options: {
   windowMs: number; startDelayMs: number; heroStrike: boolean; impact?: PlayerImpact; reduced: boolean;
+  onSound: (sound: Sound, ageMs: number) => void
   onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
 }): Playback {
   const attacks: Playback['attacks'] = []
@@ -139,6 +141,9 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
     event,
   }))
   return {
+    playSounds: battleSounds(battle, { attacks, cues, beatMs, intro,
+      impactAt: options.impact && !options.impact.ghost ? impactAt : undefined,
+    }, offset, options.onSound),
     attacks, cues, cursor: 0, terrainThrough: offset, beatMs, intro, scale, duration, heroStrike: options.heroStrike,
     impact: options.impact && { ...options.impact, at: impactAt },
     impactPlayed: false, reduced: options.reduced,
@@ -315,6 +320,7 @@ export class BattleScene {
   }
 
   play(battle: BattleView, ownSeat: number, options: {
+    onSound: (sound: Sound, ageMs: number) => void
     elapsedMs?: number; startDelayMs: number; windowMs: number; recruitEffects?: readonly UnitEffect[]; impact?: PlayerImpact; reduced: boolean;
     unitStats?: ReadonlyMap<string, DisplayUnitStats>;
     onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
@@ -946,7 +952,10 @@ export class BattleScene {
     this.frameId = requestAnimationFrame(this.frame)
     const playback = this.playback
     const time = playback ? this.frameTime(playback, now) : Infinity
-    if (playback) this.advance(playback, time)
+    if (playback) {
+      this.advance(playback, time)
+      if (!playback.reduced && !this.reducedMotion.matches) playback.playSounds(time, this.speed)
+    }
     this.draw(now, time, playback)
     if (playback) {
       if (playback.startedAt === undefined && this.width && this.height) {

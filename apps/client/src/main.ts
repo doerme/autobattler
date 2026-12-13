@@ -11,6 +11,8 @@ import { arenaThemes, arenas } from './scene/arena-themes'
 import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoards } from './scene/battle-presentation'
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import { createGuide } from './guide'
+import { createGameAudio } from './music'
+import { effectSound, tacticSound } from './sound-effects'
 import { cardDesign, designName, harborHero as heroDefinition, harborText, unitPortrait } from './harbor-content'
 import { heroPowerIcon, setHeroPowerIcon } from './hero-power-icons'
 import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
@@ -92,9 +94,11 @@ const dom = {
   unitClose: element<HTMLButtonElement>('unit-popover-close'),
   reportPanel: element('report-panel'), reportOutcome: element('report-outcome'), report: element('report'),
   notice: element('notice'), help: element<HTMLButtonElement>('help'), helpDialog: element<HTMLDialogElement>('help-dialog'),
+  music: element<HTMLButtonElement>('music-toggle'), effects: element<HTMLButtonElement>('effects-toggle'),
 }
 
 const guide = createGuide(dom.helpDialog, render, () => { void createRoom() }, pulseActionGuide)
+const { syncMusic, playEffect, stopBattleSounds } = createGameAudio(dom.music, dom.effects)
 
 if (import.meta.env.DEV) {
   const assetLink = document.createElement('a')
@@ -314,6 +318,7 @@ async function requestSession(path: string, body: unknown, fallback: string) {
 }
 
 function resetRoom() {
+  stopBattleSounds()
   clearPending()
   roomState = undefined
   unitStatHistory.clear()
@@ -469,11 +474,23 @@ function connect(value: Session) {
     }
     if (message.type === 'Receipt') {
       if (message.commandId === pending?.id) {
-        if (message.accepted) {
+        if (message.accepted && !pending.accepted) {
           pending.accepted = true
           const state = gameState()
+          const command = pending.command
+          if (state?.phase === 'recruit' && state.phaseId === pending.phaseId) {
+            if (command.type === 'UseHeroPower') {
+              playEffect('power')
+              if (command.targetId) playEffect('buff')
+            } else if (command.type === 'CastSpell') {
+              const spell = state.you.spells?.find(card => card.id === command.spellId)
+              const action = spell && tacticCards[spell.spellId]?.action
+              playEffect(tacticSound(action))
+              if (action?.kind === 'attack' || action?.kind === 'health') playEffect('buff')
+            }
+          }
           if (pending.command.type !== 'Ready' || (state && ownPlayer(state)?.rank === null)) guide.record(pending.command)
-        } else clearPending()
+        } else if (!message.accepted) clearPending()
       }
       if (!message.accepted) notify(harborText(message.reason))
       if (!pending) render()
@@ -761,7 +778,7 @@ function syncArena(state: Snapshot, previous?: RoomState) {
       scene.play(battle, state.you.seat, {
         elapsedMs, startDelayMs, windowMs: (state.deadline ?? 0) - battleStartedAt - economy.battleStartDelayMs,
         recruitEffects: effects?.events, impact, reduced, onImpact: hit, unitStats: unitStatHistory,
-        onFinish: finish,
+        onSound: playEffect, onFinish: finish,
       })
       if (reduced) scene.skip()
     }
@@ -770,6 +787,7 @@ function syncArena(state: Snapshot, previous?: RoomState) {
   showBattleReport()
   if (!recruiting) scene?.setBoard(state.you.board, undefined, undefined, unitStatHistory)
   if (recruiting && previous) {
+    for (const effect of newEffects) playEffect(effectSound(effect))
     showRecruitFeedback(state, newEffects)
     showTavernUpgrade(state, previous)
   }
@@ -2334,6 +2352,7 @@ function renderBattle(state: Snapshot) {
 
 function render() {
   const state = gameState()
+  syncMusic(state?.phase === 'combat' || state?.phase === 'recruit' ? state.phase : 'home', state?.round)
   const lobby = roomState?.type === 'Lobby' ? roomState : undefined
   const waitingForRoom = !roomState && (!!session || roomRequest === 'join')
   const selecting = state?.phase === 'heroSelect'
@@ -2350,7 +2369,7 @@ function render() {
   document.body.classList.toggle('in-match', inMatch)
   document.body.classList.toggle('recruiting', state?.phase === 'recruit')
   const utilityHost = inMatch ? dom.matchUtilities : dom.mastheadActions
-  if (dom.help.parentElement !== utilityHost) utilityHost.append(dom.connection, dom.help)
+  if (dom.help.parentElement !== utilityHost) utilityHost.append(dom.connection, dom.music, dom.effects, dom.help)
   dom.mastheadSection.textContent = !dom.lobby.hidden ? '对局大厅' : selecting ? '选择船长' : '港口大厅'
   dom.createRoom.disabled = dom.newRoom.disabled = !!roomRequest
   dom.createLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建房间'
@@ -2487,6 +2506,7 @@ dom.speed.addEventListener('click', () => {
 })
 dom.skip.addEventListener('click', () => {
   if (document.activeElement === dom.skip) dom.phase.focus({ preventScroll: true })
+  stopBattleSounds()
   scene?.skip()
 })
 dom.download.addEventListener('click', async () => {
@@ -2512,6 +2532,7 @@ document.addEventListener('keydown', event => {
   if (portraitTouch.matches || event.key !== 'Escape' || dom.helpDialog.open || dom.shopDetail.open) return
   if (powerTarget) {
     event.preventDefault()
+    playEffect('cancel')
     powerTarget = undefined
     render()
     dom.useHeroPower.focus()
@@ -2520,11 +2541,12 @@ document.addEventListener('keydown', event => {
   if (dragPointer) clearDrag()
   if (!selection && !placement) return
   event.preventDefault()
+  playEffect('cancel')
   cancelSelection()
 })
 document.addEventListener('click', event => {
   if (portraitTouch.matches || dom.helpDialog.open || (!selection && !placement)) return
-  if (event.composedPath().some(node => node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
+  if (event.composedPath().some(node => node === dom.music || node === dom.effects || node === dom.useHeroPower || node === dom.unitPopover || node === dom.slots || node === dom.shopItems ||
       node === dom.spellHand || node === dom.placement || node === dom.helpDialog || node === dom.shopDetail ||
       (node instanceof HTMLElement && node.classList.contains('guide-coach')) || (node instanceof HTMLButtonElement && node.dataset.recruitId))) return
   cancelSelection(false)
@@ -2552,7 +2574,12 @@ if (session) {
 }
 void joinFromFragment()
 landscapeRecruit.addEventListener('change', render)
-reducedMotion.addEventListener('change', event => { if (event.matches) scene?.skip() })
+reducedMotion.addEventListener('change', event => {
+  if (event.matches) {
+    stopBattleSounds()
+    scene?.skip()
+  }
+})
 renderReport()
 render()
 window.setInterval(updateTimer, 200)

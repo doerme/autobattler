@@ -23,6 +23,21 @@
         <span class="masthead-section" id="masthead-section">港口大厅</span>
         <div class="masthead-actions" id="masthead-actions">
           <p class="connection" id="connection" role="status" hidden></p>
+          <button class="quiet audio-toggle" id="music-toggle" type="button" aria-label="背景音乐" aria-pressed="true" disabled>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18V5l11-2v13M9 9l11-2"/>
+              <ellipse cx="6" cy="18" rx="3" ry="2.5" fill="currentColor"/>
+              <ellipse cx="17" cy="16" rx="3" ry="2.5" fill="currentColor"/>
+              <path class="muted" d="M3 3l18 18"/>
+            </svg>
+          </button>
+          <button class="quiet audio-toggle" id="effects-toggle" type="button" aria-label="交互音效" aria-pressed="true" disabled>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 9h4l5-5v16l-5-5H3Z"/>
+              <path class="audible" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+              <path class="muted" d="m16 9 6 6m0-6-6 6"/>
+            </svg>
+          </button>
           <button class="quiet" id="help" type="button" aria-label="新手引导" aria-haspopup="dialog" aria-controls="help-dialog" disabled><span class="icon" data-icon="help" aria-hidden="true"></span><span class="help-label">新手引导</span></button>
         </div>
       </div>
