@@ -185,8 +185,8 @@ body {
     flex-direction: column;
   }
   body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-inner {
-    min-height: clamp(40px, 10dvh, 52px);
-    padding: var(--app-safe-top) var(--entrance-right) 0 var(--entrance-left);
+    --masthead-min-height: clamp(40px, 10dvh, 52px);
+    --masthead-gutter: var(--entrance-gutter);
     gap: 12px;
   }
   body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-section { padding-inline-start: 11px; }
@@ -244,7 +244,7 @@ body {
 }
 
 @media (orientation: landscape) and (max-height: 330px) {
-  body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-inner { min-height: 34px; }
+  body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-inner { --masthead-min-height: 34px; }
   .home-cover { padding-block: 9px; }
   .lobby { gap: 4px; padding-block: 5px; }
   .lobby-bar { padding-bottom: 4px; }

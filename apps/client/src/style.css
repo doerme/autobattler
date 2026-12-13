@@ -36,15 +36,25 @@
   --host-safe-top: 0px;
   --host-safe-bottom: 0px;
   --host-menu-right: 0px;
+  --host-menu-bottom: 0px;
   --app-safe-left: max(env(safe-area-inset-left, 0px), var(--host-safe-left));
-  --app-safe-right: max(env(safe-area-inset-right, 0px), var(--host-safe-right), var(--host-menu-right));
+  --app-safe-right: max(env(safe-area-inset-right, 0px), var(--host-safe-right));
   --app-safe-top: max(env(safe-area-inset-top, 0px), var(--host-safe-top));
   --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--host-safe-bottom));
+  --app-content-top: max(var(--app-safe-top), var(--host-menu-bottom));
 }
 
 @media (orientation: landscape) and (max-height: 740px) {
-  :root.mini-game-shell:not(.host-window-measured) { --host-safe-left: 44px; }
-  :root.mini-game-shell:not(.host-menu-measured) { --host-menu-right: 104px; }
+  :root.mini-game-shell {
+    --host-safe-left: 44px;
+    --host-safe-right: 44px;
+    --host-menu-right: calc(var(--app-safe-right) + 100px);
+    --host-menu-bottom: 58px;
+  }
+  :root.mini-game-shell.ios-shell {
+    --host-safe-left: 64px;
+    --host-safe-right: 64px;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -83,10 +93,13 @@ button:disabled { cursor: default; }
 
 .masthead { border-bottom: 1px solid #a97f473b; background: #0d141be8; }
 .masthead-inner {
-  min-height: 65px;
+  --masthead-min-height: 65px;
+  --masthead-gutter: clamp(18px, 4vw, 54px);
+  min-height: max(var(--masthead-min-height), var(--app-content-top));
   max-width: 1500px;
   margin-inline: auto;
-  padding: var(--app-safe-top) max(clamp(18px, 4vw, 54px), var(--app-safe-right)) 0 max(clamp(18px, 4vw, 54px), var(--app-safe-left));
+  padding: var(--app-safe-top) max(var(--masthead-gutter), var(--app-safe-right), var(--host-menu-right))
+    0 max(var(--masthead-gutter), var(--app-safe-left));
   display: flex;
   align-items: center;
   gap: 21px;
@@ -107,6 +120,7 @@ button:disabled { cursor: default; }
   box-shadow: 0 0 8px currentColor;
 }
 .connection.online { color: var(--success); }
+.masthead .connection { white-space: nowrap; }
 
 .quiet, .toolbar button, .primary {
   display: inline-flex;
@@ -304,8 +318,8 @@ button:disabled { cursor: default; }
   padding-inline: max(clamp(8px, 2.5vw, 36px), var(--app-safe-left)) max(clamp(8px, 2.5vw, 36px), var(--app-safe-right));
 }
 body:has(.hero-selection:not([hidden])) .masthead-inner {
-  min-height: clamp(36px, 8dvh, 65px);
-  padding-inline: max(clamp(12px, 4vw, 54px), var(--app-safe-left)) max(clamp(12px, 4vw, 54px), var(--app-safe-right));
+  --masthead-min-height: clamp(36px, 8dvh, 65px);
+  --masthead-gutter: clamp(12px, 4vw, 54px);
 }
 .hero-selection {
   --hero-gap: clamp(4px, 1.4dvh, 16px);
@@ -411,7 +425,7 @@ body:has(.hero-selection:not([hidden])) .masthead-inner {
 
 /* Match controls and standings */
 .in-match .layout {
-  --match-top: max(10px, var(--app-safe-top));
+  --match-top: max(10px, var(--app-content-top));
   --match-bottom: max(10px, var(--app-safe-bottom));
   --match-height: calc(100dvh - var(--match-top) - var(--match-bottom));
   max-width: 1700px;
@@ -904,7 +918,7 @@ body:has(.hero-selection:not([hidden])) .masthead-inner {
 .unit-popover[data-side='left']::before { left: 100%; top: var(--pointer-offset); transform: translate(-50%, -50%) rotate(225deg); }
 .unit-popover[data-side='above']::before { left: var(--pointer-offset); top: 100%; transform: translate(-50%, -50%) rotate(-45deg); }
 .unit-popover[data-side='below']::before { left: var(--pointer-offset); top: 0; transform: translate(-50%, -50%) rotate(135deg); }
-.unit-popover-content { position: relative; display: grid; gap: 9px; max-height: calc(100dvh - var(--app-safe-top) - var(--app-safe-bottom) - 18px); padding: 12px; overflow: auto; border-radius: inherit; }
+.unit-popover-content { position: relative; display: grid; gap: 9px; max-height: calc(100dvh - var(--app-content-top) - var(--app-safe-bottom) - 18px); padding: 12px; overflow: auto; border-radius: inherit; }
 .unit-popover-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 7px; }
 .unit-popover-heading h2 { color: #fff0d5; font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
 .unit-popover-heading .icon-button { min-height: 32px; min-width: 32px; }
@@ -923,8 +937,8 @@ body:has(.hero-selection:not([hidden])) .masthead-inner {
   .hero-power-targets { --action-guide-accent: var(--cyan); }
 }
 
-dialog { max-width: calc(100% - var(--app-safe-left) - var(--app-safe-right) - 26px); max-height: calc(100dvh - var(--app-safe-top) - var(--app-safe-bottom) - 26px); overflow: auto; border: 1px solid #806c54; border-radius: 12px; background: var(--panel); color: var(--text); }
-dialog[open] { inset: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left); margin: auto; }
+dialog { max-width: calc(100% - var(--app-safe-left) - var(--app-safe-right) - 26px); max-height: calc(100dvh - var(--app-content-top) - var(--app-safe-bottom) - 26px); overflow: auto; border: 1px solid #806c54; border-radius: 12px; background: var(--panel); color: var(--text); }
+dialog[open] { inset: var(--app-content-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left); margin: auto; }
 dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
 
 @media (max-width: 970px) {
@@ -935,7 +949,7 @@ dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
 }
 @media (max-width: 650px) {
   .layout { padding: max(13px, var(--app-safe-top)) max(10px, var(--app-safe-right)) max(24px, var(--app-safe-bottom)) max(10px, var(--app-safe-left)); }
-  .masthead-inner { min-height: 56px; gap: 12px; padding-inline: max(12px, var(--app-safe-left)) max(12px, var(--app-safe-right)); }
+  .masthead-inner { --masthead-min-height: 56px; --masthead-gutter: 12px; gap: 12px; }
   .brand { font-size: 19px; }
   .masthead-section { display: none; }
   .masthead-actions { gap: 7px; }
@@ -992,7 +1006,7 @@ dialog::backdrop { background: #070d15b5; backdrop-filter: blur(4px); }
   .match-bar[data-phase='combat'] { position: static; order: 0; }
 }
 @media (orientation: landscape) and (max-height: 460px) {
-  .in-match .layout { --match-top: max(4px, var(--app-safe-top)); --match-bottom: max(5px, var(--app-safe-bottom)); }
+  .in-match .layout { --match-top: max(4px, var(--app-content-top)); --match-bottom: max(5px, var(--app-safe-bottom)); }
   .workspace { grid-template-columns: minmax(0, 1fr) clamp(142px, 23vw, 199px); }
   .workspace, .main-column, .side-column, .match-status { gap: 5px; }
   .match-bar { gap: 5px; padding: 5px; }

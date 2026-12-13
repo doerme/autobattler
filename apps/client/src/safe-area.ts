@@ -8,6 +8,8 @@ type HostRect = {
 type HostWindowInfo = {
   windowWidth: number
   windowHeight: number
+  screenWidth?: number
+  screenHeight?: number
   safeArea?: HostRect
 }
 
@@ -19,51 +21,103 @@ type MiniGameHost = {
 }
 
 const root = document.documentElement
-const host = (globalThis as typeof globalThis & { wx?: MiniGameHost }).wx
-const isMiniGame = !!host || /miniprogram/i.test(navigator.userAgent)
+const bridge = globalThis as typeof globalThis & { wx?: MiniGameHost; __wxjs_environment?: string }
+const userAgent = navigator.userAgent
 let safeAreaProbe: HTMLDivElement | undefined
 
-function cssPixels(value: number, scale: number): string {
-  return `${Math.max(0, Math.round(value * scale * 100) / 100)}px`
+function cssPixels(value: number): string {
+  return `${Math.round(value * 100) / 100}px`
+}
+
+function readHostValue<T>(read: () => T | undefined): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+function physicalInsets(rect: HostRect, width: number, height: number) {
+  const { left, top } = rect
+  const right = width - rect.right
+  const bottom = height - rect.bottom
+  if (left >= 0 && right >= 0 && Math.max(left, right) <= width / 4
+    && top >= 0 && bottom >= 0 && Math.max(top, bottom) <= height / 4) {
+    return { left, right, top, bottom }
+  }
+}
+
+function getHostInsets(info: HostWindowInfo) {
+  const { safeArea } = info
+  if (!safeArea) return
+  const screenWidth = info.screenWidth || info.windowWidth
+  const screenHeight = info.screenHeight || info.windowHeight
+  if (!Number.isFinite(screenWidth) || !Number.isFinite(screenHeight)) return
+  const shortSide = Math.min(screenWidth, screenHeight)
+  const longSide = Math.max(screenWidth, screenHeight)
+  const landscape = info.windowWidth > info.windowHeight
+  const insets = physicalInsets(safeArea, landscape ? longSide : shortSide, landscape ? shortSide : longSide)
+  if (insets || !landscape) return insets
+
+  // Some hosts report safeArea in portrait coordinates even in landscape.
+  const portrait = physicalInsets(safeArea, shortSide, longSide)
+  if (portrait) {
+    const side = Math.max(portrait.top, portrait.bottom)
+    const vertical = Math.max(portrait.left, portrait.right)
+    return { left: side, right: side, top: vertical, bottom: vertical }
+  }
 }
 
 function updateHostSafeArea() {
-  if (!host) return
+  const host = bridge.wx
+  if (!/miniprogram/i.test(userAgent) && bridge.__wxjs_environment !== 'miniprogram'
+    && !host?.getWindowInfo && !host?.getSystemInfoSync && !host?.getMenuButtonBoundingClientRect) return
+  root.classList.add('mini-game-shell')
+  root.classList.toggle('ios-shell', /iPhone|iPod/i.test(userAgent))
 
-  try {
-    const info = host.getWindowInfo?.() ?? host.getSystemInfoSync?.()
-    if (info?.windowWidth && info.windowHeight) {
-      const scaleX = root.clientWidth / info.windowWidth
-      const scaleY = root.clientHeight / info.windowHeight
-      const safe = info.safeArea
-      root.style.setProperty('--host-safe-left', cssPixels(safe?.left ?? 0, scaleX))
-      root.style.setProperty('--host-safe-right', cssPixels(info.windowWidth - (safe?.right ?? info.windowWidth), scaleX))
-      root.style.setProperty('--host-safe-top', cssPixels(safe?.top ?? 0, scaleY))
-      root.style.setProperty('--host-safe-bottom', cssPixels(info.windowHeight - (safe?.bottom ?? info.windowHeight), scaleY))
-      root.classList.add('host-window-measured')
-    }
+  const { clientWidth, clientHeight } = root
+  const info = readHostValue(() => host?.getWindowInfo?.()) ?? readHostValue(() => host?.getSystemInfoSync?.())
+  const width = info?.windowWidth ?? clientWidth
+  const height = info?.windowHeight ?? clientHeight
+  const scaleX = clientWidth / width
+  const scaleY = clientHeight / height
+  const matchingViewport = scaleX > 0 && scaleY > 0
+    && (width > height) === (clientWidth > clientHeight)
+    && scaleX / scaleY >= 0.8 && scaleX / scaleY <= 1.25
 
-    const menu = host.getMenuButtonBoundingClientRect?.()
-    if (menu && Number.isFinite(menu.left)) {
-      const hostWidth = info?.windowWidth ?? root.clientWidth
-      const scaleX = root.clientWidth / hostWidth
-      // The capsule contains both the menu and close controls. Keep an extra
-      // touch gutter between it and the game's interactive content.
-      root.style.setProperty('--host-menu-right', cssPixels(hostWidth - menu.left + 8, scaleX))
-      root.classList.add('host-menu-measured')
-    }
-  } catch {
-    // Some shells expose `wx` before its synchronous APIs are ready. The CSS
-    // fallback remains active and a later resize will retry the measurement.
+  const safe = info && matchingViewport ? getHostInsets(info) : undefined
+  for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+    const property = `--host-safe-${side}`
+    const scale = side === 'left' || side === 'right' ? scaleX : scaleY
+    if (safe) root.style.setProperty(property, cssPixels(safe[side] * scale))
+    else root.style.removeProperty(property)
+  }
+
+  const menu = matchingViewport ? readHostValue(() => host?.getMenuButtonBoundingClientRect?.()) : undefined
+  // During rotation the capsule can still carry its previous screen coordinates.
+  if (menu && menu.left >= width * 0.75 && menu.left < menu.right && menu.right <= width
+    && menu.top >= 0 && menu.top < menu.bottom && menu.bottom <= height / 4) {
+    root.style.setProperty('--host-menu-right', cssPixels((width - menu.left) * scaleX + 8))
+    root.style.setProperty('--host-menu-bottom', cssPixels(menu.bottom * scaleY + 6))
+  } else {
+    root.style.removeProperty('--host-menu-right')
+    root.style.removeProperty('--host-menu-bottom')
   }
 }
 
 export function setupSafeArea() {
-  if (!isMiniGame) return
-  root.classList.add('mini-game-shell')
-  updateHostSafeArea()
+  let observedHost: MiniGameHost | undefined
+  function setupHost() {
+    updateHostSafeArea()
+    const host = bridge.wx
+    if (host?.onWindowResize && host !== observedHost) {
+      host.onWindowResize(updateHostSafeArea)
+      observedHost = host
+    }
+  }
+  document.addEventListener('WeixinJSBridgeReady', setupHost, { once: true })
   window.addEventListener('resize', updateHostSafeArea, { passive: true })
-  host?.onWindowResize?.(updateHostSafeArea)
+  setupHost()
 }
 
 export function readSafeArea() {
@@ -75,7 +129,7 @@ export function readSafeArea() {
       visibility: hidden;
       pointer-events: none;
       contain: strict;
-      padding: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
+      padding: var(--app-content-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
     `
     document.body.append(safeAreaProbe)
   }

@@ -15,7 +15,7 @@ dialog.guide {
   --guide-pad: clamp(13px, 3vw, 25px);
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - var(--app-safe-top) - var(--app-safe-bottom) - 28px);
+  max-height: calc(100dvh - var(--app-content-top) - var(--app-safe-bottom) - 28px);
 }
 .guide-header, .guide-footer, .guide-heading, .guide-actions, .guide-race-heading, .guide-practice-heading {
   display: flex;

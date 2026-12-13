@@ -145,7 +145,8 @@ function testStore() {
 test('allows the hosted frontend to call the API and redirects old room links', async t => {
   const clientUrl = 'https://example.github.io/autobattler/'
   const origin = new URL(clientUrl).origin
-  const app = buildServer({ clientUrl, databaseUrl: '', logger: false })
+  const previewOrigin = 'https://preview.example'
+  const app = buildServer({ clientUrl, additionalClientOrigins: previewOrigin, databaseUrl: '', logger: false })
   t.after(() => app.close())
 
   for (const [method, header] of [['POST', 'content-type'], ['GET', 'authorization']]) {
@@ -163,6 +164,8 @@ test('allows the hosted frontend to call the API and redirects old room links', 
   const allowed = await app.inject({ url: '/api/health', headers: { origin } })
   assert.equal(allowed.headers['access-control-allow-origin'], origin)
   assert.match(String(allowed.headers.vary), /\bOrigin\b/i)
+  const preview = await app.inject({ url: '/api/health', headers: { origin: previewOrigin } })
+  assert.equal(preview.headers['access-control-allow-origin'], previewOrigin)
   const other = await app.inject({ url: '/api/health', headers: { origin: 'https://other.example' } })
   assert.equal(other.headers['access-control-allow-origin'], undefined)
 

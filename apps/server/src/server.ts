@@ -15,6 +15,7 @@ import type { RoomSeat, RoomStore, StoredRoom } from './room-store.ts'
 
 interface ServerOptions {
   clientUrl?: string
+  additionalClientOrigins?: string
   databaseUrl?: string
   logger?: boolean
   store?: RoomStore
@@ -36,16 +37,27 @@ function restoreRoom(stored: StoredRoom): StoredRoom | undefined {
 }
 
 export function buildServer({
-  clientUrl = process.env.GAME_CLIENT_URL, databaseUrl = process.env.DATABASE_URL, logger = true, store,
+  clientUrl = process.env.GAME_CLIENT_URL,
+  additionalClientOrigins = process.env.GAME_ADDITIONAL_CLIENT_ORIGINS,
+  databaseUrl = process.env.DATABASE_URL, logger = true, store,
 }: ServerOptions = {}) {
   const app = Fastify({ logger, logController: new LogController({ disableRequestLogging: true }) })
   const client = clientUrl ? new URL(clientUrl) : undefined
+  const configuredOrigins = (additionalClientOrigins ?? '').split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean)
+  const clientOrigins = configuredOrigins.includes('*') ? '*' : configuredOrigins.map(origin => {
+      const url = new URL(origin)
+      if (url.protocol !== 'https:') throw new Error('GAME_ADDITIONAL_CLIENT_ORIGINS requires HTTPS origins')
+      return url.origin
+    })
+  if (client && Array.isArray(clientOrigins)) clientOrigins.push(client.origin)
   const roomStore = store ?? (databaseUrl ? createPostgresStore(databaseUrl, app.log) : undefined)
   const rooms = new Map<string, Room>()
 
-  if (client) {
+  if (clientOrigins.length) {
     app.register(fastifyCors, {
-      origin: [client.origin],
+      origin: clientOrigins,
       methods: ['GET', 'POST'],
       allowedHeaders: ['Authorization', 'Content-Type'],
     })
