@@ -45,17 +45,13 @@ export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost
   return cost === undefined ? harborText(name) : `${harborText(name)} · ${cost} 补给`
 }
 
-export function setHeroPortrait(element: HTMLElement, id?: string, fullFigure = false): void {
+export function setHeroPortrait(element: HTMLElement, id?: string): void {
   const illustration = id && heroIllustration(id)
   if (illustration) {
     element.dataset.portrait = id
-    element.dataset.illustrated = ''
     element.style.backgroundImage = `url("${illustration}")`
-    element.style.backgroundPosition = fullFigure ? 'center 38%' : 'center 28%'
-    element.style.backgroundSize = fullFigure ? 'cover' : '120% auto'
     return
   }
-  delete element.dataset.illustrated
   delete element.dataset.portrait
   element.style.backgroundImage = ''
 }

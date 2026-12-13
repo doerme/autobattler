@@ -2002,13 +2002,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     const description = document.createElement('span')
     description.className = 'hero-card-description'
     description.textContent = hero.description
-    const model = document.createElement('span')
-    model.className = 'hero-card-model'
-    model.setAttribute('aria-hidden', 'true')
-    const portrait = document.createElement('span')
-    portrait.className = 'hero-portrait'
-    setHeroPortrait(portrait, hero.id, true)
-    model.append(portrait)
+    setHeroPortrait(card, hero.id)
     const copy = document.createElement('span')
     copy.className = 'hero-card-copy'
     const vitals = document.createElement('span')
@@ -2024,7 +2018,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     copy.append(name, vitals, kind, description)
     const mark = icon('check')
     mark.classList.add('hero-selected')
-    card.append(model, copy, mark)
+    card.append(copy, mark)
     card.addEventListener('click', () => {
       heroPreview = hero.id
       render()

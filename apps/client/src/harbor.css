@@ -83,29 +83,6 @@ body {
 }
 .lobby-seat, .hero-seats li { background: #161e36e8; }
 .hero-selection { background: linear-gradient(180deg, #151e3899, #141b31f5 47%), var(--arena-art) center top / cover, #182239; }
-.hero-card { padding: 0; overflow: hidden; border-color: #627097; background: #19243b; }
-.hero-card-model {
-  position: relative;
-  min-height: 0;
-  align-self: stretch;
-  background: var(--hero-card-art) center / cover, #1a233e;
-  border-bottom: 1px solid #dcc89a53;
-}
-.hero-card-model::before { display: none; }
-.hero-card-model::after {
-  z-index: 2;
-  inset: 0;
-  width: auto;
-  aspect-ratio: auto;
-  translate: none;
-  border: 0;
-  border-radius: 0;
-  background: linear-gradient(0deg, #19243bb3, transparent 28%);
-  pointer-events: none;
-}
-.hero-card-model > .hero-portrait[data-illustrated] { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
-.hero-card-copy { padding: 10px 12px 14px; }
-.hero-selected { z-index: 3; }
 
 .shop { background: linear-gradient(120deg, #30284a, #1c2844 70%); }
 .shop[data-frozen] { background: linear-gradient(120deg, #284856, #1a3245 67%); }
@@ -170,10 +147,6 @@ body {
   .cover-copy h1 { font-size: clamp(50px, 12.5vw, 74px); }
   .home-arenas ul { gap: 6px; }
   .home-arenas li { padding: 7px; }
-}
-@media (max-width: 560px) {
-  .hero-card-model { align-self: center; border-bottom: 0; }
-  .hero-card-copy { padding: 8px; }
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
