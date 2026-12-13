@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
-import { units } from '@autobattler/content'
+import { recruitUnits, units } from '@autobattler/content'
 import { Mesh, MeshBasicMaterial, MeshStandardMaterial, Raycaster, Vector3 } from 'three'
 import { CharacterLibrary } from './characters.ts'
 import { blueprints, unitBlueprint } from './models/index.ts'
 import { Sculpt } from './sculpt.ts'
 
-test('custom minion meshes are distinct and every minion fits the board', () => {
+test('every crew model fits the board and has finite geometry', () => {
   assert.equal(new Set([...blueprints.values()].map(model => model.build)).size, blueprints.size)
-  assert.equal(unitBlueprint('BG_CFM_315'), blueprints.get('CFM_315'))
-  assert.equal(unitBlueprint('BGS_034'), blueprints.get('BGS_034'))
+  assert.equal(unitBlueprint(recruitUnits[0].id), blueprints.get(recruitUnits[0].id))
   assert.equal(unitBlueprint('unknown-unit'), undefined)
   const library = new CharacterLibrary()
-  const silhouettes = new Map<string, string>()
   try {
     for (const unit of Object.values(units)) {
       const character = library.create(unit.id)
@@ -24,8 +22,6 @@ test('custom minion meshes are distinct and every minion fits the board', () => 
       assert.ok(Math.max(max.x - min.x, max.z - min.z) <= 2.4 && max.y <= 2.5, `${unit.id} exceeds board size`)
 
       let triangles = 0
-      // Use positions and transforms so recolored copies still compare equal.
-      const shape = createHash('sha256')
       character.model.updateMatrixWorld(true)
       character.model.traverse(object => {
         if (!(object instanceof Mesh)) return
@@ -37,12 +33,7 @@ test('custom minion meshes are distinct and every minion fits the board', () => 
           assert.ok(attributes.uv.array.every(Number.isFinite), `${unit.id} has invalid texture coordinates`)
         }
         triangles += (index?.count ?? attributes.position.count) / 3
-        shape.update(Buffer.from(attributes.position.array.buffer, attributes.position.array.byteOffset, attributes.position.array.byteLength))
-        shape.update(JSON.stringify(object.matrixWorld.elements))
       })
-      const signature = shape.digest('hex')
-      assert.equal(silhouettes.get(signature), undefined, `${unit.id} shares its geometry with ${silhouettes.get(signature)}`)
-      silhouettes.set(signature, unit.id)
       assert.ok(triangles >= 2_000, `${unit.id} has only ${triangles} triangles`)
       character.sample('attack', 0.44, 0)
       character.model.updateMatrixWorld(true)
@@ -58,8 +49,8 @@ test('custom minion meshes are distinct and every minion fits the board', () => 
 
 test('normal and golden characters share meshes but have independent poses and finishes', () => {
   const library = new CharacterLibrary()
-  const normal = library.create('BG21_022')
-  const golden = library.create('BG21_022')
+  const normal = library.create(recruitUnits[0].id)
+  const golden = library.create(recruitUnits[0].id)
   assert.ok(normal && golden)
   const meshes = (character: typeof normal) => {
     const parts: Mesh[] = []

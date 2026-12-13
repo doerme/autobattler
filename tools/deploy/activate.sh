@@ -37,9 +37,8 @@ if [[ ! -f "$root/.env" ]]; then
   printf '%s\n' 'GAME_HOST=127.0.0.1' 'GAME_PORT=3001' > "$root/.env"
 fi
 ln -s "$root/.env" "$next/.env"
-legacy_content="$root/current/packages/content/src"
-if [[ -f "$legacy_content/season3-non-shop.json" ]]; then
-  (cd "$next" && corepack pnpm content:migrate --from-directory "$legacy_content")
+if node --env-file="$root/.env" -e 'process.exit(process.env.DATABASE_URL ? 0 : 1)'; then
+  (cd "$next" && corepack pnpm content:migrate)
 fi
 cat > "$unit_dir/autobattler.service" <<'UNIT'
 [Unit]

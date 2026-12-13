@@ -29,9 +29,7 @@ export const catalog = {
 
 export function assetHasRace(asset: PreviewActor, race: Race): boolean {
   if (asset.type === 'unit') return hasRace(asset, race)
-  const races = asset.requiredRaces ?? []
-  if (race === 'NONE') return races.length === 0
-  return race !== 'ALL' && races.includes(race)
+  return asset.race === race
 }
 
 type TargetModel = { unitId: string; golden?: boolean }
@@ -43,8 +41,8 @@ export type EffectPreview = { type: 'hero' }
 
 export const SOURCE = 'source'
 export const TARGET = 'target'
-export const practiceUnitId = 'BGS_034'
-export const arenaPracticeUnitId = 'BG_CFM_315'
+export const practiceUnitId = recruitUnits[0].id
+export const arenaPracticeUnitId = recruitUnits.find(unit => unit.voyage.role === 'rigger')!.id
 export const arenaSplashTargets = [{ id: 'splash-left', slot: 3 }, { id: 'splash-right', slot: 5 }] as const
 
 export const arenaDemos = { ambient: '环境全景', walk: '走动', attack: '普通攻击', aoe: '范围伤害', buff: '增益', summon: '队员登场' }
@@ -131,7 +129,11 @@ export function effectPreviews(asset: PreviewActor, golden: boolean): EffectPrev
   previewActions('onSpell', recruit?.onGem)
   if (recruit?.spellcraft) add('spellcraft', 'action')
   const battlecries = effectValue(recruit?.battlecryMultiplier, golden)
-  if (battlecries > 1) add('battlecryMultiplier', 'action', TARGET, undefined, { unitId: 'BG_CFM_315' }, `${battlecries} 次`)
+  if (battlecries > 1) add('battlecryMultiplier', 'action', TARGET, undefined, { unitId: arenaPracticeUnitId }, `${battlecries} 次`)
+  if (asset.voyage.role === 'rigger') {
+    add('combatStart', 'buff', TARGET, { attackGain: asset.voyage.strength }, { unitId: practiceUnitId })
+  }
+  if (asset.voyage.role === 'guard') add('onAttacked', 'action', SOURCE)
   for (const hook of recruit?.triggers ?? []) previewActions(recruitTriggers[hook.trigger] ?? 'onPlay', hook.action)
   previewActions('deathrattle', combat?.deathrattle)
   previewActions('aura', combat?.aura && { ...combat.aura, kind: 'buff' })

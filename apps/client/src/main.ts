@@ -1,4 +1,4 @@
-import { CONTENT_VERSION, economy, hasRace, heroRoster, season3Spells, units, unitTier } from '@autobattler/content'
+import { CONTENT_VERSION, crewRoleNames, economy, hasRace, heroRoster, tacticCards, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
   BOARD_SIZE, HAND_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
@@ -12,7 +12,7 @@ import { battleImpact, battleSides, heroesOnBoard, impactLoss, resolvedBattleBoa
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import { createGuide } from './guide'
 import { cardDesign, designName, harborHero as heroDefinition, harborText, unitPortrait } from './harbor-content'
-import { heroPowerIcon, heroPowerIconId, heroPowerPassiveLabel, setHeroPowerIcon } from './hero-power-icons'
+import { heroPowerIcon, setHeroPowerIcon } from './hero-power-icons'
 import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
 import type { DisplayStat, DisplayUnitStats, StatLayout } from './stat-display'
 import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './unit-effects'
@@ -81,8 +81,8 @@ const dom = {
   shop: element('shop'), tier: element('tier'), gold: element('gold-amount'),
   tavernUpgrade: element('tavern-upgrade'),
   reroll: element<HTMLButtonElement>('reroll'), rerollCost: element('reroll-cost'),
-  upgrade: element<HTMLButtonElement>('upgrade'), upgradeLabel: element('upgrade-label'), upgradeCost: element('upgrade-cost'),
-  freeze: element<HTMLButtonElement>('freeze'), freezeLabel: element('freeze-label'), shopItems: element('shop-items'), shopHint: element('shop-hint'),
+  shopItems: element('shop-items'), shopHint: element('shop-hint'),
+  voyageOrder: element('voyage-order'), voyageResult: element('voyage-result'),
   shopDetail: element<HTMLDialogElement>('shop-detail'), shopDetailTitle: element('shop-detail-title'),
   shopDetailArt: element('shop-detail-art'), shopDetailCopy: element('shop-detail-copy'),
   download: element<HTMLButtonElement>('download'),
@@ -615,14 +615,13 @@ function clearTavernUpgrade() {
 }
 
 function showTavernUpgrade(state: Snapshot, previous?: RoomState) {
-  if (!hasRecruitShop(state) || previous?.type !== 'Snapshot' || previous.you.seat !== state.you.seat ||
-      previous.phaseId !== state.phaseId) return
+  if (state.phase !== 'recruit' || previous?.type !== 'Snapshot' || previous.you.seat !== state.you.seat) return
   const tier = ownPlayer(state)?.tier
   const priorTier = ownPlayer(previous)?.tier
   if (tier === undefined || priorTier === undefined || tier <= priorTier) return
   clearTavernUpgrade()
   const label = document.createElement('span')
-  label.textContent = `招募所升至${tiers[tier - 1]}`
+  label.textContent = `解锁${tiers[tier - 1]}补给包`
   dom.tavernUpgrade.append(label)
   tavernUpgradeTimer = window.setTimeout(clearTavernUpgrade, 1550)
 }
@@ -676,7 +675,7 @@ function showRecruitFeedback(state: Snapshot, events: readonly UnitEffect[]) {
   let color: string | undefined
   for (const effect of events) {
     const look = effectLook(effect)
-    const name = heroDefinition(effect.heroId)?.name ?? (units[effect.unitId] ? designName(effect.unitId) : season3Spells[effect.unitId]?.name ?? names.get(effect.sourceId))
+    const name = heroDefinition(effect.heroId)?.name ?? (units[effect.unitId] ? designName(effect.unitId) : tacticCards[effect.unitId]?.name ?? names.get(effect.sourceId))
     const label = name ? `${effect.golden ? '金色' : ''}${name} · ${look.label}` : look.label
     const targets = effect.targets.flatMap(target => {
       const targetName = names.get(target.id)
@@ -858,10 +857,9 @@ function benchBattlecryTargets(state: Snapshot, unit: UnitView): readonly string
 
 function canAttachMagnetic(state: Snapshot, unit: UnitView, target: UnitView | null): boolean {
   if (!target || !unit.keywords.includes('magnetic')) return false
-  const isMechaDemon = /^BG25_807t[23]?$/.test(unit.unitId)
-  if (!isMechaDemon && !state.you.board.includes(null)) return false
+  if (!state.you.board.includes(null)) return false
   const host = units[target.unitId]
-  return hasRace(host, 'MECHANICAL') || (isMechaDemon && hasRace(host, 'DEMON'))
+  return hasRace(host, 'MECHANICAL')
 }
 
 function shopPlay(state: Snapshot, action: ShopPlacement): ShopPlay | undefined {
@@ -1040,7 +1038,7 @@ function unitStats(unit: UnitView, layout: StatLayout = 'compact', animate = tru
 }
 
 function unitMeta(unit: UnitDefinition, tier = unit.tier): string {
-  return [unitRaceLabel(unit), tiers[tier - 1], unit.buddy && '伙伴'].filter(Boolean).join(' · ')
+  return [unitRaceLabel(unit), crewRoleNames[unit.voyage.role], tiers[tier - 1], unit.buddy && '伙伴'].filter(Boolean).join(' · ')
 }
 
 function unitLabel(name: string, meta: string) {
@@ -1243,10 +1241,12 @@ function makePlayerRow(seat: number) {
   vitals.className = 'player-vital-values'
   const armor = document.createElement('span')
   armor.className = 'hero-armor'
-  vitals.append(health, armor)
+  const score = document.createElement('span')
+  score.className = 'player-score'
+  vitals.append(score, health, armor)
   vital.append(vitals, life)
   row.append(insignia, info, vital)
-  return { row, portrait, nameText, ownLabel, tier, health, healthNumber, armor, life, damage, hit: undefined as typeof playerImpact }
+  return { row, portrait, nameText, ownLabel, tier, score, health, healthNumber, armor, life, damage, hit: undefined as typeof playerImpact }
 }
 
 const playerRows = Array.from({ length: MAX_PLAYERS }, (_, seat) => makePlayerRow(seat))
@@ -1284,21 +1284,20 @@ function renderPlayers(state: Snapshot) {
     // Combat snapshots still carry the pre-battle health until the next phase.
     const impact = phase === 'combat' && playerImpact?.seat === player.seat ? playerImpact : undefined
     return { player, impact, armor: impact?.armor ?? player.armor, health: playerHealth.get(player.seat) ?? { value: player.health } }
-  }).sort((a, b) => Number(b.health.value > 0) - Number(a.health.value > 0)
-    || b.health.value + (b.armor ?? 0) - a.health.value - (a.armor ?? 0)
-    || (a.player.rank ?? 0) - (b.player.rank ?? 0) || a.player.seat - b.player.seat)
+  }).sort((a, b) => (a.player.rank ?? 0) - (b.player.rank ?? 0)
+    || (b.player.score ?? 0) - (a.player.score ?? 0) || a.player.seat - b.player.seat)
 
   const rows = standings.map(({ player, impact, health, armor }) => {
     const seat = playerRows[player.seat]
     const own = player.seat === you.seat
     const recruiting = phase === 'recruit' && player.kind === 'human'
     seat.row.classList.toggle('you', own)
-    seat.row.classList.toggle('eliminated', health.value === 0)
     seat.nameText.data = player.seat === HOST_SEAT ? '房主' : player.name
     seat.ownLabel.hidden = !own
     const status = recruiting ? (player.ready ? '已准备' : '招募中') : player.kind === 'ai' ? 'AI' : '真人'
     const hero = heroDefinition(player.heroId)
-    const standing = player.rank ? `第 ${player.rank} 名` : `${tiers[player.tier - 1]} · ${status}`
+    seat.score.textContent = `${player.score ?? 0} 分`
+    const standing = player.rank ? `第 ${player.rank} 名` : status
     const label = hero ? `${hero.name} · ${standing}` : standing
     seat.tier.textContent = label
     seat.tier.title = label
@@ -1307,7 +1306,7 @@ function renderPlayers(state: Snapshot) {
     if (!hero) seat.portrait.textContent = String(player.seat + 1)
     else seat.portrait.textContent = ''
     renderStatNumber(seat.healthNumber, health)
-    seat.health.setAttribute('aria-label', `${health.value} 生命`)
+    seat.health.setAttribute('aria-label', `${health.value} 船况`)
     renderArmor(seat.armor, armor, impact?.armorLost)
     const maxHealth = Math.max(playerMaxHealth.get(player.seat) ?? economy.startingHealth, health.value)
     playerMaxHealth.set(player.seat, maxHealth)
@@ -1328,12 +1327,14 @@ function renderPlayers(state: Snapshot) {
     return seat.row
   })
   reorderPlayerRows(rows)
-  dom.alive.textContent = `${standings.filter(({ health }) => health.value > 0).length} 人存活`
+  dom.alive.textContent = `${players.length} 支船队`
 }
 
 function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: UnitView | undefined, targets: ReadonlySet<string>,
   destination: number | undefined, magnetic: boolean) {
-  const recruiting = gameState()?.phase === 'recruit'
+  const state = gameState()
+  const recruiting = state?.phase === 'recruit'
+  const escort = recruiting && state.you.voyage?.contract?.kind === 'escort'
   dom.slots.hidden = !!scene && !recruiting
   if (dom.slots.hidden) {
     dom.slots.replaceChildren()
@@ -1346,7 +1347,9 @@ function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: Un
     button.className = 'slot board-seat'
     button.dataset.boardSlot = String(slot)
     const target = !!unit && targets.has(unit.id)
-    const position = `${slot + 1} 号位`
+    const rear = escort && slot >= BOARD_SIZE - 2
+    button.toggleAttribute('data-escort-berth', rear)
+    const position = `${slot + 1} 号${rear ? '后舱' : '位'}`
     button.disabled = !enabled || (placement ? !target : !!held && !!unit && !target)
     button.classList.toggle('occupied', !!unit)
     button.classList.toggle('golden', unit?.golden === true)
@@ -1548,8 +1551,11 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   if (passives.length) badges.id = `shop-passives-${offer.id}`
   const meta = document.createElement('p')
   meta.className = 'shop-card-meta'
-  meta.textContent = [unitMeta(definition), offer.ticket && '暗月奖券'].filter(Boolean).join(' · ')
-  identity.append(name, badges, meta)
+  meta.textContent = unitMeta(definition)
+  const bonus = document.createElement('p')
+  bonus.className = 'shop-pack'
+  bonus.textContent = offer.tacticId ? `附带战术牌 · ${tacticCards[offer.tacticId].name}` : `装入 ${offer.cargo ?? 0} 箱货物`
+  identity.append(name, badges, meta, bonus)
   const cover = unitCover(unit, unitStats(unit, 'cover'))
   const details = document.createElement('p')
   details.className = 'shop-card-details'
@@ -1591,11 +1597,11 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   const availability = state.you.shopActions?.[offer.id]
   const price = offer.cost ?? economy.buy
   const healthCost = offer.costType === 'health'
-  const currency = healthCost ? '生命' : '金币'
+  const currency = healthCost ? '生命' : '补给'
   const player = ownPlayer(state)
   const affordable = healthCost ? !!player && player.health + (player.armor ?? 0) > price : state.you.gold >= price
   const canBuy = availability?.canBuy ?? affordable
-  const cannotAfford = healthCost ? '生命不足' : '金币不足'
+  const cannotAfford = healthCost ? '生命不足' : '补给不足'
   const buy = document.createElement('button')
   buy.type = 'button'
   buy.className = 'quiet shop-buy'
@@ -1642,24 +1648,15 @@ function renderShop(state: Snapshot, enabled: boolean, targets: ReadonlySet<stri
     dom.shopItems.replaceChildren()
     return
   }
-  const { frozen, gold, shop, upgradeCost, refreshCost = economy.reroll } = state.you
+  const { gold, shop, refreshCost = economy.reroll } = state.you
   if (dom.shopDetail.open && (!landscapeRecruit.matches || !shop.some(offer => offer?.id === inspectedOffer))) dom.shopDetail.close()
   dom.tier.textContent = tiers[(ownPlayer(state)?.tier ?? 1) - 1]
   dom.gold.textContent = String(gold)
-  dom.upgradeLabel.textContent = upgradeCost === null ? '已满阶' : '升阶'
-  dom.upgradeCost.textContent = upgradeCost === null ? '' : String(upgradeCost)
-  dom.upgradeCost.hidden = upgradeCost === null
-  dom.upgrade.setAttribute('aria-label', upgradeCost === null ? '招募所已满阶' : `升阶 · ${upgradeCost} 金币`)
-  dom.upgrade.disabled = !enabled || !!placement || upgradeCost === null || gold < upgradeCost
   dom.rerollCost.textContent = String(refreshCost)
-  dom.reroll.setAttribute('aria-label', `刷新 · ${refreshCost} 金币`)
+  dom.reroll.setAttribute('aria-label', `请求补货 · ${refreshCost} 补给`)
   dom.reroll.disabled = !enabled || !!placement || gold < refreshCost
-  dom.freeze.disabled = !enabled || !!placement
-  dom.freezeLabel.textContent = frozen ? '解冻' : '冻结'
-  dom.freeze.setAttribute('aria-pressed', String(frozen))
-  dom.shop.toggleAttribute('data-frozen', frozen)
   const hint = shop.every(offer => !offer) ? '本轮队员已售罄'
-    : shop.every(offer => !offer || (offer.costType !== 'health' && gold < (offer.cost ?? economy.buy))) ? '金币不足' : ''
+    : shop.every(offer => !offer || (offer.costType !== 'health' && gold < (offer.cost ?? economy.buy))) ? '补给不足' : ''
   if (dom.shopHint.textContent !== hint) dom.shopHint.textContent = hint
   dom.shopHint.hidden = !hint
 
@@ -1730,7 +1727,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
     dom.choice.dataset.choiceId = choice.id
     pulseActionGuide(dom.choice)
     dom.choiceTitle.textContent = harborText(choice.title ?? (choice.kind === 'discover' ? '发现一名队员' : '选择一项'))
-    const choosingPower = choice.title === '选择英雄技能' || choice.title === '发现英雄技能'
+    const choosingPower = choice.title === '选择船长技能' || choice.title === '发现英雄技能'
     dom.choiceOptions.replaceChildren(...choice.options.map(option => {
       const button = document.createElement('button')
       button.type = 'button'
@@ -1748,7 +1745,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
           name.textContent = heroPowerLabel(hero)
           description.textContent = hero.description
           copy.append(name, description)
-          button.append(heroPowerIcon(hero.powerId, hero.kind === 'passive'), copy)
+          button.append(heroPowerIcon(hero.powerId, false), copy)
         } else button.textContent = harborText(option.label)
       }
       button.addEventListener('click', () => send({ type: 'ChooseOption', choiceId: choice.id, optionId: option.id }))
@@ -1820,9 +1817,9 @@ function renderSpells(spells: readonly HeldSpell[], enabled: boolean, recruiting
     name.textContent = harborText(spell.name)
     button.append(name)
     if (recruiting) {
-      const tier = season3Spells[spell.spellId]?.prizeTier
+      const tier = tacticCards[spell.spellId]?.tier
       const meta = document.createElement('small')
-      meta.textContent = tier === undefined ? '法术' : `法术 · ${tiers[tier - 1]}`
+      meta.textContent = tier === undefined ? '战术牌' : `战术牌 · ${tiers[tier - 1]}`
       button.append(meta)
     }
     const text = document.createElement('small')
@@ -1918,7 +1915,7 @@ function renderUnitPopover(unit: UnitView | undefined, enabled: boolean, canPlac
   if (hint && (wasHidden || hintChanged)) pulseActionGuide(dom.unitPopover)
   dom.unitAction.hidden = area === 'board'
   dom.unitAction.disabled = !enabled || !canPlace
-  dom.unitSell.textContent = `出售 · ${unit.sellValue ?? economy.sell} 金币`
+  dom.unitSell.textContent = `出售 · ${unit.sellValue ?? economy.sell} 补给`
   dom.unitSell.disabled = !enabled
   unitPopoverObserver.disconnect()
   unitPopoverObserver.observe(dom.unitPopover)
@@ -1977,7 +1974,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     name.textContent = hero.name
     const kind = document.createElement('span')
     kind.className = 'hero-card-kind'
-    kind.append(heroPowerIcon(hero.powerId, hero.kind === 'passive'), heroPowerLabel(hero))
+    kind.append(heroPowerIcon(hero.powerId, false), heroPowerLabel(hero))
     const description = document.createElement('span')
     description.className = 'hero-card-description'
     description.textContent = hero.description
@@ -2011,9 +2008,9 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     return [card]
   }))
   const candidate = heroDefinition(heroPreview)
-  dom.confirmHeroLabel.textContent = locked ? '已锁定' : candidate ? `锁定${candidate.name}` : '锁定英雄'
+  dom.confirmHeroLabel.textContent = locked ? '已锁定' : candidate ? `锁定${candidate.name}` : '锁定船长'
   const waiting = state.players.filter(player => !player.heroLocked).length
-  const status = locked ? (waiting ? `等待其余 ${waiting} 位玩家选择。` : '所有英雄已锁定，即将开始招募。') : '超时将自动锁定第一名候选。'
+  const status = locked ? (waiting ? `等待其余 ${waiting} 位玩家选择。` : '所有船长已锁定，即将开始招募。') : '超时将自动锁定第一名候选。'
   if (dom.heroStatus.textContent !== status) dom.heroStatus.textContent = status
   dom.heroSeats.replaceChildren(...state.players.map(player => {
     const item = document.createElement('li')
@@ -2064,8 +2061,8 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
   const name = harborText(power?.name ?? hero.powerName)
   hud.skill.title = name
-  const id = heroPowerIconId(hero.powerId, power?.name)
-  const passive = power ? power.passive === true : hero.kind === 'passive'
+  const id = hero.powerId
+  const passive = power?.passive === true
   const cost = passive ? undefined : power?.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
   const showAction = !!power && !passive
   const summaryIcon = hud.skill.querySelector<HTMLElement>('.hero-power-icon')!
@@ -2074,7 +2071,7 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   const summaryName = hud.skill.querySelector<HTMLElement>('.hero-power-summary-name')!
   const summaryStatus = hud.skill.querySelector<HTMLElement>('.hero-power-summary-status')!
   summaryName.textContent = showAction ? '说明' : name
-  summaryStatus.textContent = passive ? heroPowerPassiveLabel(id) : cost === undefined ? '' : `${cost} 金币`
+  summaryStatus.textContent = passive ? '常驻' : cost === undefined ? '' : `${cost} 补给`
   summaryStatus.hidden = showAction || !summaryStatus.textContent
   hud.description.textContent = harborText(power?.description ?? hero.description)
   return { id, name, cost }
@@ -2098,14 +2095,14 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
     if (power.used) status = '技能已用'
     else if (powerTarget) status = '取消选择目标'
     else if (available) status = power.targetIds.length ? '选择目标' : '使用技能'
-    else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '金币不足'
+    else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '补给不足'
     button.dataset.state = powerTarget ? 'targeting' : available ? 'ready' : 'unavailable'
     setHeroPowerIcon(buttonIcon, id, false)
     dom.heroActionName.textContent = name
     dom.heroActionStatus.textContent = status
     dom.heroActionCost.hidden = cost === undefined
     dom.heroActionPrice.textContent = cost === undefined ? '' : String(cost)
-    button.setAttribute('aria-label', cost === undefined ? `${name}，${status}` : `${name}，${status}，${cost} 金币`)
+    button.setAttribute('aria-label', cost === undefined ? `${name}，${status}` : `${name}，${status}，${cost} 补给`)
   } else delete button.dataset.state
   if (!button.hidden && power?.targetIds.length) {
     button.setAttribute('aria-expanded', String(!!powerTarget))
@@ -2181,38 +2178,40 @@ function renderBuddy(state: Snapshot, enabled: boolean) {
   dom.buddyControl.hidden = !buddy || !unit
   if (!buddy || !unit) return
   const taken = buddy.count >= 2
-  const count = buddy.count + 1
   const buddyLabel = designName(unit.id)
   dom.buddyName.textContent = buddyLabel
   dom.buddyDescription.replaceChildren(unitMeta(unit), definitionStats(unit), cardDesign(unit.id)?.normal.rules ?? harborText(unit.text))
   dom.buyBuddy.disabled = taken || !enabled || !buddy.canBuy || !!placement
-  dom.buyBuddy.textContent = taken ? '伙伴已领取' : `购买伙伴${count === 2 ? ' ×2' : ''} · ${buddy.cost} 金币`
-  dom.buyBuddy.setAttribute('aria-label', taken ? `${buddyLabel} · 伙伴已领取` : `购买${buddyLabel} ×${count} · ${buddy.cost} 金币`)
+  dom.buyBuddy.textContent = taken ? '伙伴已领取' : buddy.canBuy ? '领取伙伴' : '完成两份合约后可领取'
+  dom.buyBuddy.setAttribute('aria-label', `${buddyLabel} · ${dom.buyBuddy.textContent}`)
 }
 
 function renderTurn(state: Snapshot) {
   const player = ownPlayer(state)
-  const liveHumans = state.players.filter(other => other.kind === 'human' && other.rank === null)
-  const stillIn = player?.kind === 'human' && player.rank === null
-  const canAdvance = player?.kind === 'human' && player.rank !== null && state.you.seat === HOST_SEAT && !liveHumans.length
-  const waiting = liveHumans.filter(other => !other.ready).length
-  dom.ready.hidden = state.phase !== 'recruit' || (!stillIn && !canAdvance)
-  dom.ready.disabled = !canInteract() || !!state.you.choice || (player?.ready === true && !canAdvance)
-  dom.readyLabel.textContent = canAdvance ? '开始下一场' : player?.ready ? '已结束招募' : '结束招募'
+  const waiting = state.players.filter(other => other.kind === 'human' && !other.ready).length
+  dom.ready.hidden = state.phase !== 'recruit'
+  dom.ready.disabled = !canInteract() || !!state.you.choice || player?.ready === true
+  dom.readyLabel.textContent = player?.ready ? '已准备出航' : '出航'
   dom.round.textContent = state.phase === 'combat' ? String(state.round) : String(state.round).padStart(2, '0')
-  dom.phase.textContent = state.phase === 'finished' ? '对局结算' : state.phase === 'combat' ? '战斗阶段' : '招募阶段'
+  dom.phase.textContent = state.phase === 'finished' ? '航程结算' : state.phase === 'combat' ? '航线交战' : '出航准备'
   dom.matchBar.dataset.phase = state.phase
 
   let hint: string
   if (state.phase === 'finished') hint = player?.rank === 1 ? '夺得冠军' : player?.rank ? `本局获得第 ${player.rank} 名` : '本局结束'
-  else if (state.phase === 'combat') hint = player?.rank ? '你已淘汰，仍可观看余下战斗。' : '战斗结束后自动进入下一回合。'
-  else if (canAdvance) hint = '场上只剩 AI，你可以开始下一场战斗。'
-  else if (!stillIn) hint = '你已淘汰，仍可观看余下战斗。'
-  else if (state.you.choice) hint = '请完成当前选择，再继续招募。'
-  else if (player.ready) hint = waiting ? `阵容已锁定，等待其余 ${waiting} 位真人结束招募。` : '阵容已锁定，等待开战。'
+  else if (state.phase === 'combat') hint = '返航后按幸存队员结算合约。'
+  else if (state.you.choice) hint = '先选择本轮航运合约。'
+  else if (player?.ready) hint = waiting ? `船队已就绪，等待其余 ${waiting} 位真人准备。` : '船队已就绪。'
   else hint = ''
   if (dom.hint.textContent !== hint) dom.hint.textContent = hint
   dom.hint.hidden = !hint
+
+  const voyage = state.you.voyage
+  const contract = voyage?.contract
+  dom.voyageOrder.hidden = !contract || state.phase === 'finished'
+  if (contract) dom.voyageOrder.textContent = `${contract.name} · 货舱 ${voyage.cargo} 箱。 ${contract.description}`
+  const last = voyage?.last
+  dom.voyageResult.hidden = !last
+  if (last) dom.voyageResult.textContent = `第 ${last.round} 轮 · ${last.name}${last.completed ? '完成' : '未完成'} · 交货 ${last.delivered} 箱 · +${last.points} 分${last.reward ? ' · ' + last.reward : ''}`
 }
 
 function renderBattle(state: Snapshot) {
@@ -2341,7 +2340,7 @@ function render() {
   document.body.classList.toggle('recruiting', state?.phase === 'recruit')
   const utilityHost = inMatch ? dom.matchUtilities : dom.mastheadActions
   if (dom.help.parentElement !== utilityHost) utilityHost.append(dom.connection, dom.help)
-  dom.mastheadSection.textContent = !dom.lobby.hidden ? '对局大厅' : selecting ? '选择英雄' : '港口大厅'
+  dom.mastheadSection.textContent = !dom.lobby.hidden ? '对局大厅' : selecting ? '选择船长' : '港口大厅'
   dom.createRoom.disabled = dom.newRoom.disabled = !!roomRequest
   dom.createLabel.textContent = roomRequest === 'create' ? '正在创建' : '创建房间'
   dom.newRoom.hidden = state?.phase !== 'finished'
@@ -2469,8 +2468,6 @@ dom.unitSell.addEventListener('click', () => {
   if (selection && canRecruit()) send({ type: 'SellUnit', unitId: selection.id })
 })
 dom.reroll.addEventListener('click', () => send({ type: 'RerollShop' }))
-dom.upgrade.addEventListener('click', () => send({ type: 'UpgradeTavern' }))
-dom.freeze.addEventListener('click', () => send({ type: 'SetShopFrozen', frozen: !(gameState()?.you.frozen ?? false) }))
 dom.speed.addEventListener('click', () => {
   speed = speed === 1 ? 2 : 1
   dom.speed.textContent = `${speed}×`

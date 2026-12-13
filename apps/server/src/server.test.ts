@@ -94,10 +94,22 @@ async function lockHero(socket: WebSocket, selection: Snapshot, heroId = selecti
 
 async function startMatch(socket: WebSocket, session: Session) {
   await lockHero(socket, await openHeroSelection(socket, session))
+  return chooseRoute(socket, session)
+}
+
+async function chooseRoute(socket: WebSocket, session: Session, option = 0) {
   const match = await join(socket, session)
   assert.equal(match.type, 'Snapshot')
   assert.equal(match.phase, 'recruit')
-  return match
+  const choice = match.you.choice
+  assert.ok(choice)
+  assert.equal((await issue(socket, 'choose-route', {
+    type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[option].id,
+  }, match.phaseId)).accepted, true)
+  const selected = await join(socket, session)
+  assert.equal(selected.type, 'Snapshot')
+  assert.ok(selected.you.voyage?.contract)
+  return selected
 }
 
 async function createInvite(socket: WebSocket, seat: number, commandId: string): Promise<Invite> {
@@ -219,9 +231,9 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   assert.equal(snapshot.players.length, MAX_PLAYERS)
   assert.equal(snapshot.deadline, null)
   assert.ok(snapshot.you.shop.some(Boolean))
-  assert.equal(snapshot.activeRaces?.length, 5)
+  assert.equal(snapshot.activeRaces.length, 10)
   assert.ok(snapshot.you.buddy)
-  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['armor', 'health', 'heroId', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
+  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'heroId', 'kind', 'name', 'rank', 'ready', 'score', 'seat', 'tier'])
 })
 
 test('serializes duplicate purchases, rejects stale phases, and archives the seat 0 battle', { timeout: 10_000 }, async t => {
@@ -332,7 +344,7 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.ok(stored?.state && 'seats' in stored)
   assert.equal(stored.state.arenaId, initial.arenaId)
   assert.ok(!JSON.stringify(stored).includes(session.token))
-  assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'ready'])
+  assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'choose-route', 'ready'])
   await original.stop()
 
   stored.state.deadline = Date.now() - 1
@@ -492,10 +504,10 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   assert.equal(guestBeforeLock.players[HOST_SEAT].heroId, undefined)
   assert.deepEqual(guestBeforeLock.you.heroSelection, guestSelection.you.heroSelection)
   await lockHero(guestSocket, guestSelection, guestOptions[2])
-  const hostMatch = await join(hostSocket, host)
+  const hostMatch = await chooseRoute(hostSocket, host)
   assert.equal(hostMatch.type, 'Snapshot')
   assert.equal(hostMatch.phase, 'recruit')
-  const guestMatch = await join(guestSocket, guest)
+  const guestMatch = await chooseRoute(guestSocket, guest, 1)
   assert.equal(guestMatch.type, 'Snapshot')
   assert.equal(guestMatch.phase, 'recruit')
   assert.equal(hostMatch.arenaId, hostSelection.arenaId)

@@ -1,4 +1,4 @@
-import { season3Rewards, season3Spells, units } from '@autobattler/content'
+import { tacticCards, units } from '@autobattler/content'
 import type { UnitEffect } from '@autobattler/protocol'
 import { cardDesign, harborHero, harborText } from './harbor-content'
 import { keywordNames } from './unit-passives'
@@ -24,7 +24,7 @@ export type EffectLook = { color: string; pattern: EffectPattern }
 const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]> = {
   battlecry: ['战吼', 'gold'],
   deathrattle: ['亡语', 'violet'],
-  combatStart: ['开战吐息', 'fire'],
+  combatStart: ['出航整备', 'steel'],
   onSummon: ['友方登场时', 'green'],
   onDamage: ['受伤时', 'ice'],
   onAllyDeath: ['友方阵亡', 'violet'],
@@ -51,7 +51,7 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   avenge: ['复仇', 'violet'],
   frenzy: ['暴怒', 'fire'],
   onAttack: ['攻击时', 'slash'],
-  onAttacked: ['被攻击时', 'shield'],
+  onAttacked: ['护卫迎击', 'shield'],
   afterAttack: ['攻击后', 'slash'],
   onReborn: ['复生后', 'mint'],
   spellcraft: ['塑造法术', 'ice'],
@@ -68,7 +68,7 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
 export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   const [label, palette] = triggers[effect.trigger]
   const look = palettes[palette]
-  const namedEffect = season3Rewards[effect.unitId] ?? season3Spells[effect.unitId]
+  const namedEffect = tacticCards[effect.unitId]
   if (namedEffect) return { ...look, label: harborText(namedEffect.name) }
   if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: harborHero(effect.heroId)?.powerName ?? label }
   if (effect.trigger === 'onShieldLost' && effect.targets.some(target => target.keywords?.includes('shield'))) {
@@ -78,7 +78,6 @@ export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   if (effect.trigger === 'windfury' && effect.golden && definition?.goldenKeywords?.includes('megaWindfury')) {
     return { ...look, label: '超级风怒' }
   }
-  if (effect.outcome === 'damage' && effect.unitId === 'BGS_002') return { color: '#d896ff', pattern: 'bolt', label }
   if (effect.trigger === 'battlecry' || effect.trigger === 'deathrattle') {
     return { ...look, label: cardDesign(effect.unitId)?.skill || label }
   }

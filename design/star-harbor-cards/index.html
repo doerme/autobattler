@@ -20,14 +20,9 @@
   </header>
   <main class="shell">
     <div class="toolbar">
-      <label>来源<select id="source"><option value="">全部来源</option><option value="shop">商店</option><option value="buddy">伙伴</option><option value="token">衍生物</option></select></label>
+      <label>来源<select id="source"><option value="">全部来源</option><option value="shop">补给包</option><option value="buddy">伙伴</option><option value="token">临时队员与装备</option></select></label>
       <label>种族<select id="race"><option value="">全部种族</option></select></label>
       <label class="search-field">队员名称<input id="search" type="search" placeholder="搜索名称" autocomplete="off"></label>
-      <fieldset class="quality">
-        <legend>品质</legend>
-        <label><input type="radio" name="quality" value="normal" checked><span>普通</span></label>
-        <label><input type="radio" name="quality" value="gold"><span>金色</span></label>
-      </fieldset>
     </div>
     <p class="results" id="results" role="status"></p>
     <div class="cards" id="cards"></div>
@@ -42,8 +37,8 @@
     <article class="card">
       <div class="card-shell">
         <div class="art card-stat-cover">
-          <img loading="lazy" decoding="async" alt="">
-          <span class="art-unavailable" hidden>立绘无法载入</span>
+          <span class="crew-emblem" data-field="emblem" aria-hidden="true"></span>
+          <img data-field="portrait" alt="" loading="lazy" hidden>
           <div class="card-bands"><div class="tribes" data-field="races"></div><span class="tier" data-field="tier"></span></div>
           <dl class="card-stats" data-stat-layout="cover">
             <div class="card-stat card-stat--attack" data-stat="attack">
@@ -67,8 +62,6 @@
           <p class="origin" data-field="origin"></p>
           <p class="skill" data-field="skill"></p>
           <p class="rules" data-field="rules"></p>
-          <p class="origin" data-field="example" hidden></p>
-          <p class="intro" data-field="intro"></p>
         </div>
       </div>
     </article>

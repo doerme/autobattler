@@ -17,6 +17,9 @@ export default defineConfig(({ mode }) => {
     build: {
       rolldownOptions: {
         output: {
+          assetFileNames: ({ originalFileNames }) => originalFileNames.some(
+            name => /(?:^|[\\/])(?:star-harbor-cards[\\/]portraits|harbor[\\/]heroes)[\\/]/.test(name),
+          ) ? 'assets/portrait-[hash][extname]' : 'assets/[name]-[hash][extname]',
           codeSplitting: {
             groups: [
               { name: 'game-content', test: /[\\/]packages[\\/]content[\\/]src[\\/]/, priority: 3 },

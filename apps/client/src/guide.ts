@@ -1,43 +1,42 @@
-import { minionRaces, units } from '@autobattler/content'
+import { hasRace, minionRaces, recruitUnits } from '@autobattler/content'
 import type { MinionRace } from '@autobattler/content'
 import { HOST_SEAT } from '@autobattler/protocol'
 import type { Command, LobbyCommand, LobbySnapshot, Snapshot } from '@autobattler/protocol'
 import { unitPortrait } from './harbor-content'
 import { raceNames, unitCardText, unitName } from './presentation'
 
-const races: Record<MinionRace, { example: string; style: string; tip: string }> = {
-  BEAST: { example: 'BG_EX1_531', style: '靠亡语带来增援，也能在同伴阵亡后成长。', tip: '让亡语能带来增援的队员先出手，给增援留空位，把靠阵亡成长的队员放在后面。' },
-  DEMON: { example: 'BG24_009', style: '吞食招募所里的队员来获得属性，部分效果会消耗英雄生命。', tip: '先看清卡牌扣的是金币还是生命。能强化招募所的队员，也能让吞食效果获得更多属性。' },
-  DRAGON: { example: 'BGS_019', style: '用战斗开始效果和持续增益成长，不少效果会随己方龙裔数量提升。', tip: '搭配能强化其他龙裔的队员。留意「战斗开始时」与「回合结束时」的触发时机。' },
-  ELEMENTAL: { example: 'BGS_120', style: '反复买卖与上场，触发其他元灵的成长效果，有些元灵还能让刷新变便宜。', tip: '先上能因元灵上场而成长的队员，再打出其他元灵。' },
-  MECHANICAL: { example: 'BGS_071', style: '用圣盾抵挡伤害，靠机偶增援恢复圣盾，也能利用磁力合体。', tip: '让能重新获得圣盾的机偶先出手，再靠其他队员的亡语让机偶登场。普通磁力合体需要留一个空位。' },
-  MURLOC: { example: 'BG_BT_010', style: '通过战吼强化一整排贝民，后期还可以用剧毒对付高生命敌人。', tip: '先摆好受益的贝民，再上场触发群体战吼。剧毒需要实际造成伤害，圣盾可挡住这一击。' },
-  NAGA: { example: 'BG23_009', style: '塑造法术提供临时强化，部分潮鳞能把增益留下，或在施法时成长。', tip: '每轮检查待命区里的临时法术，在结束招募前选好目标并施放。' },
-  PIRATE: { example: 'BGS_049', style: '擅长买卖赚取金币，也有队员会在攻击或上场时互相强化。', tip: '先看队员的出售收益，再决定要腾哪个位置。额外金币可以用来补队员或升阶。' },
-  QUILBOAR: { example: 'BG20_100', style: '生成并施放「赤晶」，给队员永久增加攻击和生命。', tip: '把赤晶用在打算长期保留的队员身上，或交给能从赤晶获得额外收益的晶角。' },
-  UNDEAD: { example: 'BG25_008', style: '复生让队员再战一次，也能和亡语、阵亡成长相配合。', tip: '留心哪些增益能跨回合保留，并为亡语带来的增援和复生队员留出位置。' },
+const races: Record<MinionRace, { style: string; tip: string }> = {
+  BEAST: { style: '拂树湾船队擅长运货、侦察和修理。', tip: '让驮手靠近护卫，修补工存活到返港才能修船。' },
+  DEMON: { style: '赭岩渡船队靠账房和缆工调度补给。', tip: '账房返航后会追加补给，留意他面前的对位。' },
+  DRAGON: { style: '双翼坡船队擅长争取先手和整备帆索。', tip: '引航员叠加先航值，把缆工放到两名队员中间。' },
+  ELEMENTAL: { style: '回响坞船队可以在同一阵形兼顾整备、运货和修船。', tip: '让调律员贴邻最需要攻击增益的队员。' },
+  MECHANICAL: { style: '铆灯城船队擅长修船和保护货舱。', tip: '使用护船员挡在维修工旁，留下维修人手返港。' },
+  MURLOC: { style: '浅沙埠船队擅长增加交货上限。', tip: '浮筒搬运工存活后能多卸货，记得在出航前买到足够货箱。' },
+  NAGA: { style: '沉弦湾船队由测汐、修补和护卫配合。', tip: '同一艘船的瞭望值相加，测汐员能帮助队伍先出手。' },
+  PIRATE: { style: '盘风台船队适合快速补给和主动突击。', tip: '先让货商积累补给，再为前哨添置战术牌。' },
+  QUILBOAR: { style: '赤晶关船队擅长护航和整备。', tip: '在第 6、7 号舱位安排耐久较高的队员完成护送。' },
+  UNDEAD: { style: '长灯岸船队靠灯号交接维持补给和货运。', tip: '冷灯接力队员要活着返港才能多交货。' },
 }
 
 const steps = [
-  { id: 'hero', title: '锁定英雄', hint: '选一名候选英雄，查看技能后点「锁定英雄」。已进入招募时，可留到下局练习。' },
-  { id: 'buy', title: '购买队员', hint: '在招募所点「购买」，把一名队员放入待命区。' },
-  { id: 'play', title: '派队员上场', hint: '把待命区队员拖到空位，或点选队员后选择空位。' },
-  { id: 'move', title: '调整站位', hint: '把已上阵的队员拖到另一个站位。点击队员可查看详情。' },
-  { id: 'freeze', title: '冻结招募所', hint: '点「冻结」保留剩下的队员，下轮仍可招募。再点一次可解冻。' },
-  { id: 'ready', title: '结束招募', hint: '检查上场阵容，点「结束招募」，进入自动战斗。' },
-  { id: 'upgrade', title: '提升招募所阶数', hint: '攒够本轮金币后点「升阶」，解锁更高阶的队员。' },
-  { id: 'refresh', title: '刷新招募所', hint: '点「刷新」，更换招募所提供的队员。' },
+  { id: 'hero', title: '锁定船长', hint: '查看候选的技能，选择一名船长。' },
+  { id: 'contract', title: '选择航运合约', hint: '查看交货和护送目标，选定本轮合约。' },
+  { id: 'buy', title: '购买补给包', hint: '点「购买」，同时取得队员及货箱或战术牌。' },
+  { id: 'play', title: '派队员上船', hint: '把待命队员拖到空舱位，或点选队员后选择空位。' },
+  { id: 'move', title: '调整舱位', hint: '把已上阵的队员拖到另一个舱位。' },
+  { id: 'ready', title: '出航', hint: '确认阵容和合约，点「出航」。' },
+  { id: 'refresh', title: '请求补货', hint: '花 2 点补给更换当前补给包。' },
 ] as const
 
 type Step = (typeof steps)[number]['id']
 type PracticeHint = { text: string; target?: string }
 
 const commandSteps: Partial<Record<(Command | LobbyCommand)['type'], readonly Step[]>> = {
-  ChooseHero: ['hero'], BuyUnit: ['buy'], BuyAndPlayUnit: ['buy', 'play'], PlayUnit: ['play'], MoveUnit: ['move'],
-  SetShopFrozen: ['freeze'], Ready: ['ready'], UpgradeTavern: ['upgrade'], RerollShop: ['refresh'],
+  ChooseHero: ['hero'], ChooseOption: ['contract'], BuyUnit: ['buy'], BuyAndPlayUnit: ['buy', 'play'], PlayUnit: ['play'], MoveUnit: ['move'],
+  Ready: ['ready'], RerollShop: ['refresh'],
 }
 
-const storageKey = 'star-harbor-guide-v1'
+const storageKey = 'star-harbor-voyage-guide-v1'
 
 function readPractice(): { enabled: boolean; completed: Set<Step> } {
   try {
@@ -146,7 +145,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
   function selectRace(race: MinionRace) {
     selectedRace = race
     const lesson = races[race]
-    const unit = units[lesson.example]
+    const unit = recruitUnits.find(entry => hasRace(entry, race))!
     const portrait = unitPortrait(unit.id)
     raceDetail.dataset.race = race
     raceTitle.textContent = raceNames[race]
@@ -192,7 +191,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
   }
 
   function record(command: Command | LobbyCommand) {
-    if (!practice.enabled || (command.type === 'SetShopFrozen' && !command.frozen)) return
+    if (!practice.enabled) return
     const ids = commandSteps[command.type]
     if (ids) complete(ids)
   }
@@ -207,14 +206,14 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
       return { text: '准备好后点「开始对局」。', target: '#start:enabled' }
     }
     if (state.phase === 'heroSelect') return state.you.heroSelection?.selectedId
-      ? { text: '英雄已锁定，等待招募开始。' }
-      : { text: '选一名候选英雄，查看技能后点「锁定英雄」。', target: '#confirm-hero:enabled, .hero-cards:not(:has([aria-pressed="true"])) .hero-card:enabled' }
+      ? { text: '船长已锁定，等待招募开始。' }
+      : { text: '选一名候选船长，查看技能后点「锁定船长」。', target: '#confirm-hero:enabled, .hero-cards:not(:has([aria-pressed="true"])) .hero-card:enabled' }
     if (state.phase === 'finished') return { text: '本局已结束，可在下一局继续练习。' }
     const player = state.players.find(({ seat }) => seat === state.you.seat)
     if (player?.rank) return { text: '你已出局，可在下一局继续练习。' }
     if (state.phase === 'combat') return { text: '队员会自动交战。战斗结束后继续练习。' }
-    if (state.you.choice) return { text: '先完成当前选择，再继续练习。' }
-    if (!canRecruit) return { text: player?.ready ? '阵容已锁定，等待开战。' : '可以操作时继续练习。' }
+    if (state.you.choice) return { text: '选择交货或护送合约。', target: '#choice-options button:enabled' }
+    if (!canRecruit) return { text: player?.ready ? '船队已就绪，等待出航。' : '可以操作时继续练习。' }
 
     const ready = '#ready:enabled'
     if (document.querySelector('#placement[data-targeting]:not([hidden]), #hero-power-targets:not([hidden])')) {
@@ -231,9 +230,8 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
     const available: Partial<Record<Step, string>> = {
       buy: hasBenchUnit && !practice.completed.has('play') ? undefined : '#shop-items .shop-buy:enabled', play,
       move: document.querySelector(moveFrom) ? '#slots .board-seat:enabled:not([aria-pressed="true"])' : board,
-      freeze: state.you.frozen || !state.you.shop.some(Boolean) ? undefined : '#freeze:enabled',
       ready: hasBoardUnit && state.round === 1 ? ready : undefined,
-      upgrade: '#upgrade:enabled', refresh: '#reroll:enabled',
+      refresh: '#reroll:enabled',
     }
     for (const { id, hint } of steps) {
       const target = available[id]
@@ -243,7 +241,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
       }
     }
     if (!practice.completed.has('ready') && hasBoardUnit) return { text: steps[5].hint, target: ready }
-    return { text: '可以继续补强阵容。准备好后结束招募，下一轮接着练习。', target: ready }
+    return { text: '可以继续补强阵容。准备好后出航，下一轮接着练习。', target: ready }
   }
 
   function sync(state: LobbySnapshot | Snapshot | undefined, coachHost: HTMLElement | undefined, canRecruit: boolean, roomAvailable: boolean) {

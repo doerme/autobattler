@@ -77,8 +77,7 @@ button:disabled { opacity: .53; cursor: default; }
 }
 .card.is-gold { --rim: #b59153; --paper: #282528; }
 .art { position: relative; aspect-ratio: 4 / 5; background: #26354a; border-bottom: 1px solid var(--rim); border-radius: 6px 6px 0 0; }
-.art img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }
-.art-unavailable { position: absolute; inset: 0; display: grid; place-items: center; }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .card-bands {
   position: absolute;
   inset: 6px 6px auto;
@@ -117,4 +116,18 @@ button:disabled { opacity: .53; cursor: default; }
   .card-text { padding-inline: 7px; }
   .rules { font-size: 12px; }
   .masthead { padding-block: 19px 23px; }
+}
+.crew-emblem {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 100px;
+  border: 1px solid #d7ba85;
+  border-radius: 8px 8px 36px 36px;
+  background: #172439;
+  color: #f0d19a;
+  font-size: 34px;
 }

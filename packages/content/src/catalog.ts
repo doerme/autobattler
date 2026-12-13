@@ -1,72 +1,79 @@
-import { keywordSchema, minionRaces } from '@autobattler/protocol'
+import { minionRaces } from '@autobattler/protocol'
 import { z } from 'zod'
 
-export const CONTENT_VERSION = '26.0.4.173781'
+export const CONTENT_VERSION = 'star-harbor-voyage-1'
+export const crewRoles = ['carrier', 'guard', 'repair', 'lookout', 'striker', 'rigger', 'purser'] as const
+export type CrewRole = (typeof crewRoles)[number]
 
 const id = z.string().min(1)
 const count = z.number().int().nonnegative()
-const tierCosts = z.array(count).length(6)
+const positive = z.number().int().positive()
 const minionRace = z.enum(minionRaces)
 const race = z.enum(['NONE', 'ALL', ...minionRaces])
+const port = z.enum(['NONE', ...minionRaces])
+const tier = positive.max(6)
 const named = z.object({ id, name: z.string() })
-const card = named.extend({ text: z.string() })
+const described = named.extend({ text: z.string() })
+const voyageRole = z.strictObject({ role: z.enum(crewRoles), strength: positive })
 
-// Preserve card metadata and the effect definitions consumed by the rules engine.
-const unit = card.loose().extend({
-  tier: count, attack: count, health: count, race,
-  races: z.array(race).optional(), requiredRaces: z.array(minionRace).optional(), poolRaces: z.array(minionRace).optional(),
-  goldenAttack: count.optional(), goldenHealth: count.optional(), goldenTier: count.optional(), goldenText: z.string().optional(),
-  keywords: z.array(keywordSchema).optional(), goldenKeywords: z.array(keywordSchema).optional(),
-  nativeGolden: z.literal(true).optional(), buddy: z.literal(true).optional(), attachment: z.literal(true).optional(),
-  legendary: z.literal(true).optional(), prizeTier: count.optional(), manaCost: count.optional(), dbfId: count.optional(),
-  recruitEffects: z.unknown().optional(), combatEffects: z.unknown().optional(),
+const unit = described.extend({
+  tier, attack: positive, health: positive, race, races: z.array(minionRace).optional(),
+  voyage: voyageRole, buddy: z.literal(true).optional(), attachment: z.literal(true).optional(),
 })
-const power = z.looseObject({ powerId: id, powerName: z.string(), description: z.string() })
-const passivePower = power.extend({ kind: z.literal('passive') })
-const activePower = power.extend({ kind: z.literal('active'), cost: count, target: z.enum(['none', 'board', 'shop', 'owned', 'any']) })
-const heroFields = {
-  ...named.shape, health: count, armor: count, buddyId: id, highRankArmor: count.optional(), unlockTier: count.optional(),
-  requiredRaces: z.array(minionRace).optional(), excludedRaces: z.array(minionRace).optional(),
-}
-const hero = z.discriminatedUnion('kind', [passivePower.extend(heroFields), activePower.extend(heroFields)])
+
+const amountAction = z.strictObject({
+  kind: z.enum(['cargo', 'repair', 'attack', 'health', 'supply']), amount: positive,
+})
+const tacticAction = z.union([
+  amountAction,
+  z.strictObject({ kind: z.literal('dispatch'), race: port }),
+  z.strictObject({ kind: z.literal('equip'), unitId: id }),
+])
+const tactic = described.extend({ tier, race: port, action: tacticAction })
+const hero = named.extend({
+  health: positive, armor: count, race: port, buddyId: id, powerId: id, powerName: z.string(),
+  description: z.string(), kind: z.literal('active'), cost: positive, target: z.enum(['none', 'board']),
+  voyage: amountAction,
+})
+const contract = described.extend({
+  kind: z.enum(['delivery', 'escort']), goal: positive, points: positive,
+  races: z.tuple([minionRace, minionRace]),
+})
+const reward = described.extend({
+  contractKind: z.enum(['delivery', 'escort']), tier, action: tacticAction,
+})
 
 const catalog = z.strictObject({
   version: z.literal(CONTENT_VERSION),
-  recruits: z.array(unit).nonempty(),
-  heroes: z.array(hero).nonempty(),
-  buddies: z.array(unit).nonempty(),
-  tokens: z.array(unit).nonempty(),
-  spells: z.array(card.loose().extend({
-    prizeTier: count.optional(), action: z.unknown().optional(), target: z.unknown().optional(), spellcraft: z.boolean().optional(),
-  })).nonempty(),
-  heroPowers: z.array(z.discriminatedUnion('kind', [passivePower, activePower])),
-  quests: z.array(card.loose().extend({ goal: count })).nonempty(),
-  rewards: z.array(card.loose().extend({ difficulty: count, availability: count.optional() })).nonempty(),
-  buddyRules: z.looseObject({
-    initialCosts: tierCosts, resetCosts: tierCosts, winOrTieDiscount: count, lossDiscount: count,
-    sharedDiscovery: z.looseObject({ excludedBuddyIds: z.array(id) }),
-  }),
-  copiesByTier: z.array(count).length(6),
-  upgradeCosts: z.array(count).length(5),
-  undeadCreation: z.looseObject({ primary: z.array(id), secondary: z.array(id), festergutExcluded: z.array(id) }),
+  recruits: z.array(unit).length(192),
+  heroes: z.array(hero).length(92),
+  buddies: z.array(unit).length(92),
+  tokens: z.array(unit).length(67),
+  spells: z.array(tactic).length(97),
+  quests: z.array(contract).length(14),
+  rewards: z.array(reward).length(32),
 })
 
 export type ContentCatalog = z.infer<typeof catalog>
+export type VoyageAction = z.infer<typeof tacticAction>
+export type ContractDefinition = z.infer<typeof contract>
 
 export function parseContent(value: unknown): ContentCatalog {
   const content = catalog.parse(value)
   const units = [...content.recruits, ...content.buddies, ...content.tokens]
   for (const [name, entries] of Object.entries({ units, heroes: content.heroes, spells: content.spells, quests: content.quests, rewards: content.rewards })) {
-    if (new Set(entries.map(entry => entry.id)).size !== entries.length) throw new Error(`Duplicate content ID in ${name}`)
+    if (new Set(entries.map(entry => entry.id)).size !== entries.length) throw new Error('Duplicate content ID in ' + name)
   }
-  const buddyIds = new Set(content.buddies.map(buddy => buddy.id))
-  for (const buddyId of [...content.heroes.map(hero => hero.buddyId), ...content.buddyRules.sharedDiscovery.excludedBuddyIds]) {
-    if (!buddyIds.has(buddyId)) throw new Error(`Missing content buddy ${buddyId}`)
+  const buddyIds = new Set(content.buddies.filter(unit => unit.buddy).map(buddy => buddy.id))
+  const equipment = new Set(content.tokens.filter(unit => unit.attachment).map(unit => unit.id))
+  const kinds = ['delivery', 'escort'] as const
+  if (buddyIds.size !== content.heroes.length || new Set(content.heroes.map(hero => hero.buddyId)).size !== buddyIds.size ||
+      content.heroes.some(hero => !buddyIds.has(hero.buddyId))) throw new Error('Each captain needs a distinct partner')
+  if (equipment.size !== 2 || kinds.some(kind => content.quests.filter(contract => contract.kind === kind).length !== 7)) {
+    throw new Error('The voyage catalog requires two equipment items and seven contracts of each kind')
   }
-  const unitIds = new Set(units.map(unit => unit.id))
-  const { primary, secondary, festergutExcluded } = content.undeadCreation
-  for (const component of [...primary, ...secondary, ...festergutExcluded]) {
-    if (!unitIds.has(component)) throw new Error(`Missing content unit ${component}`)
+  for (const item of [...content.spells, ...content.rewards]) {
+    if (item.action.kind === 'equip' && !equipment.has(item.action.unitId)) throw new Error('Unknown equipment ' + item.action.unitId)
   }
   return content
 }

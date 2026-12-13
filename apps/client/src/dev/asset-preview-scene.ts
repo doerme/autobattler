@@ -1,3 +1,4 @@
+import { heroRoster } from '@autobattler/content'
 import {
   ACESFilmicToneMapping, CylinderGeometry, Fog, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
@@ -221,7 +222,7 @@ export class AssetPreviewScene {
     const paired = preview.type === 'hero' || preview.effect.targets.some(target => target.id === TARGET)
     if (paired) {
       if (preview.type === 'hero') {
-        const id = this.sourceId === 'TB_BaconShop_HERO_01' ? 'BG25_HERO_105' : 'TB_BaconShop_HERO_01'
+        const id = heroRoster.find(hero => hero.id !== this.sourceId)!.id
         this.attachTarget(this.createFigure(id, true))
       } else {
         this.attachTarget(this.createFigure(preview.model?.unitId ?? practiceUnitId))
