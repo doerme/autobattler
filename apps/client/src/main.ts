@@ -1,4 +1,4 @@
-import { CONTENT_VERSION, crewRoleNames, economy, hasRace, heroRoster, tacticCards, units, unitTier } from '@autobattler/content'
+import { CONTENT_VERSION, contracts, crewRoleNames, economy, hasRace, heroRoster, tacticCards, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
   BOARD_SIZE, HAND_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
@@ -18,7 +18,7 @@ import type { DisplayStat, DisplayUnitStats, StatLayout } from './stat-display'
 import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './unit-effects'
 import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
 import { combatPassiveStyles } from './combat-passive-styles'
-import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
+import { baseUnitStats, contractCategoryBadge, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 import { readSafeArea, setupSafeArea } from './safe-area'
 import { apiOrigin } from './api.ts'
 
@@ -1736,8 +1736,14 @@ function renderChoice(choice: Snapshot['you']['choice']) {
         appendUnitCard(button, unit)
       } else {
         button.className = 'quiet choice-option'
+        const contract = Object.hasOwn(contracts, option.id) ? contracts[option.id] : undefined
         const hero = choosingPower ? heroDefinition(option.id) : undefined
-        if (hero) {
+        if (contract) {
+          button.classList.add('contract-option')
+          const label = document.createElement('span')
+          label.textContent = harborText(option.label)
+          button.append(contractCategoryBadge(contract.kind), label)
+        } else if (hero) {
           button.classList.add('hero-power-option')
           const copy = document.createElement('span')
           const name = document.createElement('strong')
@@ -2208,7 +2214,12 @@ function renderTurn(state: Snapshot) {
   const voyage = state.you.voyage
   const contract = voyage?.contract
   dom.voyageOrder.hidden = !contract || state.phase === 'finished'
-  if (contract) dom.voyageOrder.textContent = `${contract.name} · 货舱 ${voyage.cargo} 箱。 ${contract.description}`
+  if (contract) {
+    dom.voyageOrder.replaceChildren(
+      contractCategoryBadge(contract.kind),
+      `${contract.name} · 货舱 ${voyage.cargo} 箱。 ${contract.description}`,
+    )
+  }
   const last = voyage?.last
   dom.voyageResult.hidden = !last
   if (last) dom.voyageResult.textContent = `第 ${last.round} 轮 · ${last.name}${last.completed ? '完成' : '未完成'} · 交货 ${last.delivered} 箱 · +${last.points} 分${last.reward ? ' · ' + last.reward : ''}`

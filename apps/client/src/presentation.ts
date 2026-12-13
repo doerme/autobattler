@@ -1,5 +1,5 @@
 import { hasRace, raceNames, unitRaces, units } from '@autobattler/content'
-import type { HeroDefinition, UnitDefinition } from '@autobattler/content'
+import type { ContractDefinition, HeroDefinition, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
 import { cardDesign, designName, harborText, heroIllustration } from './harbor-content'
 
@@ -66,4 +66,18 @@ export function icon(name: string): HTMLSpanElement {
   element.dataset.icon = name
   element.setAttribute('aria-hidden', 'true')
   return element
+}
+
+const contractCategories = {
+  delivery: { icon: 'cargo', label: '交货' },
+  escort: { icon: 'shield', label: '护送' },
+} satisfies Record<ContractDefinition['kind'], { icon: string; label: string }>
+
+export function contractCategoryBadge(kind: ContractDefinition['kind']): HTMLSpanElement {
+  const category = contractCategories[kind]
+  const badge = document.createElement('span')
+  badge.className = 'contract-category'
+  badge.dataset.contractKind = kind
+  badge.append(icon(category.icon), category.label)
+  return badge
 }
