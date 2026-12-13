@@ -11,7 +11,7 @@ const races: Record<MinionRace, { style: string; tip: string }> = {
   DRAGON: { style: '双翼坡船队擅长争取先手和整备帆索。', tip: '引航员叠加先航值，把缆工放到两名队员中间。' },
   ELEMENTAL: { style: '回响坞船队可以在同一阵形兼顾整备、运货和修船。', tip: '让调律员贴邻最需要攻击增益的队员。' },
   MECHANICAL: { style: '铆灯城船队擅长修船和保护货舱。', tip: '使用护船员挡在维修工旁，留下维修人手返港。' },
-  MURLOC: { style: '浅沙埠船队擅长增加交货上限。', tip: '浮筒搬运工存活后能多卸货，记得在出航前买到足够货箱。' },
+  MURLOC: { style: '浅沙埠船队擅长增加交货上限。', tip: '浮筒搬运工存活后能多卸货，记得在出航前备足货箱。' },
   NAGA: { style: '沉弦湾船队由测汐、修补和护卫配合。', tip: '同一艘船的瞭望值相加，测汐员能帮助队伍先出手。' },
   PIRATE: { style: '盘风台船队适合快速补给和主动突击。', tip: '先让货商积累补给，再为前哨添置战术牌。' },
   QUILBOAR: { style: '赤晶关船队擅长护航和整备。', tip: '在第 6、7 号舱位安排耐久较高的队员完成护送。' },
@@ -21,7 +21,7 @@ const races: Record<MinionRace, { style: string; tip: string }> = {
 const steps = [
   { id: 'hero', title: '锁定船长', hint: '查看候选的技能，选择一名船长。' },
   { id: 'contract', title: '选择航运合约', hint: '查看交货和护送目标，选定本轮合约。' },
-  { id: 'buy', title: '购买补给包', hint: '点「购买」，同时取得队员及货箱或战术牌。' },
+  { id: 'buy', title: '招募队员', hint: '点「招募」让队员进入待命区，同时获得货箱或战术牌。' },
   { id: 'play', title: '派队员上船', hint: '把待命队员拖到空舱位，或点选队员后选择空位。' },
   { id: 'move', title: '调整舱位', hint: '把已上阵的队员拖到另一个舱位。' },
   { id: 'ready', title: '出航', hint: '确认阵容和合约，点「出航」。' },
@@ -236,7 +236,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
     for (const { id, hint } of steps) {
       const target = available[id]
       if (!practice.completed.has(id) && target && document.querySelector(target)) {
-        const text = target === directPlay ? '点「购买并上场」，直接派一名新的队员上场。' : hint
+        const text = target === directPlay ? '点「招募并上场」，直接派一名新的队员上场。' : hint
         return { text, target }
       }
     }

@@ -1419,8 +1419,8 @@ function renderPlacement(state: Snapshot, held: UnitView | undefined, board: Sna
   if (placement?.area === 'shop' && shopChoice) {
     const offer = state.you.shop[placement.shopSlot]!
     const name = unitName(shopUnit(offer))
-    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的队员，选定后购买并合体。`
-      : `为「${name}」选择高亮的战吼目标，选定后购买并上场。`
+    hint = shopChoice.kind === 'magnetic' ? `为「${name}」选择高亮的队员，选定后招募并合体。`
+      : `为「${name}」选择高亮的战吼目标，选定后招募并上场。`
   } else if (placement?.area === 'spell' && spell) {
     hint = `为「${harborText(spell.name)}」选择高亮的法术目标。`
   } else if (held) {
@@ -1627,10 +1627,10 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   cost.className = 'shop-price'
   cost.dataset.costType = offer.costType ?? 'gold'
   cost.textContent = healthCost ? `${price} 生命` : String(price)
-  buy.append('购买', cost)
-  buy.setAttribute('aria-label', `购买${name.textContent} · ${price} ${currency}`)
+  buy.append('招募', cost)
+  buy.setAttribute('aria-label', `招募${name.textContent} · ${price} ${currency}`)
   buy.disabled = !enabled || !canBuy
-  if (enabled && buy.disabled) buy.title = affordable ? '当前无法购买' : cannotAfford
+  if (enabled && buy.disabled) buy.title = affordable ? '当前无法招募' : cannotAfford
   buy.addEventListener('click', () => {
     if (document.activeElement === buy) shopFocus = { slot, action: 'buy' }
     clearSelection()
@@ -1642,18 +1642,18 @@ function makeShopCard(offer: ShopOffer, slot: number, state: Snapshot, enabled: 
   play.className = 'primary shop-play'
   const playLabel = document.createElement('span')
   playLabel.className = 'shop-play-label'
-  playLabel.textContent = '购买并上场'
+  playLabel.textContent = '招募并上场'
   const shortLabel = document.createElement('span')
   shortLabel.className = 'shop-play-short'
-  shortLabel.textContent = '买上场'
+  shortLabel.textContent = '招募上场'
   play.append(playLabel, shortLabel, icon('arrow'))
-  play.setAttribute('aria-label', `购买并上场 · ${name.textContent} · ${price} ${currency}`)
+  play.setAttribute('aria-label', `招募并上场 · ${name.textContent} · ${price} ${currency}`)
   if (badges.id) {
     buy.setAttribute('aria-describedby', badges.id)
     play.setAttribute('aria-describedby', badges.id)
   }
   play.disabled = !enabled || !availability?.play
-  if (enabled && play.disabled) play.title = affordable ? '当前无法购买并上场' : cannotAfford
+  if (enabled && play.disabled) play.title = affordable ? '当前无法招募并上场' : cannotAfford
   play.addEventListener('click', () => startShopPlay(slot, offer.id))
   actions.append(buy, play)
   return card
@@ -1769,7 +1769,7 @@ function renderChoice(choice: Snapshot['you']['choice']) {
           name.textContent = heroPowerLabel(hero)
           description.textContent = hero.description
           copy.append(name, description)
-          button.append(heroPowerIcon(hero.powerId, false), copy)
+          button.append(heroPowerIcon(hero), copy)
         } else button.textContent = harborText(option.label)
       }
       button.addEventListener('click', () => send({ type: 'ChooseOption', choiceId: choice.id, optionId: option.id }))
@@ -1998,7 +1998,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
     name.textContent = hero.name
     const kind = document.createElement('span')
     kind.className = 'hero-card-kind'
-    kind.append(heroPowerIcon(hero.powerId, false), heroPowerLabel(hero))
+    kind.append(heroPowerIcon(hero), heroPowerLabel(hero))
     const description = document.createElement('span')
     description.className = 'hero-card-description'
     description.textContent = hero.description
@@ -2085,20 +2085,19 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
   const name = harborText(power?.name ?? hero.powerName)
   hud.skill.title = name
-  const id = hero.powerId
   const passive = power?.passive === true
   const cost = passive ? undefined : power?.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
   const showAction = !!power && !passive
   const summaryIcon = hud.skill.querySelector<HTMLElement>('.hero-power-icon')!
   summaryIcon.hidden = showAction
-  if (!showAction) setHeroPowerIcon(summaryIcon, id, passive)
+  if (!showAction) setHeroPowerIcon(summaryIcon, hero)
   const summaryName = hud.skill.querySelector<HTMLElement>('.hero-power-summary-name')!
   const summaryStatus = hud.skill.querySelector<HTMLElement>('.hero-power-summary-status')!
   summaryName.textContent = showAction ? '说明' : name
   summaryStatus.textContent = passive ? '常驻' : cost === undefined ? '' : `${cost} 补给`
   summaryStatus.hidden = showAction || !summaryStatus.textContent
   hud.description.textContent = harborText(power?.description ?? hero.description)
-  return { id, name, cost }
+  return { hero, name, cost }
 }
 
 function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoard>) {
@@ -2109,19 +2108,19 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   const available = canUseHeroPower(state)
   const button = dom.useHeroPower
   const buttonIcon = button.querySelector<HTMLElement>('.hero-power-icon')!
-  if (!available || !power?.targetIds.length || buttonIcon.dataset.powerIcon !== skill?.id) powerTarget = undefined
+  if (!available || !power?.targetIds.length || buttonIcon.dataset.powerIcon !== skill?.hero.powerId) powerTarget = undefined
   if (powerTarget?.first && (power?.maxTargets !== 2 || !power.targetIds.includes(powerTarget.first))) powerTarget = {}
   button.hidden = !skill || !power || !!power.passive
   button.disabled = !available
   if (skill && power && !power.passive) {
-    const { id, name, cost } = skill
+    const { hero, name, cost } = skill
     let status = '暂不可用'
     if (power.used) status = '技能已用'
     else if (powerTarget) status = '取消选择目标'
     else if (available) status = power.targetIds.length ? '选择目标' : '使用技能'
     else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '补给不足'
     button.dataset.state = powerTarget ? 'targeting' : available ? 'ready' : 'unavailable'
-    setHeroPowerIcon(buttonIcon, id, false)
+    setHeroPowerIcon(buttonIcon, hero)
     dom.heroActionName.textContent = name
     dom.heroActionStatus.textContent = status
     dom.heroActionCost.hidden = cost === undefined

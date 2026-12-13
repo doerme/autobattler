@@ -1,18 +1,27 @@
+import type { HeroDefinition } from '@autobattler/content'
 import './hero-powers.css'
 import { icon } from './presentation'
 
-export function setHeroPowerIcon(element: HTMLElement, powerId: string, passive: boolean): void {
-  const fallback = passive ? 'shield' : 'spark'
-  if (element.dataset.powerIcon === powerId && element.dataset.fallback === fallback) return
+const powerIcons = {
+  cargo: 'cargo',
+  repair: 'plus',
+  attack: 'sword',
+  health: 'heart',
+  supply: 'coin',
+} satisfies Record<HeroDefinition['voyage']['kind'], string>
+
+export function setHeroPowerIcon(element: HTMLElement, hero: HeroDefinition): void {
+  const { powerId, voyage: { kind } } = hero
+  if (element.dataset.powerIcon === powerId) return
   element.dataset.powerIcon = powerId
-  element.dataset.fallback = fallback
-  element.replaceChildren(icon(fallback))
+  element.dataset.powerEffect = kind
+  element.replaceChildren(icon(powerIcons[kind]))
 }
 
-export function heroPowerIcon(powerId: string, passive: boolean): HTMLSpanElement {
+export function heroPowerIcon(hero: HeroDefinition): HTMLSpanElement {
   const element = document.createElement('span')
   element.className = 'hero-power-icon'
   element.setAttribute('aria-hidden', 'true')
-  setHeroPowerIcon(element, powerId, passive)
+  setHeroPowerIcon(element, hero)
   return element
 }

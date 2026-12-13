@@ -90,6 +90,23 @@ button:disabled { cursor: default; }
 [data-icon='snow'], [data-icon='upgrade'], [data-icon='spark'], [data-icon='board'] { --icon-y: 50%; }
 [data-icon='bench'], [data-icon='shield'], [data-icon='scroll'], [data-icon='plus'] { --icon-y: 75%; }
 [data-icon='check'], [data-icon='heart'], [data-icon='sword'], [data-icon='download'] { --icon-y: 100%; }
+.icon[data-icon='cargo'] {
+  position: relative;
+  height: calc(var(--icon-size) * .85);
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: none;
+  mask: none;
+}
+.icon[data-icon='cargo']::before {
+  position: absolute;
+  inset: 0 24% auto;
+  height: 42%;
+  border: 1.5px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 1px 1px;
+  content: '';
+}
 
 .masthead { border-bottom: 1px solid #a97f473b; background: #0d141be8; }
 .masthead-inner {

@@ -56,7 +56,7 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
   onReborn: ['复生后', 'mint'],
   spellcraft: ['塑造法术', 'ice'],
   onSpell: ['施放法术', 'ice'],
-  onBuy: ['购买时', 'gold'],
+  onBuy: ['招募时', 'gold'],
   onRefresh: ['刷新时', 'mint'],
   onUpgrade: ['升阶时', 'gold'],
   onGain: ['获得时', 'green'],

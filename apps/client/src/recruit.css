@@ -103,8 +103,7 @@
   min-height: var(--shop-cover-min-height);
   border: 0;
   border-radius: 5px 5px 0 0;
-  background: var(--unit-portrait) center / contain no-repeat,
-    radial-gradient(ellipse, color-mix(in srgb, var(--race-ink, #9eaab5) 22%, #151d33), #121a2d);
+  background: var(--unit-portrait) center / contain no-repeat #121a2d;
 }
 .shop-card-identity { grid-row: 2; display: grid; align-content: start; gap: 4px; min-width: 0; }
 .shop-card-identity h3 { color: #fff4df; font-size: clamp(13px, 1.45vw, 17px); line-height: 1.26; overflow-wrap: anywhere; }
@@ -264,23 +263,6 @@
 }
 .contract-category[data-contract-kind='escort'] { color: var(--cyan); }
 .contract-category .icon { --icon-size: 14px; }
-.contract-category .icon[data-icon='cargo'] {
-  position: relative;
-  height: 12px;
-  border: 1.5px solid currentColor;
-  border-radius: 2px;
-  background: none;
-  mask: none;
-}
-.contract-category .icon[data-icon='cargo']::before {
-  position: absolute;
-  inset: 0 3px auto;
-  height: 4px;
-  border: 1.5px solid currentColor;
-  border-top: 0;
-  border-radius: 0 0 1px 1px;
-  content: '';
-}
 
 @media (max-width: 650px) {
   .shop-bar { gap: 4px 8px; padding-block: 7px; }
