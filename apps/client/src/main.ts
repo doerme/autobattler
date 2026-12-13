@@ -24,6 +24,9 @@ import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './un
 import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
 import { combatPassiveStyles } from './combat-passive-styles'
 import { baseUnitStats, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
+import { readSafeArea, setupSafeArea } from './safe-area'
+
+setupSafeArea()
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -1839,8 +1842,16 @@ function renderSpells(spells: readonly HeldSpell[], enabled: boolean, recruiting
 function positionUnitPopover() {
   if (!selection || dom.unitPopover.hidden) return
   const { clientWidth, clientHeight } = document.documentElement
+  const safe = readSafeArea()
+  const viewport = {
+    left: safe.left,
+    right: clientWidth - safe.right,
+    top: safe.top,
+    bottom: clientHeight - safe.bottom,
+  }
   const button = selectionButton(selection)
-  const inView = (rect: DOMRect) => rect.bottom > 0 && rect.top < clientHeight && rect.right > 0 && rect.left < clientWidth
+  const inView = (rect: DOMRect) => rect.bottom > viewport.top && rect.top < viewport.bottom
+    && rect.right > viewport.left && rect.left < viewport.right
   const anchor = button?.getBoundingClientRect()
   if (!anchor) return
   const offscreen = !inView(anchor)
@@ -1850,22 +1861,29 @@ function positionUnitPopover() {
   const { offsetWidth: width, offsetHeight: height } = dom.unitPopover
   const margin = 8
   const gap = 10
-  const clamp = (value: number, max: number) => Math.max(margin, Math.min(value, max - margin))
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
+  const clampPointer = (value: number, size: number) => clamp(value, margin, size - margin)
+  const minLeft = viewport.left + margin
+  const maxLeft = viewport.right - width - margin
+  const minTop = viewport.top + margin
+  const maxTop = viewport.bottom - height - margin
   let side: 'right' | 'left' | 'above' | 'below'
   let left: number
   let top: number
-  if (clientWidth - anchor.right >= width + gap + margin || anchor.left >= width + gap + margin) {
-    side = clientWidth - anchor.right >= width + gap + margin ? 'right' : 'left'
+  const roomRight = viewport.right - anchor.right
+  const roomLeft = anchor.left - viewport.left
+  if (roomRight >= width + gap + margin || roomLeft >= width + gap + margin) {
+    side = roomRight >= width + gap + margin ? 'right' : 'left'
     left = side === 'right' ? anchor.right + gap : anchor.left - width - gap
-    top = clamp(anchor.top + (anchor.height - height) / 2, clientHeight - height)
-    dom.unitPopover.style.setProperty('--pointer-offset', `${clamp(anchor.top + anchor.height / 2 - top, height)}px`)
+    top = clamp(anchor.top + (anchor.height - height) / 2, minTop, maxTop)
+    dom.unitPopover.style.setProperty('--pointer-offset', `${clampPointer(anchor.top + anchor.height / 2 - top, height)}px`)
   } else {
-    const roomAbove = anchor.top
-    const roomBelow = clientHeight - anchor.bottom
+    const roomAbove = anchor.top - viewport.top
+    const roomBelow = viewport.bottom - anchor.bottom
     side = roomBelow >= height + gap + margin || roomBelow >= roomAbove ? 'below' : 'above'
-    top = clamp(side === 'below' ? anchor.bottom + gap : anchor.top - height - gap, clientHeight - height)
-    left = clamp(anchor.left + (anchor.width - width) / 2, clientWidth - width)
-    dom.unitPopover.style.setProperty('--pointer-offset', `${clamp(anchor.left + anchor.width / 2 - left, width)}px`)
+    top = clamp(side === 'below' ? anchor.bottom + gap : anchor.top - height - gap, minTop, maxTop)
+    left = clamp(anchor.left + (anchor.width - width) / 2, minLeft, maxLeft)
+    dom.unitPopover.style.setProperty('--pointer-offset', `${clampPointer(anchor.left + anchor.width / 2 - left, width)}px`)
   }
   dom.unitPopover.dataset.side = side
   dom.unitPopover.style.left = `${left}px`

@@ -179,14 +179,14 @@ body {
 @media (orientation: landscape) and (max-height: 540px) {
   body:has(.layout > :is(#home, .lobby):not([hidden])) {
     --entrance-gutter: clamp(8px, 2.2vw, 28px);
-    --entrance-left: max(var(--entrance-gutter), env(safe-area-inset-left));
-    --entrance-right: max(var(--entrance-gutter), env(safe-area-inset-right));
+    --entrance-left: max(var(--entrance-gutter), var(--app-safe-left));
+    --entrance-right: max(var(--entrance-gutter), var(--app-safe-right));
     display: flex;
     flex-direction: column;
   }
   body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-inner {
     min-height: clamp(40px, 10dvh, 52px);
-    padding: env(safe-area-inset-top) var(--entrance-right) 0 var(--entrance-left);
+    padding: var(--app-safe-top) var(--entrance-right) 0 var(--entrance-left);
     gap: 12px;
   }
   body:has(.layout > :is(#home, .lobby):not([hidden])) .masthead-section { padding-inline-start: 11px; }
@@ -198,7 +198,7 @@ body {
     width: 100%;
     gap: 6px;
     padding: clamp(5px, 1.8dvh, 10px) var(--entrance-right)
-      max(clamp(6px, 1.8dvh, 10px), env(safe-area-inset-bottom)) var(--entrance-left);
+      max(clamp(6px, 1.8dvh, 10px), var(--app-safe-bottom)) var(--entrance-left);
   }
   .layout:has(> :is(#home, .lobby):not([hidden])) .room-error { margin: 0; padding-block: 4px; }
 
