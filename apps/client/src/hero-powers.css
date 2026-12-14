@@ -13,7 +13,7 @@
 .hero-power-icon .icon { --icon-size: calc(var(--power-icon-size) * .56); }
 .hero-power-icon[data-power-effect='cargo'] { color: #ffbf80; background-color: #342637; }
 .hero-power-icon[data-power-effect='repair'] { color: #9fe5ee; background-color: #1b3445; }
-.hero-power-icon[data-power-effect='attack'] { color: #ffab9e; background-color: #3b2531; }
+.hero-power-icon:is([data-power-effect='attack'], [data-power-effect='battle']) { color: #ffab9e; background-color: #3b2531; }
 .hero-power-icon[data-power-effect='health'] { color: #afe8c7; background-color: #1d373a; }
 .hero-power-icon[data-power-effect='supply'] { color: #ffe18a; background-color: #362d30; }
 .hero-card-kind { gap: 7px; padding: 2px 8px 2px 2px; color: #ffddaa; }

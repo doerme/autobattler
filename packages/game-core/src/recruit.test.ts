@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { economy, recruitUnits, tacticCards } from '@autobattler/content'
-import { HAND_SIZE } from '@autobattler/protocol'
-import { applyCommand, createMatch, snapshotFor } from './index.ts'
+import { economy, recruitUnits, tacticCards, units } from '@autobattler/content'
+import { HAND_SIZE, snapshotSchema } from '@autobattler/protocol'
+import type { UnitView } from '@autobattler/protocol'
+import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
 
 function draft() {
   const state = createMatch(7, 0)
@@ -65,4 +66,65 @@ test('tactics consume only the selected card and captain partners can be claimed
   assert.equal(applyCommand(state, 0, { type: 'BuyBuddy' }, 0), null)
   assert.ok(applyCommand(state, 0, { type: 'BuyBuddy' }, 0))
   assert.equal(player.bench.length, 1)
+})
+
+test('a Dragon guard power accepts eligible single- and dual-race crew once per contracted round', () => {
+  const state = createMatch(163, 0)
+  const player = state.players[0]
+  assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId: 'harbor-captain-dragon-6' }, 0), null)
+
+  function crew(id: string, unitId: string): UnitView {
+    const { attack, health } = units[unitId]
+    return { id, unitId, attack, health, golden: false, keywords: [] }
+  }
+
+  const guard = crew('dragon-guard', 'harbor-crew-dragon-2')
+  const mixedGuard = crew('mixed-guard', 'harbor-crew-mixed-9') // Quilboar first, Dragon second.
+  const wrongRace = crew('naga-guard', 'harbor-crew-naga-3')
+  const wrongRole = crew('dragon-lookout', 'harbor-crew-dragon-1')
+  const benchedGuard = crew('benched-guard', 'harbor-crew-dragon-2')
+  player.board.splice(0, 4, guard, mixedGuard, wrongRace, wrongRole)
+  player.bench.push(benchedGuard)
+
+  const usePower = (targetId?: string, now = 0) => applyCommand(state, 0, { type: 'UseHeroPower', targetId }, now)
+  const power = (now: number) => snapshotSchema.parse(snapshotFor(state, 0, now)).you.heroPower
+  assert.equal(power(0)?.canUse, false)
+  const beforeContract = structuredClone(player)
+  assert.ok(usePower(mixedGuard.id))
+  assert.deepEqual(player, beforeContract)
+
+  const chooseContract = (now: number) => {
+    const choice = snapshotFor(state, 0, now).you.choice
+    assert.ok(choice?.kind === 'options')
+    assert.equal(applyCommand(state, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[1].id }, now), null)
+  }
+  chooseContract(0)
+  assert.deepEqual(power(0), { used: false, canUse: true, cost: 2, targetIds: [guard.id, mixedGuard.id] })
+  const beforeUse = structuredClone(player)
+  for (const id of [undefined, wrongRace.id, wrongRole.id, benchedGuard.id]) assert.ok(usePower(id))
+  assert.deepEqual(player, beforeUse)
+
+  assert.equal(usePower(mixedGuard.id), null)
+  assert.equal(player.gold, beforeUse.gold - 2)
+  assert.deepEqual(player.board, beforeUse.board)
+  assert.equal(player.health, beforeUse.health)
+  assert.equal(player.cargo, beforeUse.cargo)
+  assert.deepEqual(player.captainOrder, { skill: 'harbor-captain-dragon-6', targetId: mixedGuard.id })
+  assert.equal(power(0)?.used, true)
+  assert.equal(power(0)?.canUse, false)
+  const afterUse = structuredClone(player)
+  assert.ok(usePower(guard.id))
+  assert.deepEqual(player, afterUse)
+
+  assert.equal(applyCommand(state, 0, { type: 'Ready' }, 0), null)
+  assert.deepEqual(player.board, beforeUse.board)
+  const nextRound = state.deadline!
+  assert.ok(advanceMatch(state, nextRound))
+  assert.equal(state.round, 2)
+  assert.equal(player.captainOrder, undefined)
+  assert.equal(power(nextRound)?.used, false)
+  assert.equal(power(nextRound)?.canUse, false)
+  chooseContract(nextRound)
+  assert.equal(power(nextRound)?.canUse, true)
+  assert.equal(usePower(guard.id, nextRound), null)
 })

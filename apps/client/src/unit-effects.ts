@@ -1,7 +1,7 @@
 import { tacticCards, units } from '@autobattler/content'
 import type { UnitEffect } from '@autobattler/protocol'
-import { cardDesign, harborHero, harborText } from './harbor-content'
-import { keywordNames } from './unit-passives'
+import { cardDesign, harborHero, harborText } from './harbor-content.ts'
+import { keywordNames } from './unit-passives.ts'
 
 const palettes = {
   gold: { color: '#ffd779', pattern: 'flare' },
@@ -68,11 +68,11 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
 export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   const [label, palette] = triggers[effect.trigger]
   const look = palettes[palette]
+  if (effect.heroId) return { ...look, label: harborHero(effect.heroId)?.powerName ?? '船长技能' }
   const definition = units[effect.unitId]
   if (effect.crewSkill && definition?.skill) return { ...look, label: definition.skill.name }
   const namedEffect = tacticCards[effect.unitId]
   if (namedEffect) return { ...look, label: harborText(namedEffect.name) }
-  if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: harborHero(effect.heroId)?.powerName ?? label }
   if (effect.trigger === 'onShieldLost' && effect.targets.some(target => target.keywords?.includes('shield'))) {
     return { ...look, label: '恢复圣盾' }
   }
@@ -87,32 +87,49 @@ export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
 
 export function effectTargetLook(effect: UnitEffect, target: UnitEffect['targets'][number], look: EffectLook): EffectLook {
   if (effect.trigger === 'magnetic' || effect.trigger === 'reborn' || effect.trigger === 'onReborn') return look
-  if (target.keywords?.includes('shield')) return palettes.shield
+  if (target.damageReduction || target.keywords?.includes('shield')) return palettes.shield
   if (target.keywords?.includes('poisonous')) return palettes.poison
   if (effect.outcome === 'summon') return { color: look.color, pattern: 'spiral' }
   if (effect.outcome === 'buff') return palettes.green
   return { color: look.color, pattern: 'flare' }
 }
 
-function effectGainParts({ attackGain, healthGain, keywords }: UnitEffect['targets'][number]) {
+function effectGainParts(target: UnitEffect['targets'][number], effect?: UnitEffect) {
+  const { attackGain, healthGain, keywords, damageBonus, damageReduction, attackLoss, initiativeGain } = target
   const stats = [
     attackGain ? `+${attackGain} ⚔︎` : '',
     healthGain ? `+${healthGain} ♥︎` : '',
+    initiativeGain ? `先航 +${initiativeGain}` : '',
   ].filter(Boolean).join(' · ')
-  return { stats, keywords: (keywords ?? []).map(keyword => keywordNames[keyword]).join(' · ') }
+  const details = [
+    effect?.heroId && effect.trigger === 'attackTarget' ? '绕过护卫' : '',
+    damageBonus ? `额外伤害 +${damageBonus}` : '',
+    damageReduction ? `减伤 ${damageReduction}` : '',
+    ...(keywords ?? []).map(keyword => keywordNames[keyword]),
+  ].filter(Boolean).join(' · ')
+  return { stats, loss: attackLoss ? `−${attackLoss} 攻击` : '', details }
 }
 
-export function effectGains(target: UnitEffect['targets'][number]): string {
-  const { stats, keywords } = effectGainParts(target)
-  return [stats, keywords].filter(Boolean).join(' · ')
+export function effectGains(target: UnitEffect['targets'][number], effect?: UnitEffect): string {
+  const { stats, loss, details } = effectGainParts(target, effect)
+  return [stats, loss, details].filter(Boolean).join(' · ')
 }
 
-export function effectGainNodes(target: UnitEffect['targets'][number]): (HTMLElement | string)[] {
-  const { stats, keywords } = effectGainParts(target)
-  if (!stats) return keywords ? [keywords] : []
-  const label = document.createElement('span')
-  label.className = 'stat-gain'
-  label.dataset.statChange = 'up'
-  label.textContent = stats
-  return keywords ? [label, ` · ${keywords}`] : [label]
+export function effectGainNodes(target: UnitEffect['targets'][number], effect?: UnitEffect): (HTMLElement | string)[] {
+  const { stats, loss, details } = effectGainParts(target, effect)
+  const parts: (HTMLElement | string)[] = []
+  for (const [text, change] of [[stats, 'up'], [loss, 'down'], [details, undefined]] as const) {
+    if (!text) continue
+    if (parts.length) parts.push(' · ')
+    if (!change) {
+      parts.push(text)
+      continue
+    }
+    const label = document.createElement('span')
+    label.className = 'stat-gain'
+    label.dataset.statChange = change
+    label.textContent = text
+    parts.push(label)
+  }
+  return parts
 }

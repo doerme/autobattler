@@ -15,7 +15,7 @@ const races: Record<MinionRace, { style: string; tip: string }> = {
   NAGA: { style: '沉弦湾的潮鳞靠测汐、修补和护卫协作。', tip: '测汐员能在反击前降低敌方攻击，涡流护船员则适合替邻位迎击。' },
   PIRATE: { style: '盘风台的羽人用风筝领航，以绷索送货和突击。', tip: '风筝领航员可抢先手，空渡信使的部分阶级会从后舱发动突击。' },
   QUILBOAR: { style: '赤晶关的晶角用晶轨、角盾和压力扳手护航。', tip: '值班晶轨架桥工放在 5 或 6 号舱位时，能加固紧邻的后舱。' },
-  UNDEAD: { style: '长灯岸的灯魂以冷灯、浮灯和雾标交班。', tip: '冷灯接力员的不同阶级会把灯交给最近、后方或耐久最低的友军，排位前先看牌面。' },
+  UNDEAD: { style: '长灯岸的灯魂以冷灯、浮灯和雾标交班。', tip: '冷灯接力员的不同阶级会把灯交给最近、后方或生命值最低的友军，排位前先看牌面。' },
 }
 
 const steps = [
@@ -155,7 +155,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
     art.hidden = !portrait
     if (portrait) art.src = portrait
     else art.removeAttribute('src')
-    exampleTier.textContent = [`${unit.tier} 阶示例队员`, unit.assignment].filter(Boolean).join(' · ')
+    exampleTier.textContent = `${unit.tier} 阶示例队员`
     exampleName.textContent = unit.name
     exampleRules.textContent = unit.text
     exampleSkill.hidden = !unit.skill

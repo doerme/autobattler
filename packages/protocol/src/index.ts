@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 12
+export const PROTOCOL_VERSION = 14
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
@@ -102,7 +102,10 @@ const unitEffectSchema = z.strictObject({
   ]),
   outcome: z.enum(['buff', 'summon', 'damage', 'action']),
   sourceId: id, unitId: id, golden: z.boolean(), heroId: id.optional(), crewSkill: z.literal(true).optional(),
-  targets: z.array(z.strictObject({ id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional() })),
+  targets: z.array(z.strictObject({
+    id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional(),
+    damageBonus: stat.optional(), damageReduction: stat.optional(), attackLoss: stat.optional(), initiativeGain: stat.optional(),
+  })),
 })
 const recruitEffectsSchema = z.strictObject({ revision: z.number().int().positive(), events: z.array(unitEffectSchema) })
 
@@ -123,6 +126,7 @@ const battleSchema = z.strictObject({
   ghostSeat: seat.nullable(),
   winner: z.enum(['left', 'right', 'draw']),
   playerDamage: z.number().int().nonnegative(),
+  initiative: z.strictObject({ left: stat, right: stat }).optional(),
   events: z.array(combatEventSchema),
 })
 
@@ -164,6 +168,9 @@ export const snapshotSchema = z.strictObject({
     heroPower: z.strictObject({
       used: z.boolean(), canUse: z.boolean(), targetIds: z.array(id), maxTargets: z.literal(2).optional(),
       cost: stat.optional(), name: z.string().optional(), description: z.string().optional(), passive: z.literal(true).optional(),
+    }).optional(),
+    lastBattle: z.strictObject({
+      round: z.number().int().positive(), opponentSeat: seat, outcome: z.enum(['win', 'loss', 'draw']),
     }).optional(),
     voyage: z.strictObject({
       contract: z.strictObject({ name: z.string(), description: z.string(), kind: z.enum(['delivery', 'escort']) }).optional(),

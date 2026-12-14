@@ -1,10 +1,11 @@
 import {
-  contracts, economy, getContent, hasRace, heroes, raceNames, recruitUnits, tacticCards, units,
+  captainBattleSkills, contracts, economy, getContent, hasRace, heroes, raceNames, recruitUnits, tacticCards, units,
 } from '@autobattler/content'
-import type { ContractDefinition, UnitDefinition, VoyageAction } from '@autobattler/content'
+import type { ContractDefinition, HeroDefinition, UnitDefinition, VoyageAction } from '@autobattler/content'
 import { BOARD_SIZE, HAND_SIZE } from '@autobattler/protocol'
 import type { RecruitCommand, ShopOffer, Snapshot, UnitView } from '@autobattler/protocol'
 import type { MatchState } from './index.ts'
+import type { CaptainOrder } from './captain-battle.ts'
 import { nextInt } from './random.ts'
 
 type HeldTactic = { id: string; spellId: string }
@@ -22,6 +23,7 @@ export interface Player {
   heroId?: string
   heroOffers?: string[]
   usedPower: boolean
+  captainOrder?: CaptainOrder
   recruitedPartner: boolean
   board: (UnitView | null)[]
   bench: UnitView[]
@@ -33,6 +35,7 @@ export interface Player {
   score: number
   completed: number
   delivered: number
+  lastBattle?: Snapshot['you']['lastBattle']
   lastVoyage?: VoyageView['last']
 }
 
@@ -83,6 +86,7 @@ function isAvailableAction(state: MatchState, action: VoyageAction): boolean {
 export function beginRecruit(state: MatchState, player: Player) {
   player.ready = false
   player.usedPower = false
+  delete player.captainOrder
   player.contractId = undefined
   player.cargo = 1
   player.tier = Math.min(6, 1 + Math.max(Math.floor((state.round - 1) / 2), player.completed))
@@ -172,6 +176,17 @@ function needsTarget(action: VoyageAction) {
   return action.kind === 'attack' || action.kind === 'health' || action.kind === 'equip'
 }
 
+function powerTargets(player: Player, hero: HeroDefinition): UnitView[] {
+  if (hero.voyage.kind !== 'battle') return boardTargets(player, hero.voyage)
+  const skill = captainBattleSkills[hero.voyage.skill]
+  if (skill.target === 'none') return []
+  return player.board.filter((unit): unit is UnitView => {
+    if (!unit) return false
+    const definition = units[unit.unitId]
+    return hasRace(definition, skill.race) && (!skill.role || definition.voyage.role === skill.role)
+  })
+}
+
 function dispatch(state: MatchState, player: Player, race: Extract<VoyageAction, { kind: 'dispatch' }>['race']) {
   const candidates = getContent().tokens.filter(unit => !unit.attachment && hasRace(unit, race) && unit.tier <= player.tier)
   player.bench.push(newUnit(state, pick(state, candidates)))
@@ -195,12 +210,13 @@ function applyAction(state: MatchState, player: Player, action: VoyageAction, ta
 function usePower(state: MatchState, player: Player, targetId?: string) {
   const hero = captainFor(player)
   if (player.usedPower || player.gold < hero.cost) return '本轮调度已使用或补给不足。'
-  const target = boardTargets(player, hero.voyage).find(unit => unit.id === targetId)
-  if (needsTarget(hero.voyage) && !target) return '请选择一名已上场的队员。'
-  if (!needsTarget(hero.voyage) && targetId !== undefined) return '该调度技能直接生效。'
+  const target = powerTargets(player, hero).find(unit => unit.id === targetId)
+  if (hero.target === 'board' && !target) return '请选择一名符合技能条件的已上场队员。'
+  if (hero.target === 'none' && targetId !== undefined) return '该调度技能直接生效。'
   player.usedPower = true
   player.gold -= hero.cost
-  applyAction(state, player, hero.voyage, target)
+  if (hero.voyage.kind === 'battle') player.captainOrder = { skill: hero.voyage.skill, ...(target && { targetId: target.id }) }
+  else applyAction(state, player, hero.voyage, target)
   return null
 }
 
@@ -289,12 +305,20 @@ export function recruitBot(state: MatchState, player: Player) {
   }
   claimPartner(state, player)
   fillBerths()
+  const hero = captainFor(player)
+  const useBattlePower = () => {
+    if (hero.voyage.kind === 'battle' && !player.usedPower) usePower(state, player, powerTargets(player, hero)[0]?.id)
+  }
+  if (player.board.some(Boolean)) useBattlePower()
   for (const [slot, offer] of player.shop.entries()) {
     if (!offer || player.gold < (offer.cost ?? economy.buy)) continue
     let destination = openSlot(player)
     if (destination < 0) {
-      const weakest = player.board.reduce((low, unit, index, board) =>
-        unit!.attack + unit!.health < board[low]!.attack + board[low]!.health ? index : low, 0)
+      const weakest = player.board.reduce((low, unit, index, board) => {
+        if (unit!.id === player.captainOrder?.targetId) return low
+        return low < 0 || unit!.attack + unit!.health < board[low]!.attack + board[low]!.health ? index : low
+      }, -1)
+      if (weakest < 0) continue
       const candidate = units[offer.unitId]
       const present = player.board[weakest]!
       if (candidate.attack + candidate.health <= present.attack + present.health || !mayBuy(player, offer, true)) continue
@@ -302,8 +326,9 @@ export function recruitBot(state: MatchState, player: Player) {
       destination = weakest
     }
     buy(state, player, slot, offer.id, destination)
+    useBattlePower()
   }
-  usePower(state, player, boardTargets(player, captainFor(player).voyage)[0]?.id)
+  if (hero.voyage.kind !== 'battle') usePower(state, player, powerTargets(player, hero)[0]?.id)
   for (const spell of [...player.spells]) {
     const action = tacticCards[spell.spellId].action
     castTactic(state, player, spell.id, boardTargets(player, action)[0]?.id)
@@ -322,10 +347,10 @@ export function shopActionsFor(player: Player, enabled: boolean): Snapshot['you'
 export function heroPowerFor(player: Player, enabled: boolean): Snapshot['you']['heroPower'] {
   const hero = captainFor(player)
   if (!hero) return
-  const targetIds = boardTargets(player, hero.voyage).map(unit => unit.id)
+  const targetIds = powerTargets(player, hero).map(unit => unit.id)
   return {
     used: player.usedPower, cost: hero.cost, targetIds,
-    canUse: enabled && !player.usedPower && player.gold >= hero.cost && (!needsTarget(hero.voyage) || targetIds.length > 0),
+    canUse: enabled && !player.usedPower && player.gold >= hero.cost && (hero.target === 'none' || targetIds.length > 0),
   }
 }
 

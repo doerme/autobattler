@@ -223,36 +223,50 @@
         </div>
 
         <aside class="side-column" aria-label="对局侧栏">
-          <section class="panel match-bar" id="match-bar" aria-labelledby="phase">
-            <div class="match-heading" id="match-heading">
-              <div class="round-number" id="match-round"><span class="battle-round-prefix">第</span><strong id="round"></strong><span>回合</span></div>
-              <h1 id="phase" tabindex="-1"></h1>
+          <section class="panel recruit-summary" id="recruit-summary" aria-label="招募概览" hidden>
+            <button class="recruit-summary-card recruit-standing" type="button" id="recruit-standing" aria-controls="players">
+              <span class="recruit-summary-label">我的排名<span class="icon" data-icon="arrow" aria-hidden="true"></span></span>
+              <span class="recruit-summary-value">第<strong id="recruit-rank"></strong>名</span>
+              <span class="recruit-summary-meta" id="recruit-score"></span>
+            </button>
+            <div class="recruit-summary-card recruit-last-battle" id="recruit-last-battle">
+              <span class="recruit-summary-label">上轮对战</span>
+              <strong class="recruit-summary-value" id="recruit-last-outcome"></strong>
+              <span class="recruit-summary-meta" id="recruit-last-opponent" hidden></span>
             </div>
-            <div class="match-actions">
-              <button class="primary" type="button" id="ready" hidden><span id="ready-label">出航</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
-              <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
-            </div>
-            <p class="round-cargo" id="round-cargo" hidden>本轮货舱 <strong id="round-cargo-value"></strong> 箱</p>
-            <div class="voyage-settlement" id="voyage-settlement" role="status" aria-atomic="true" hidden>
-              <strong id="voyage-settlement-round"></strong>
-              <p class="voyage-settlement-values"><span>船况 <b id="voyage-ship-health"></b></span> <span>货舱 <b id="voyage-cargo-loaded"></b> 箱</span> <span>实交 <b id="voyage-cargo-delivered"></b> 箱</span></p>
-              <p class="voyage-settlement-loss" id="voyage-cargo-loss" hidden>船况过低，少交 1 箱</p>
-            </div>
-            <p class="turn-hint" id="turn-hint" role="status" hidden></p>
-            <p class="voyage-order" id="voyage-order" hidden></p>
-            <div class="match-utilities" id="match-utilities"></div>
           </section>
-
-          <div class="match-status" role="region" aria-label="席位和战报" tabindex="0">
-            <section class="panel tactics" aria-labelledby="seats-title">
-              <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="shield" aria-hidden="true"></span><h2 id="seats-title">对局席位</h2></div><span class="pill alive" id="alive"></span></div>
-              <ul id="players" class="players"></ul>
+          <div class="side-details">
+            <section class="panel match-bar" id="match-bar" aria-labelledby="phase">
+              <div class="match-heading" id="match-heading">
+                <div class="round-number" id="match-round"><span class="battle-round-prefix">第</span><strong id="round"></strong><span>回合</span></div>
+                <h1 id="phase" tabindex="-1"></h1>
+              </div>
+              <div class="match-actions">
+                <button class="primary" type="button" id="ready" hidden><span id="ready-label">出航</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+                <button class="primary" type="button" id="new-room" hidden><span id="new-room-label">创建新房间</span><span class="icon" data-icon="arrow" aria-hidden="true"></span></button>
+              </div>
+              <p class="round-cargo" id="round-cargo" hidden>本轮货舱 <strong id="round-cargo-value"></strong> 箱</p>
+              <div class="voyage-settlement" id="voyage-settlement" role="status" aria-atomic="true" hidden>
+                <strong id="voyage-settlement-round"></strong>
+                <p class="voyage-settlement-values"><span>船况 <b id="voyage-ship-health"></b></span> <span>货舱 <b id="voyage-cargo-loaded"></b> 箱</span> <span>实交 <b id="voyage-cargo-delivered"></b> 箱</span></p>
+                <p class="voyage-settlement-loss" id="voyage-cargo-loss" hidden>船况过低，少交 1 箱</p>
+              </div>
+              <p class="turn-hint" id="turn-hint" role="status" hidden></p>
+              <p class="voyage-order" id="voyage-order" hidden></p>
+              <div class="match-utilities" id="match-utilities"></div>
             </section>
 
-            <section class="panel report" id="report-panel" aria-labelledby="report-title">
-              <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="scroll" aria-hidden="true"></span><h2 id="report-title">战报</h2></div><button class="quiet text-button" type="button" id="download" hidden><span class="icon" data-icon="download" aria-hidden="true"></span>下载回放</button></div>
-              <div class="report-content" aria-live="polite"><strong id="report-outcome" hidden></strong><p id="report"></p><p class="voyage-result" id="voyage-result" hidden></p></div>
-            </section>
+            <div class="match-status" role="region" aria-label="席位和战报" tabindex="0">
+              <section class="panel tactics" aria-labelledby="seats-title">
+                <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="shield" aria-hidden="true"></span><h2 id="seats-title">积分榜</h2></div><span class="pill alive" id="alive"></span></div>
+                <ul id="players" class="players"></ul>
+              </section>
+
+              <section class="panel report" id="report-panel" aria-labelledby="report-title">
+                <div class="panel-bar"><div class="panel-heading"><span class="icon" data-icon="scroll" aria-hidden="true"></span><h2 id="report-title">战报</h2></div><button class="quiet text-button" type="button" id="download" hidden><span class="icon" data-icon="download" aria-hidden="true"></span>下载回放</button></div>
+                <div class="report-content" aria-live="polite"><strong id="report-outcome" hidden></strong><p id="report"></p><p id="report-captain-effects" hidden></p><p class="voyage-result" id="voyage-result" hidden></p></div>
+              </section>
+            </div>
           </div>
         </aside>
       </div>

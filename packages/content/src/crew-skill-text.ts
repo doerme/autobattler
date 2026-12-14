@@ -7,7 +7,7 @@ const buffTimings = {
 
 const buffTargets = {
   self: '自身', adjacent: '相邻友军', ahead: '前一舱位的友军', behind: '后一舱位的友军',
-  nearest: '最近的存活友军', weakest: '当前耐久最低的其他存活友军', front: '最靠前的其他存活友军',
+  nearest: '最近的存活友军', weakest: '当前生命值最低的其他存活友军', front: '最靠前的其他存活友军',
   rear: '其他位于 6、7 号舱位的友军', adjacentRear: '相邻且位于 6、7 号舱位的友军',
 }
 
@@ -22,7 +22,7 @@ const blockTimings = { hit: '首次承受攻击或反击时', counter: '首次�
 export function crewSkillText(skill: CrewSkill): string {
   switch (skill.kind) {
     case 'buff': {
-      const stats = [skill.attack ? `${skill.attack} 攻击` : '', skill.health ? `${skill.health} 耐久` : ''].filter(Boolean).join('和')
+      const stats = [skill.attack ? `${skill.attack} 攻击` : '', skill.health ? `${skill.health} 生命值` : ''].filter(Boolean).join('和')
       const tie = skill.target === 'nearest' || skill.target === 'weakest' ? '并列时优先舱位编号较小者。' : ''
       return `${buffTimings[skill.when]}，${buffTargets[skill.target]}本场获得 ${stats}。${tie}`
     }

@@ -1,7 +1,9 @@
 import { minionRaces } from '@autobattler/protocol'
 import { z } from 'zod'
+import { captainBattleSkills } from './captain-battle-skills.ts'
+import type { CaptainBattleSkillId } from './captain-battle-skills.ts'
 
-export const CONTENT_VERSION = 'star-harbor-voyage-2'
+export const CONTENT_VERSION = 'star-harbor-voyage-3'
 export const crewRoles = ['carrier', 'guard', 'repair', 'lookout', 'striker', 'rigger', 'purser'] as const
 export type CrewRole = (typeof crewRoles)[number]
 
@@ -48,10 +50,15 @@ const tacticAction = z.union([
   z.strictObject({ kind: z.literal('equip'), unitId: id }),
 ])
 const tactic = described.extend({ tier, race: port, action: tacticAction })
+const captainBattleSkillId = z.enum(Object.keys(captainBattleSkills) as CaptainBattleSkillId[])
+const heroVoyageAction = z.union([
+  amountAction,
+  z.strictObject({ kind: z.literal('battle'), skill: captainBattleSkillId }),
+])
 const hero = named.extend({
   health: positive, armor: count, race: port, buddyId: id, powerId: id, powerName: z.string(),
   description: z.string(), kind: z.literal('active'), cost: positive, target: z.enum(['none', 'board']),
-  voyage: amountAction,
+  voyage: heroVoyageAction,
 })
 const contract = described.extend({
   kind: z.enum(['delivery', 'escort']), goal: positive, points: positive,
@@ -75,6 +82,7 @@ const catalog = z.strictObject({
 export type ContentCatalog = z.infer<typeof catalog>
 export type CrewSkill = z.infer<typeof crewSkill>
 export type VoyageAction = z.infer<typeof tacticAction>
+export type HeroVoyageAction = z.infer<typeof heroVoyageAction>
 export type ContractDefinition = z.infer<typeof contract>
 
 export function parseContent(value: unknown): ContentCatalog {
@@ -91,6 +99,20 @@ export function parseContent(value: unknown): ContentCatalog {
       if (names.has(name)) throw new Error('Duplicate character name: ' + name)
       names.add(name)
     }
+  }
+  const assignedBattleSkills = new Set<CaptainBattleSkillId>()
+  for (const hero of content.heroes) {
+    if (hero.voyage.kind !== 'battle') continue
+    const skillId = hero.voyage.skill
+    if (skillId !== hero.id) throw new Error('Captain battle skill must match captain ID: ' + hero.id)
+    const skill = captainBattleSkills[skillId]
+    if (hero.race !== skill.race || hero.target !== skill.target || hero.cost !== 2) {
+      throw new Error('Invalid captain battle skill configuration: ' + skillId)
+    }
+    assignedBattleSkills.add(skillId)
+  }
+  for (const skillId of captainBattleSkillId.options) {
+    if (!assignedBattleSkills.has(skillId)) throw new Error('Unassigned captain battle skill: ' + skillId)
   }
   for (const unit of units) {
     const { skill } = unit

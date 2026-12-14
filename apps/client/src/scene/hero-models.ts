@@ -1,4 +1,5 @@
-import { heroes, heroRoster } from '@autobattler/content'
+import { captainBattleSkills, heroes, heroRoster } from '@autobattler/content'
+import type { CrewRole, HeroDefinition } from '@autobattler/content'
 import { voyageFigure } from './voyage-figure.ts'
 import type { Blueprint } from './sculpt.ts'
 import type { HeroStyle } from './hero-tailoring.ts'
@@ -56,13 +57,19 @@ export const heroAttackProfiles: ReadonlyMap<HeroModelId, HeroAttack> = new Map(
   (Object.keys(looks) as HeroModelId[]).map(id => [id, looks[id][3]]),
 )
 
-const jobs = { cargo: 'carrier', repair: 'repair', attack: 'striker', health: 'guard', supply: 'purser' } as const
+const jobs = {
+  cargo: 'carrier', repair: 'repair', attack: 'striker', health: 'guard', supply: 'purser',
+} as const satisfies Record<Exclude<HeroDefinition['voyage']['kind'], 'battle'>, CrewRole>
 const profiles = {
   cargo: 'warehouseBroker', repair: 'forgeForeman', attack: 'mossTracker', health: 'towerGuard', supply: 'bellOverseer',
-} as const
+} satisfies Record<keyof typeof jobs, HeroModelId>
+
+function appearanceAction({ voyage }: HeroDefinition) {
+  return voyage.kind === 'battle' ? captainBattleSkills[voyage.skill].previousAction : voyage.kind
+}
 
 const figures = new Map(heroRoster.map(hero => [hero.id,
-  voyageFigure(hero.id, hero.race, jobs[hero.voyage.kind], 4, true)]))
+  voyageFigure(hero.id, hero.race, jobs[appearanceAction(hero)], 4, true)]))
 
 export function heroBlueprint(id: string): Blueprint | undefined {
   return figures.get(id)
@@ -74,5 +81,5 @@ export function heroModelSource(id: string): string | undefined {
 
 export function heroAttack(id: string): HeroAttack {
   const hero = heroes[id]
-  return looks[hero ? profiles[hero.voyage.kind] : 'towerGuard'][3]
+  return looks[hero ? profiles[appearanceAction(hero)] : 'towerGuard'][3]
 }

@@ -8,6 +8,7 @@ const powerIcons = {
   attack: 'sword',
   health: 'heart',
   supply: 'coin',
+  battle: 'sword',
 } satisfies Record<HeroDefinition['voyage']['kind'], string>
 
 export function setHeroPowerIcon(element: HTMLElement, hero: HeroDefinition): void {

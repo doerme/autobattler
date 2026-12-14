@@ -1,3 +1,4 @@
+import { captainBattleSkills, isCaptainBattleSkillId } from './captain-battle-skills.ts'
 import { CONTENT_VERSION, parseContent } from './catalog.ts'
 import crewVoices from './crew-voices.json' with { type: 'json' }
 import type { ContentCatalog, CrewRole, MinionRace, VoyageAction } from './index.ts'
@@ -65,10 +66,10 @@ function actionText(action: VoyageAction): string {
     case 'cargo': return '向本轮货舱装入 ' + action.amount + ' 箱货物。'
     case 'repair': return '恢复 ' + action.amount + ' 点船况。'
     case 'attack': return '使一名已上场队员的攻击永久提高 ' + action.amount + '。'
-    case 'health': return '使一名已上场队员的耐久永久提高 ' + action.amount + '。'
+    case 'health': return '使一名已上场队员的生命值永久提高 ' + action.amount + '。'
     case 'supply': return '立即获得 ' + action.amount + ' 点补给。'
     case 'dispatch': return '按当前航程，从指定港口调一名临时队员入待命区。'
-    case 'equip': return action.unitId === 'harbor-gear-keel' ? '给一名已上场队员安装护甲，使其耐久永久提高 4。'
+    case 'equip': return action.unitId === 'harbor-gear-keel' ? '给一名已上场队员安装护甲，使其生命值永久提高 4。'
       : '给一名已上场队员装上探照灯，使其攻击永久提高 3。'
   }
 }
@@ -154,13 +155,16 @@ export function createVoyageCatalog(): ContentCatalog {
       const id = 'harbor-captain-' + prefix + '-' + (job + 1)
       const kind = captainActions[(job + portIndex) % captainActions.length]
       const voyage = { kind, amount: amountByAction[kind] + Number(job >= 5 && kind !== 'supply') }
+      const skillId = isCaptainBattleSkillId(id) ? id : undefined
+      const skill = skillId ? captainBattleSkills[skillId] : undefined
       const targeted = kind === 'attack' || kind === 'health'
       heroes.push({
         id, race, name: occupation + '·' + port.family + givenNames[(portIndex + job) % givenNames.length],
         health: 12 + (job % 2), armor: 0, kind: 'active', buddyId: id + '-partner',
-        powerId: id + '-skill', powerName: port.name + occupation.slice(0, 2) + '调度',
-        description: actionText(voyage), cost: kind === 'supply' ? 1 : 2,
-        target: targeted ? 'board' : 'none', voyage,
+        powerId: id + '-skill', powerName: skill?.name ?? port.name + occupation.slice(0, 2) + '调度',
+        description: skill?.description ?? actionText(voyage), cost: !skill && kind === 'supply' ? 1 : 2,
+        target: skill?.target ?? (targeted ? 'board' : 'none'),
+        voyage: skillId ? { kind: 'battle', skill: skillId } : voyage,
       })
       const crewJob = job % 4
       const partner = crew(id + '-partner', port.crews[crewJob] + '·随船支援', race, port.roles[crewJob], 3 + job % 3, job,

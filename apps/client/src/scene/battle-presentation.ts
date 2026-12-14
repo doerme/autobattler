@@ -1,6 +1,6 @@
 import { BOARD_SIZE } from '@autobattler/protocol'
 import { economy, fleetInitiative, heroes } from '@autobattler/content'
-import type { BattleView, Snapshot, UnitView } from '@autobattler/protocol'
+import type { BattleView, CombatEvent, Snapshot, UnitEffect, UnitView } from '@autobattler/protocol'
 
 export interface CombatHero {
   id: string
@@ -27,6 +27,70 @@ export const HERO_WINDUP_MS = 280
 export const HERO_TRAVEL_MS = 270
 export const HERO_RECOVERY_MS = 520
 export const HERO_FOLLOW_THROUGH_MS = 190
+export const IMPACT = 0.43
+
+type Attack = Extract<CombatEvent, { type: 'Attack' }>
+type Outcome = Exclude<CombatEvent, Attack>
+
+const COUNTER_WINDUP = 0.54
+const COUNTER_IMPACT = 0.58
+const AFTER_EXCHANGE = 0.68
+const cueOffsets: Record<Outcome['type'], number> = {
+  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
+}
+const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
+  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, cleave: 0.38,
+  onAttack: 0.25, onAttacked: 0.36, frenzy: 0.49, afterAttack: 0.54, avenge: 0.58,
+  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68,
+}
+
+function effectOffset(effect: UnitEffect, attack?: Attack): number {
+  const { trigger, targets } = effect
+  if (trigger === 'onAttacked' && effect.outcome === 'action' && targets.some(target => target.id === attack?.attackerId)) {
+    return COUNTER_WINDUP
+  }
+  if (effect.heroId) {
+    if (trigger === 'afterAttack' && targets.some(target => target.damageBonus || target.damageReduction)) return COUNTER_WINDUP
+    if (trigger === 'afterAttack' || trigger === 'onDamage' || trigger === 'deathrattle' || trigger === 'onAllyDeath' ||
+        trigger === 'onAllyKill' || (trigger === 'onAttacked' && effect.outcome === 'buff')) return AFTER_EXCHANGE
+  }
+  return triggerOffsets[trigger] ?? cueOffsets.Effect
+}
+
+export function battleBeats(events: BattleView['events']) {
+  const attacks: (Attack | undefined)[] = []
+  const outcomes: { beat: number; event: Outcome; offset: number }[] = []
+  let cueOffset = 0
+  let statEffect: UnitEffect | undefined
+  for (const event of events) {
+    if (event.type === 'Attack') {
+      attacks.push(event)
+      cueOffset = 0
+      statEffect = undefined
+      continue
+    }
+    if (!attacks.length) attacks.push(undefined)
+    const attack = attacks.at(-1)
+    let offset = cueOffsets[event.type]
+    if (event.type === 'Effect') {
+      offset = effectOffset(event.effect, attack)
+      statEffect = event.effect
+    } else if (event.type === 'Update') {
+      // A stat update belongs with its announcing effect, including weakening before the counterattack.
+      if (statEffect?.targets.some(target => target.id === event.unitId &&
+          (target.attackGain || target.healthGain || target.attackLoss))) offset = cueOffset
+    } else {
+      statEffect = undefined
+      if ('unitId' in event && event.unitId === attack?.attackerId) {
+        if (event.type === 'Damage' || event.type === 'ShieldBroken') offset = COUNTER_IMPACT
+        if (event.type === 'Death') offset = 0.63
+      }
+    }
+    cueOffset = Math.max(cueOffset, offset)
+    outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
+  }
+  return { attacks, outcomes }
+}
 
 export function battleSides(battle: BattleView, seat: number) {
   const near = seat === battle.rightSeat && seat !== battle.ghostSeat ? 'right' : 'left'
@@ -36,7 +100,7 @@ export function battleSides(battle: BattleView, seat: number) {
 export function battleInitiative(battle: BattleView, sides: ReturnType<typeof battleSides>) {
   const firstAttack = battle.events.find(event => event.type === 'Attack')
   const sideStats = (side: 'left' | 'right') => ({
-    value: fleetInitiative(battle[side]),
+    value: battle.initiative?.[side] ?? fleetInitiative(battle[side]),
     first: !!firstAttack && battle[side].some(unit => unit?.id === firstAttack.attackerId),
   })
   return { near: sideStats(sides.near), far: sideStats(sides.far) }

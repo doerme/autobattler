@@ -1,4 +1,4 @@
-import { CONTENT_VERSION, contracts, crewRoleNames, economy, hasRace, heroRoster, tacticCards, units, unitTier } from '@autobattler/content'
+import { CONTENT_VERSION, captainBattleSkills, contracts, crewRoleNames, economy, hasRace, heroRoster, tacticCards, units, unitTier } from '@autobattler/content'
 import type { MinionRace, UnitDefinition } from '@autobattler/content'
 import {
   BOARD_SIZE, HAND_SIZE, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, inviteLinkSchema, inviteSchema, serverMessageSchema, sessionSchema,
@@ -82,6 +82,10 @@ const dom = {
   connection: element('connection'), start: element<HTMLButtonElement>('start'), ready: element<HTMLButtonElement>('ready'),
   readyLabel: element('ready-label'),
   hint: element('turn-hint'), players: element('players'), alive: element('alive'),
+  recruitSummary: element('recruit-summary'), recruitStanding: element('recruit-standing'),
+  recruitRank: element('recruit-rank'), recruitScore: element('recruit-score'),
+  recruitLastBattle: element('recruit-last-battle'),
+  recruitLastOutcome: element('recruit-last-outcome'), recruitLastOpponent: element('recruit-last-opponent'),
   reserves: element('reserves'), bench: element('bench'), benchCount: element('bench-count'), benchHint: element('bench-hint'),
   dragLabel: element('drag-label'),
   shop: element('shop'), tier: element('tier'), gold: element('gold-amount'),
@@ -101,6 +105,7 @@ const dom = {
   unitAction: element<HTMLButtonElement>('unit-popover-action'), unitSell: element<HTMLButtonElement>('unit-popover-sell'),
   unitClose: element<HTMLButtonElement>('unit-popover-close'),
   reportPanel: element('report-panel'), reportOutcome: element('report-outcome'), report: element('report'),
+  reportCaptainEffects: element('report-captain-effects'),
   notice: element('notice'), help: element<HTMLButtonElement>('help'), helpDialog: element<HTMLDialogElement>('help-dialog'),
   music: element<HTMLButtonElement>('music-toggle'), effects: element<HTMLButtonElement>('effects-toggle'),
 }
@@ -127,7 +132,8 @@ type Selection = { area: 'bench' | 'board'; id: string }
 type ShopPlacement = { area: 'shop'; phaseId: number; shopSlot: number; offerId: string }
 type Placement = ShopPlacement | { area: 'bench'; phaseId: number; slot: number } | { area: 'spell'; phaseId: number; spellId: string }
 type HeldSpell = NonNullable<Snapshot['you']['spells']>[number]
-type BattleReport = { title: string; detail: string; tone: 'win' | 'loss' | 'draw' | 'neutral' }
+type BattleReport = { round: number; title: string; detail: string; captainEffects?: string; tone: 'win' | 'loss' | 'draw' | 'neutral' }
+const battleOutcomeLabels = { win: '胜利', loss: '战败', draw: '平局' }
 let socket: WebSocket | undefined
 let session = openedWithInvite ? undefined : readSession()
 let roomState: RoomState | undefined
@@ -147,6 +153,7 @@ let flatBattleBoards: ReturnType<typeof resolvedBattleBoards> | undefined
 let speed = 1
 let replayAvailable = false
 let pendingReport: BattleReport | undefined
+let renderedReportRound: number | undefined
 let afterBattle: Snapshot | undefined
 let playerImpact: (PlayerImpact & { at: number }) | undefined
 let tavernUpgradeTimer: number | undefined
@@ -493,7 +500,7 @@ function connect(value: Session) {
             if (deployed) playCrewVoice(deployed)
             if (command.type === 'UseHeroPower') {
               playEffect('power')
-              if (command.targetId) playEffect('buff')
+              if (command.targetId && heroDefinition(ownPlayer(state)?.heroId)?.voyage.kind !== 'battle') playEffect('buff')
             } else if (command.type === 'CastSpell') {
               const spell = state.you.spells?.find(card => card.id === command.spellId)
               const action = spell && tacticCards[spell.spellId]?.action
@@ -626,7 +633,10 @@ function battleReport(state: Snapshot, battle: BattleView): BattleReport {
   const participants = [battle.leftSeat, battle.rightSeat]
   const names = (value: number) => state.players.find(player => player.seat === value)?.name ?? '对手'
   const prefix = `第 ${state.round} 回合 · `
-  if (battle.winner === 'draw') return { title: '平局', detail: `${prefix}${names(battle.leftSeat)} 与 ${names(battle.rightSeat)} 战平。`, tone: 'draw' }
+  const captainEffects = captainEffectSummary(battle)
+  if (battle.winner === 'draw') {
+    return { round: state.round, title: battleOutcomeLabels.draw, detail: `${prefix}${names(battle.leftSeat)} 与 ${names(battle.rightSeat)} 战平。`, captainEffects, tone: 'draw' }
+  }
   const winner = battle.winner === 'left' ? battle.leftSeat : battle.rightSeat
   const loser = battle.winner === 'left' ? battle.rightSeat : battle.leftSeat
   const played = participants.includes(seat) && battle.ghostSeat !== seat
@@ -636,10 +646,28 @@ function battleReport(state: Snapshot, battle: BattleView): BattleReport {
   const impact = battleImpact(state, battle)
   const damage = loser === battle.ghostSeat ? '' : `，造成 ${battle.playerDamage} 点伤害${impact?.armorLost ? `（护甲抵挡 ${impact.armorLost} 点）` : ''}`
   return {
-    title: played ? (winner === seat ? '胜利' : '战败') : '战斗结束',
+    round: state.round,
+    title: played ? battleOutcomeLabels[winner === seat ? 'win' : 'loss'] : '战斗结束',
     detail: `${prefix}${outcome}${damage}。`,
+    captainEffects,
     tone: played ? (winner === seat ? 'win' : 'loss') : 'neutral',
   }
+}
+
+function captainEffectSummary(battle: BattleView): string {
+  const skills = new Map<string, { name: string; outcomes: Set<string> }>()
+  for (const event of battle.events) {
+    if (event.type !== 'Effect' || !event.effect.heroId) continue
+    const { effect } = event
+    const heroId = event.effect.heroId
+    const skill = skills.get(heroId) ?? { name: effectLook(effect).label, outcomes: new Set<string>() }
+    for (const target of effect.targets) {
+      const text = effectGains(target, effect)
+      if (text) skill.outcomes.add(text)
+    }
+    skills.set(heroId, skill)
+  }
+  return [...skills.values()].map(({ name, outcomes }) => [`「${name}」`, ...outcomes].join('、')).join('　/　')
 }
 
 function clearTavernUpgrade() {
@@ -802,6 +830,11 @@ function syncArena(state: Snapshot, previous?: RoomState) {
   }
   showBattleReport()
   if (!recruiting) scene?.setBoard(state.you.board, undefined, undefined, unitStatHistory)
+  const last = state.you.lastBattle
+  if (recruiting && last && renderedReportRound !== last.round) {
+    const opponent = state.players.find(player => player.seat === last.opponentSeat)?.name ?? '对手'
+    renderReport({ round: last.round, title: battleOutcomeLabels[last.outcome], detail: `第 ${last.round} 轮 · 对阵 ${opponent}。`, tone: last.outcome })
+  }
   if (recruiting && previous) {
     for (const effect of newEffects) playEffect(effectSound(effect))
     showRecruitFeedback(state, newEffects)
@@ -809,16 +842,19 @@ function syncArena(state: Snapshot, previous?: RoomState) {
   }
   if (state.phase === 'finished') {
     const rank = ownPlayer(state)?.rank
-    renderReport({ title: rank === 1 ? '夺得冠军' : rank ? `第 ${rank} 名` : '本局结束',
+    renderReport({ round: state.round, title: rank === 1 ? '夺得冠军' : rank ? `第 ${rank} 名` : '本局结束',
       detail: `第 ${state.round} 回合结束。`, tone: rank === 1 ? 'win' : 'neutral' })
   }
 }
 
 function renderReport(report?: BattleReport) {
+  renderedReportRound = report?.round
   dom.reportPanel.dataset.outcome = report?.tone ?? 'empty'
   dom.reportOutcome.hidden = !report
   dom.reportOutcome.textContent = report?.title ?? ''
   dom.report.textContent = report?.detail ?? initialReport
+  dom.reportCaptainEffects.hidden = !report?.captainEffects
+  dom.reportCaptainEffects.textContent = report?.captainEffects ?? ''
 }
 
 function showBattleReport() {
@@ -1092,11 +1128,9 @@ function unitLabel(name: string, meta: string) {
 }
 
 function unitDetails(unit: UnitView): string[] {
-  const assignment = units[unit.unitId]?.assignment
   const keywords = unit.keywords.map(keyword => keywordNames[keyword]).join('、')
   const deathrattles = unit.deathrattles?.map(unitName).join('、')
-  return [...new Set([...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : '',
-    assignment ? `职务 · ${assignment}` : ''].filter(Boolean))]
+  return [...new Set([...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean))]
 }
 
 function renderActiveRaces(list: HTMLElement, races: readonly MinionRace[]) {
@@ -1252,11 +1286,13 @@ function makePlayerRow(seat: number) {
   insignia.append(portrait)
   const info = document.createElement('div')
   const name = document.createElement('strong')
+  const position = document.createElement('span')
+  position.className = 'player-position'
   const nameText = document.createTextNode('')
   const ownLabel = document.createElement('span')
   ownLabel.className = 'player-you'
   ownLabel.textContent = ' · 你'
-  name.append(nameText, ownLabel)
+  name.append(position, nameText, ownLabel)
   const tier = document.createElement('small')
   info.append(name, tier)
   const vital = document.createElement('span')
@@ -1282,7 +1318,7 @@ function makePlayerRow(seat: number) {
   vitals.append(score, health, armor)
   vital.append(vitals, life)
   row.append(insignia, info, vital)
-  return { row, portrait, nameText, ownLabel, tier, score, health, healthNumber, armor, life, damage, hit: undefined as typeof playerImpact }
+  return { row, portrait, position, nameText, ownLabel, tier, score, health, healthNumber, armor, life, damage, hit: undefined as typeof playerImpact }
 }
 
 const playerRows = Array.from({ length: MAX_PLAYERS }, (_, seat) => makePlayerRow(seat))
@@ -1323,11 +1359,13 @@ function renderPlayers(state: Snapshot) {
   }).sort((a, b) => (a.player.rank ?? 0) - (b.player.rank ?? 0)
     || (b.player.score ?? 0) - (a.player.score ?? 0) || a.player.seat - b.player.seat)
 
-  const rows = standings.map(({ player, impact, health, armor }) => {
+  const rows = standings.map(({ player, impact, health, armor }, index) => {
     const seat = playerRows[player.seat]
     const own = player.seat === you.seat
     const recruiting = phase === 'recruit' && player.kind === 'human'
     seat.row.classList.toggle('you', own)
+    seat.position.hidden = phase !== 'recruit'
+    seat.position.textContent = `${index + 1}.`
     seat.nameText.data = player.seat === HOST_SEAT ? '房主' : player.name
     seat.ownLabel.hidden = !own
     const status = recruiting ? (player.ready ? '已准备' : '招募中') : player.kind === 'ai' ? 'AI' : '真人'
@@ -1364,6 +1402,21 @@ function renderPlayers(state: Snapshot) {
   })
   reorderPlayerRows(rows)
   dom.alive.textContent = `${players.length} 支船队`
+  const ownIndex = standings.findIndex(({ player }) => player.seat === you.seat)
+  dom.recruitSummary.hidden = phase !== 'recruit' || ownIndex < 0
+  if (!dom.recruitSummary.hidden) {
+    dom.recruitRank.textContent = String(ownIndex + 1)
+    dom.recruitScore.textContent = `${standings[ownIndex].player.score ?? 0} 分`
+
+    const last = you.lastBattle
+    const opponent = last && players.find(player => player.seat === last.opponentSeat)
+    dom.recruitLastBattle.dataset.outcome = last?.outcome ?? 'empty'
+    dom.recruitLastOutcome.textContent = last ? battleOutcomeLabels[last.outcome]
+      : state.round === 1 ? '尚未交战' : '暂无结果'
+    dom.recruitLastOpponent.hidden = !last
+    dom.recruitLastOpponent.textContent = last ? opponent?.name ?? '对手' : ''
+    dom.recruitLastOpponent.title = dom.recruitLastOpponent.textContent
+  }
 }
 
 function renderSlots(board: Snapshot['you']['board'], enabled: boolean, held: UnitView | undefined, targets: ReadonlySet<string>,
@@ -2117,6 +2170,10 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   dom.battleNearSide.textContent = figures.near?.seat === state.you.seat && !figures.near.ghost ? '你' : '观战方'
   const skill = renderHeroIdentity(figures.near, 'near', power)
   renderHeroIdentity(figures.far, 'far')
+  const action = skill?.hero.voyage
+  const battleSkill = action?.kind === 'battle' ? captainBattleSkills[action.skill] : undefined
+  const crewType = battleSkill && `${raceNames[battleSkill.race]}${battleSkill.role === 'guard' ? '护卫'
+    : battleSkill.role ? `${crewRoleNames[battleSkill.role]}员` : '队员'}`
   const available = canUseHeroPower(state)
   const button = dom.useHeroPower
   const buttonIcon = button.querySelector<HTMLElement>('.hero-power-icon')!
@@ -2127,10 +2184,11 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   if (skill && power && !power.passive) {
     const { hero, name, cost } = skill
     let status = '暂不可用'
-    if (power.used) status = '技能已用'
+    if (power.used) status = battleSkill ? '出航时触发' : '技能已用'
     else if (powerTarget) status = '取消选择目标'
     else if (available) status = power.targetIds.length ? '选择目标' : '使用技能'
     else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '补给不足'
+    else if (battleSkill?.target === 'board' && !power.targetIds.length && canRecruit()) status = `需要已上场的${crewType}`
     button.dataset.state = powerTarget ? 'targeting' : available ? 'ready' : 'unavailable'
     setHeroPowerIcon(buttonIcon, hero)
     dom.heroActionName.textContent = name
@@ -2169,12 +2227,15 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   const addTarget = (unit: UnitView | null, slot: number, area: string) => {
     if (unit) targets.set(unit.id, { label: `${area} ${slot + 1} · ${unitName(unit)}`, unit })
   }
-  state.you.board.forEach((unit, slot) => addTarget(unit, slot, '站位'))
-  state.you.bench.forEach((unit, slot) => addTarget(unit, slot, '待命'))
-  state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '招募所'))
+  state.you.board.forEach((unit, slot) => addTarget(unit, slot, battleSkill ? '舱位' : '站位'))
+  if (!battleSkill) {
+    state.you.bench.forEach((unit, slot) => addTarget(unit, slot, '待命'))
+    state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '招募所'))
+  }
   const first = powerTarget.first
   const needsTwo = power.maxTargets === 2
-  const hint = !needsTwo ? '请选择一个目标。' : first
+  const hint = battleSkill ? `请选择一名已上场的${crewType}。所选队员必须留在场上，技能才会在战斗中触发。`
+    : !needsTwo ? '请选择一个目标。' : first
     ? `已选${targets.get(first)?.label ?? '第一个目标'}，请选择第二个目标。` : '请选择第一个目标。'
   const hintChanged = dom.heroTargetPrompt.textContent !== hint
   if (hintChanged) dom.heroTargetPrompt.textContent = hint
@@ -2215,7 +2276,7 @@ function renderBuddy(state: Snapshot, enabled: boolean) {
   const taken = buddy.count >= 2
   const buddyLabel = designName(unit.id)
   dom.buddyName.textContent = buddyLabel
-  dom.buddyDescription.replaceChildren([unitMeta(unit), unit.assignment].filter(Boolean).join(' · '),
+  dom.buddyDescription.replaceChildren(unitMeta(unit),
     definitionStats(unit), cardDesign(unit.id)?.normal.rules ?? harborText(unit.text))
   dom.buyBuddy.disabled = taken || !enabled || !buddy.canBuy || !!placement
   dom.buyBuddy.textContent = taken ? '伙伴已领取' : buddy.canBuy ? '领取伙伴' : '完成两份合约后可领取'
@@ -2255,6 +2316,8 @@ function renderTurn(state: Snapshot) {
     )
   }
   const last = voyage?.last
+  const settlementAnchor = state.phase === 'recruit' ? dom.voyageResult : dom.hint
+  if (dom.voyageSettlement.nextElementSibling !== settlementAnchor) settlementAnchor.before(dom.voyageSettlement)
   if (last && state.phase !== 'combat') {
     const round = `第 ${last.round} 轮返港`
     if (dom.voyageSettlement.hidden || dom.voyageSettlementRound.textContent !== round) {
@@ -2522,6 +2585,14 @@ dom.buyBuddy.addEventListener('click', () => {
 })
 element('dismiss-error').addEventListener('click', () => showRoomError())
 dom.ready.addEventListener('click', () => send({ type: 'Ready' }))
+dom.recruitStanding.addEventListener('click', () => {
+  const state = gameState()
+  if (!state) return
+  const row = playerRows[state.you.seat].row
+  row.tabIndex = -1
+  row.focus({ preventScroll: true })
+  row.scrollIntoView({ block: 'nearest' })
+})
 dom.cancelPlacement.addEventListener('click', () => cancelSelection())
 dom.unitClose.addEventListener('click', () => cancelSelection())
 dom.unitAction.addEventListener('click', () => {
