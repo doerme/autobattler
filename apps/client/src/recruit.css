@@ -252,8 +252,7 @@
 :is(#buddy-description, #quest-description, #secret-description, .choice-option) { white-space: pre-line; }
 .recruit-hero .hero-identity .hero-portrait { width: 24px; height: 24px; }
 .recruit-hero .hero-health { font-size: 13px; }
-.recruit-hero .hero-skill { position: relative; }
-.recruit-hero .hero-skill p { position: absolute; z-index: 5; top: calc(100% + 3px); right: 0; width: max-content; max-width: min(204px, 64vw); margin: 0; padding: 7px 9px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface-inset); box-shadow: 0 4px 12px #070a11a8; }
+.recruit-hero .hero-skill > p { position: absolute; z-index: 5; inset-block-start: calc(100% + 3px); inset-inline-end: 8px; width: max-content; max-width: min(204px, calc(100% - 16px)); margin: 0; padding: 7px 9px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface-inset); box-shadow: 0 4px 12px #070a11a8; }
 #buy-buddy { min-height: 29px; padding: 4px 6px; color: var(--gold); font-size: 11px; }
 #buy-buddy:disabled { color: var(--muted); }
 .placement { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex: 1 1 100%; padding: 4px 5px 4px 9px; border: 1px solid #847553; border-radius: 6px; background: #282722; }
@@ -328,7 +327,6 @@
   .shop-bar .toolbar { flex: 1 1 100%; }
   .shop-bar .tavern-controls .gold { margin-inline-end: auto; }
   .shop-bar .toolbar button { min-height: 36px; padding-inline: 5px; }
-  .recruit-hero .hero-skill p { left: 0; right: auto; }
 }
 
 @media (orientation: landscape) and (540px < height <= 740px) {
@@ -387,17 +385,10 @@
   }
   .recruiting .shop-card-identity h3 { font-size: clamp(12px, 13cqi, 17px); line-height: 1.2; text-wrap: pretty; }
   .recruiting .shop-card-details {
-    display: -webkit-box;
-    grid-row: 3;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    min-width: 0;
-    overflow: hidden;
     color: #f2ecdf;
     font-size: 12px;
     line-height: 1.35;
   }
-  .recruiting .shop-card-details:empty { display: none; }
   .recruiting .shop-inspect {
     position: absolute;
     display: flex;
@@ -425,7 +416,7 @@
   .recruiting .shop-card-actions .icon, .recruiting .shop-price::before { display: none; }
   .recruiting .shop-price { font-size: 10px; }
   @container (max-width: 118px) {
-    .recruiting .shop-card-identity .unit-passives, .recruiting .shop-card-details { display: none; }
+    .recruiting .shop-card-identity .unit-passives { display: none; }
     .recruiting .shop-card-actions { grid-template-columns: minmax(0, 1fr); gap: 3px; }
     .recruiting .shop-card-actions button { min-height: 28px; padding: 2px 1px; }
   }

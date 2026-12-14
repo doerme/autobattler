@@ -179,7 +179,7 @@
                         <span class="hero-power-copy"><strong id="hero-action-name"></strong><small id="hero-action-status"></small></span>
                         <span class="hero-power-cost" id="hero-action-cost" aria-hidden="true"><span class="icon" data-icon="coin"></span><span id="hero-action-price"></span></span>
                       </button>
-                      <details class="hero-skill hero-power-details" id="hero-power-details">
+                        <details class="hero-skill hero-power-details" id="hero-power-details" name="recruit-hero-info">
                         <summary class="hero-power-summary" id="hero-power-skill">
                           <span class="hero-power-icon" aria-hidden="true"></span><span class="hero-power-summary-name"></span>
                           <small class="hero-power-summary-status" hidden></small>
@@ -188,11 +188,11 @@
                       </details>
                     </div>
                     <div class="buddy-control" id="buddy-control" hidden>
-                      <details class="hero-skill"><summary id="buddy-name"></summary><p id="buddy-description"></p></details>
+                      <details class="hero-skill" name="recruit-hero-info"><summary id="buddy-name"></summary><p id="buddy-description"></p></details>
                       <button class="quiet" type="button" id="buy-buddy"></button>
                     </div>
-                      <details class="hero-skill" id="quest-control" hidden><summary id="quest-summary"></summary><p id="quest-description"></p></details>
-                      <details class="hero-skill" id="secret-control" hidden><summary id="secret-summary"></summary><p id="secret-description"></p></details>
+                      <details class="hero-skill" id="quest-control" name="recruit-hero-info" hidden><summary id="quest-summary"></summary><p id="quest-description"></p></details>
+                      <details class="hero-skill" id="secret-control" name="recruit-hero-info" hidden><summary id="secret-summary"></summary><p id="secret-description"></p></details>
                   </div>
                   <div class="hero-power-targets action-guide" id="hero-power-targets" role="group" aria-label="英雄技能目标" hidden>
                     <p id="hero-target-prompt" role="status"></p>
