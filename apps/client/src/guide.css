@@ -114,6 +114,7 @@ dialog.guide {
 .guide-example img[hidden] + .guide-example-copy { padding-inline-start: 13px; }
 .guide-example-copy small { color: var(--race-ink); font-size: 11px; }
 .guide-example-copy p { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.guide-example-copy .guide-example-skill { color: var(--race-ink); }
 
 .guide-practice-heading > span { color: var(--gold); font-size: 12px; }
 .guide-steps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }

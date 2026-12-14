@@ -30,7 +30,7 @@ function fillCard(unit) {
     portrait.hidden = false;
     portrait.src = unit.portrait;
   }
-  field('rules').textContent = unit.text;
+  field('rules').textContent = [unit.text, unit.assignment].filter(Boolean).join(' ');
   field('tier').textContent = unit.tier + ' 阶';
   for (const name of unit.races) {
     const race = document.createElement('span');
@@ -49,7 +49,7 @@ function render() {
   const matches = catalog.units.filter(unit =>
     (!source || unit.source === source)
     && (!race || unit.races.includes(race))
-    && (!search || unit.name.toLocaleLowerCase().includes(search) || unit.id.toLocaleLowerCase().includes(search))
+    && (!search || [unit.name, unit.assignment, unit.id].some(label => label?.toLocaleLowerCase().includes(search)))
   );
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   currentPage = Math.min(pages, Math.max(1, currentPage));

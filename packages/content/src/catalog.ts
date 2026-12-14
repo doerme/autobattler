@@ -1,7 +1,7 @@
 import { minionRaces } from '@autobattler/protocol'
 import { z } from 'zod'
 
-export const CONTENT_VERSION = 'star-harbor-voyage-1'
+export const CONTENT_VERSION = 'star-harbor-voyage-2'
 export const crewRoles = ['carrier', 'guard', 'repair', 'lookout', 'striker', 'rigger', 'purser'] as const
 export type CrewRole = (typeof crewRoles)[number]
 
@@ -16,9 +16,27 @@ const named = z.object({ id, name: z.string() })
 const described = named.extend({ text: z.string() })
 const voyageRole = z.strictObject({ role: z.enum(crewRoles), strength: positive })
 
+const skillName = { name: z.string().min(1) }
+const attackCondition = z.enum(['always', 'adjacent', 'alone', 'opening', 'sameBerth', 'stronger', 'rear', 'guard'])
+const crewSkill = z.discriminatedUnion('kind', [
+  z.strictObject({ ...skillName, kind: z.literal('buff'),
+    when: z.enum(['start', 'afterAttack', 'afterWound', 'afterKill', 'death']),
+    target: z.enum(['self', 'adjacent', 'ahead', 'behind', 'nearest', 'weakest', 'front', 'rear', 'adjacentRear']),
+    attack: count, health: count,
+  }),
+  z.strictObject({ ...skillName, kind: z.literal('block'),
+    when: z.enum(['hit', 'counter', 'attack', 'intercept']), amount: positive,
+  }),
+  z.strictObject({ ...skillName, kind: z.literal('strike'), condition: attackCondition, amount: positive }),
+  z.strictObject({ ...skillName, kind: z.literal('weaken'), condition: attackCondition, amount: positive }),
+  z.strictObject({ ...skillName, kind: z.literal('bypass'), condition: attackCondition, amount: count }),
+])
+
 const unit = described.extend({
   tier, attack: positive, health: positive, race, races: z.array(minionRace).optional(),
+  assignment: z.string().min(1).optional(),
   voyage: voyageRole, buddy: z.literal(true).optional(), attachment: z.literal(true).optional(),
+  skill: crewSkill.optional(),
 })
 
 const amountAction = z.strictObject({
@@ -55,6 +73,7 @@ const catalog = z.strictObject({
 })
 
 export type ContentCatalog = z.infer<typeof catalog>
+export type CrewSkill = z.infer<typeof crewSkill>
 export type VoyageAction = z.infer<typeof tacticAction>
 export type ContractDefinition = z.infer<typeof contract>
 
@@ -63,6 +82,25 @@ export function parseContent(value: unknown): ContentCatalog {
   const units = [...content.recruits, ...content.buddies, ...content.tokens]
   for (const [name, entries] of Object.entries({ units, heroes: content.heroes, spells: content.spells, quests: content.quests, rewards: content.rewards })) {
     if (new Set(entries.map(entry => entry.id)).size !== entries.length) throw new Error('Duplicate content ID in ' + name)
+  }
+  const names = new Set<string>()
+  for (const character of [...content.heroes, ...units.filter(unit => !unit.attachment)]) {
+    const parts = character.name.split('·')
+    if (parts.length !== 2 || !parts.every(part => part.trim())) throw new Error('Missing character name for ' + character.id)
+    for (const name of parts[1].split('与')) {
+      if (names.has(name)) throw new Error('Duplicate character name: ' + name)
+      names.add(name)
+    }
+  }
+  for (const unit of units) {
+    const { skill } = unit
+    if ((unit.race !== 'NONE' || unit.races?.length) && !unit.attachment && !skill) throw new Error('Missing crew skill for ' + unit.id)
+    if (skill?.kind === 'buff' && ((!skill.attack && !skill.health) || (skill.when === 'death' && skill.target === 'self'))) {
+      throw new Error('Invalid crew buff for ' + unit.id)
+    }
+    if (skill?.kind === 'block' && skill.when === 'intercept' && unit.voyage.role !== 'guard') {
+      throw new Error('Only guards can have an intercept skill: ' + unit.id)
+    }
   }
   const buddyIds = new Set(content.buddies.filter(unit => unit.buddy).map(buddy => buddy.id))
   const equipment = new Set(content.tokens.filter(unit => unit.attachment).map(unit => unit.id))

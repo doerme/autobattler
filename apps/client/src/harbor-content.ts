@@ -1,4 +1,4 @@
-import { crewRoleNames, heroes, units } from '@autobattler/content'
+import { crewRoleNames, crewSkillText, heroes, units } from '@autobattler/content'
 import type { HeroDefinition, Race } from '@autobattler/content'
 import { captainPortraits, crewPortraits } from './assets/harbor/voyage-portraits.ts'
 
@@ -59,8 +59,9 @@ function pennant(race: Race, mark: string): string | undefined {
 export function cardDesign(id: string) {
   const unit = units[id]
   if (!unit) return
-  return { name: unit.name, skill: crewRoleNames[unit.voyage.role], intro: '', normal: { rules: unit.text },
-    gold: { rules: unit.text } }
+  const { skill } = unit
+  const rules = skill ? `${unit.text}\n「${skill.name}」${crewSkillText(skill)}` : unit.text
+  return { name: unit.name, skill: crewRoleNames[unit.voyage.role], intro: '', normal: { rules }, gold: { rules } }
 }
 
 export function designName(id: string): string {

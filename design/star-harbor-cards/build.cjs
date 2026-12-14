@@ -20,7 +20,8 @@ const units = sources.flatMap(({ id, name, roster }) => roster
     return {
       id: unit.id, name: unit.name, source: id, origin: unit.attachment ? '装备' : name,
       race: unit.race, races: (unit.races ?? [unit.race]).map(race => raceNames[race]),
-      role: crewRoleNames[unit.voyage.role], text: unit.text, tier: unit.tier, attack: unit.attack, health: unit.health,
+      role: crewRoleNames[unit.voyage.role], assignment: unit.assignment, text: unit.text,
+      tier: unit.tier, attack: unit.attack, health: unit.health,
       portrait: portrait ? './portraits/' + path.basename(fileURLToPath(portrait)) : undefined,
     };
   }));

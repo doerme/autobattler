@@ -22,13 +22,35 @@ corepack pnpm dev
 - 返港时按幸存队员结算运力。每箱货物得 1 分，完成合约再得额外积分和奖励。护送合约检查 6、7 号舱位的幸存队员。船况影响交付，所有船队都参加七轮。
 - 船长每轮可消耗补给调度一次。完成两份合约后可以免费领取一次专属伙伴。
 
-内容版本为 **star-harbor-voyage-1**。全卡库有 192 张队员牌、92 名船长及其 92 名伙伴、97 张战术牌、65 张临时队员牌、2 张装备牌、14 份合约和 32 种奖励。每局从十个种族中随机开放五个，同一局的船长和补给包共用这组种族，中立卡始终可用。双种族队员有一个种族开放即可出现。 [卡池定义](packages/content/src/voyage-cards.ts)
+内容版本为 **star-harbor-voyage-2**。全卡库有 192 张队员牌、92 名船长及其 92 名伙伴、97 张战术牌、65 张临时队员牌、2 张装备牌、14 份合约和 32 种奖励。每局从十个种族中随机开放五个，同一局的船长和补给包共用这组种族，中立卡始终可用。双种族队员有一个种族开放即可出现。战斗技能随队员牌配置，可在队员详情查看。 [卡池定义](packages/content/src/voyage-cards.ts)
+
+## 队员出场语音
+
+349 名队员都有独立的「称号·角色名」。详情保留原职务和职级。招募并上场、从待命区上阵成功后播放中文台词，连续上阵时前一句在 80 毫秒内淡出。语音跟随「交互音效」开关。客户端只为商店和待命区的队员预加载音频，确认上阵后超过 600 毫秒才就绪的语音会跳过。
+
+配音表 [crew-voices.json](packages/content/src/crew-voices.json) 按卡牌 ID 维护角色名 `name`、台词 `text`、中文音色编号 `speaker`、语速 `speed`。可用 `reading` 单独修正多音字的读法。编辑台词后，重新生成相应的 MP3 并一同提交。游戏和常规构建直接使用已生成的音频。改动角色名会改变卡池内容，已发布的版本需要另升版本号并运行 `node design/star-harbor-cards/build.cjs` 更新图鉴。
+
+仅重新配音时需要 Python 和本地 Kokoro v1.1 中文模型。以下 PowerShell 示例在临时目录安装工具并生成砂柚的语音。省略末尾的卡牌 ID 可生成全部语音。
+
+```powershell
+$work = Join-Path $env:TEMP 'star-harbor-voice-v2'
+python -m venv "$work\venv"
+$python = "$work\venv\Scripts\python.exe"
+& $python -m pip install sherpa-onnx==2.0.4 numpy==2.5.5 imageio-ffmpeg==0.8.2
+curl.exe -fL -o "$work\kokoro.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2
+if ((Get-FileHash "$work\kokoro.tar.bz2").Hash -ne 'b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed') { throw '模型校验失败' }
+tar.exe -xjf "$work\kokoro.tar.bz2" -C $work
+& $python tools/crew-voices.py --model "$work\kokoro-multi-lang-v1_1" harbor-crew-beast-1
+& $python tools/crew-voices.py --check
+```
+
+`--check` 使用 FFmpeg 全量解码，检查单声道、24 kHz 采样率、时长、响度和峰值。只运行检查时可省略模型和 sherpa-onnx。
 
 ## 存档与测试
 
 默认用内存保存房间。需要跨重启保存时，将 .env.example 复制为 .env 并填写 DATABASE_URL，再运行 corepack pnpm content:migrate。迁移命令将当前卡池写入 autobattler_content，重复执行同一版本的同一份内容是安全的。服务端通过 /api/content 提供本局使用的目录。
 
-房间和回放按内容、规则和协议版本隔离。切换到航运合约版本后须新建房间。未开局或已完成的房间保留 24 小时。
+房间和回放按内容、规则和协议版本隔离。升级至 `star-harbor-voyage-2` 后保留旧版卡池记录，旧版房间和回放无法在新版中打开，需要新建房间。未开局或已完成的房间保留 24 小时。
 
 ```powershell
 corepack pnpm typecheck

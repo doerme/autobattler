@@ -16,9 +16,9 @@ BG22_401	探礁手·栖浮	听铃探礁	栖浮蹲在礁石上听回铃。每有�
 BG22_403	老哨手·贝叔	背潮口令	贝叔左耳贴着一枚裂螺。收船时他吹一遍旧口令，让左边的水手重新报一次到。	portrait	older round shell ferryman with cracked conch to his left ear
 BG23_013	潮门掌印·泠弦	合印应潮	泠弦在闸门边摆三卷空笺。每次有人在岸边施术，笺面就多一道水纹。	action	tall indigo tidal keeper casting water calligraphy toward three blank scrolls beside a sluice
 BG20_303	分晶长·岑红	夜班分晶	岑红每逢下工就把赤晶摊在桌上。无论是谁替矿井站过岗，都可以领走一颗。	place	red crystal-horned foreman at a warm mine table distributing garnets
-BG19_010t	背甲小卫	背盾当值	枝铃把路口交给了他。听见第三声铃响，他才把顶住山口大风的盾放下。	object	very low shot of a forest guardian with huge tortoise backshield braced at a windy pass
+BG19_010t	背甲小卫·铃垒	背盾当值	枝铃把路口交给了铃垒。听见第三声铃响，他才把顶住山口大风的盾放下。	object	very low shot of a forest guardian with huge tortoise backshield braced at a windy pass
 BG25_807t	裂炉芯·铸霭	双闪磁扣	熔契匠造它来替旧机甲输送动力。契印合上之后，它总会先试两下腕上的磁扣。	object	small jointed machine imp lantern engine, purple broken seal coiled magnet gauntlet close-up
-BG25_HERO_100pt	双芯造物	两盏同身	造灯师乌桐挑两枚仍有回声的灯芯，把它们并在同一具身躯里，送回雾港的夜班。	portrait	hand-assembled gray translucent dock sentinel with two unequal lit lantern cores, broken lower silhouette
+BG25_HERO_100pt	双芯造物·并烛	两盏同身	造灯师乌桐挑两枚仍有回声的灯芯，把它们并在同一具身躯里，取名并烛，送回雾港的夜班。	portrait	hand-assembled gray translucent dock sentinel with two unequal lit lantern cores, broken lower silhouette
 TB_BaconShop_HERO_41_Buddy	漆匣助理·折枝	最后一笔	折枝替金漆鉴定师露珂背着漆匣。无论队列多长，他都会把最后一笔金漆留到队尾。	object	close view of an explorer apprentice opening a traveling gold lacquer case with brush catching light
 BG20_HERO_100_Buddy	见习传令官·霜耳	为胜者记功	教官凛禾交给霜耳一本新的记功簿。她常把没来得及领奖的人先写在第一页。	portrait	short white wolf ears, moss cloak and notebook, dusk under pines
 BG22_HERO_007_Buddy	潮笺护印·镜澜	隔水照笺	镜澜替潮笺议长保管备用官印。每当码头上有人起符，她便在自己的符上盖一次印。	object	indigo gills and pale long fin visible beside a water-reflecting seal on two scrolls, deep blue

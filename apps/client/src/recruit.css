@@ -268,7 +268,7 @@
 .offer { display: grid; align-content: start; justify-items: start; gap: 6px; min-width: 0; min-height: 91px; padding: 8px; border: 1px solid color-mix(in srgb, var(--race-ink) 44%, #283640); border-radius: 7px; background: radial-gradient(ellipse at top, color-mix(in srgb, var(--race-ink) 21%, transparent), transparent), #1a2630; color: var(--text); text-align: left; }
 .offer strong { font-size: 14px; }
 .offer > .unit-cover { justify-self: stretch; }
-.offer-effect { color: #cfd8df; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.offer-effect { color: #cfd8df; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
 .offer:hover:enabled { border-color: var(--race-ink); }
 .offer:disabled { opacity: .74; }
 .choice-options .choice-option { min-height: 43px; white-space: normal; }

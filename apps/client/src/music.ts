@@ -1,6 +1,7 @@
 import home from './assets/music/home.mp3'
 import recruit from './assets/music/recruit.mp3'
 import combat from './assets/music/combat.mp3'
+import { createCrewVoices } from './crew-voices'
 import { createSoundPlayer } from './sound-effects'
 import type { Sound } from './sound-design'
 
@@ -20,6 +21,8 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
   let context: AudioContext | undefined
   let musicBus: GainNode | undefined
   let effects: ReturnType<typeof createSoundPlayer> | undefined
+  let voices: ReturnType<typeof createCrewVoices> | undefined
+  let recruits: string[] = []
   let playing: { track: Track; source: AudioBufferSourceNode; gain: GainNode } | undefined
   let track: Track = 'home'
   let round = 1
@@ -86,6 +89,8 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
     if (!context) return
     if (musicBus) musicBus.gain.value = muted ? 0 : 0.5
     if (effectsMuted || document.hidden) effects?.stop()
+    if (effectsMuted || document.hidden || requested !== 'recruit') voices?.stop()
+    else voices?.preload(recruits)
     if ((muted && effectsMuted) || document.hidden) {
       await context.suspend()
       return
@@ -111,7 +116,9 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
       if (!context) {
         context = new AudioContext({ sampleRate: 32000 })
         musicBus = context.createGain()
-        musicBus.connect(context.destination)
+        const musicLevel = context.createGain()
+        musicBus.connect(musicLevel).connect(context.destination)
+        voices = createCrewVoices(context, musicLevel)
         effects = createSoundPlayer(context)
       }
     } catch {
@@ -143,6 +150,14 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
     if (effectsMuted || document.hidden || context?.state !== 'running') return
     if (performance.now() - ageMs >= audibleSince) effects?.play(sound)
   }
+  function setRecruitVoices(ids?: string[]) {
+    recruits = ids ?? []
+    if (!ids) voices?.stop()
+    voices?.preload(effectsMuted || document.hidden ? [] : recruits)
+  }
+  function playCrewVoice(id: string) {
+    if (track === 'recruit' && !effectsMuted && !document.hidden && context?.state === 'running') void voices?.play(id)
+  }
   updateButton(musicButton, muted)
   updateButton(effectsButton, effectsMuted)
   musicButton.addEventListener('click', () => toggle(musicButton))
@@ -157,6 +172,9 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
   }, true)
   document.addEventListener('keydown', event => {
     if (event.target !== musicButton && event.target !== effectsButton) unlock()
+  }, true)
+  document.addEventListener('pointerup', event => {
+    if (event.isTrusted && event.target !== musicButton && event.target !== effectsButton) unlock()
   }, true)
   document.addEventListener('cancel', event => {
     if (event.target instanceof HTMLDialogElement) playEffect('cancel')
@@ -173,5 +191,5 @@ export function createGameAudio(musicButton: HTMLButtonElement, effectsButton: H
     track = next
     refresh()
   }
-  return { syncMusic, playEffect, stopBattleSounds: () => effects?.stop(true) }
+  return { syncMusic, playEffect, setRecruitVoices, playCrewVoice, stopBattleSounds: () => effects?.stop(true) }
 }

@@ -15,6 +15,30 @@ test('the original catalog preserves the full roster and every crew belongs to t
   assert.ok(Object.keys(units).every(id => id.startsWith('harbor-')))
 })
 
+test('every race card has a named skill and cards of the same race have distinct rules', () => {
+  const all = Object.values(units)
+  const names = new Set<string>()
+  for (const race of minionRaces) {
+    const rules = new Set<string>()
+    for (const unit of all.filter(unit => unit.race === race && !unit.races)) {
+      assert.ok(unit.skill, unit.id)
+      const { name, ...rule } = unit.skill
+      assert.ok(!names.has(name), name)
+      assert.ok(!rules.has(JSON.stringify(rule)), unit.id)
+      names.add(name)
+      rules.add(JSON.stringify(rule))
+    }
+    assert.equal(rules.size, 31)
+  }
+  const mixed = all.filter(unit => unit.races?.length === 2)
+  for (const unit of mixed) {
+    assert.ok(unit.skill, unit.id)
+    assert.ok(!names.has(unit.skill.name), unit.skill.name)
+    names.add(unit.skill.name)
+  }
+  assert.equal(names.size, 322)
+})
+
 test('each match drafts unique eligible captains and uses its five races for contract shops and rerolls', () => {
   const combinations = new Set<string>()
   let sawContractWithoutPreferredRaces = false

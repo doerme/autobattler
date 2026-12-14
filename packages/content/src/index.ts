@@ -2,8 +2,9 @@ import { minionRaces } from '@autobattler/protocol'
 import type { Keyword, MinionRace } from '@autobattler/protocol'
 import type { ContentCatalog } from './catalog.ts'
 export { CONTENT_VERSION, crewRoles, parseContent } from './catalog.ts'
+export { crewSkillText } from './crew-skill-text.ts'
 export { minionRaces }
-export type { ContentCatalog, ContractDefinition, CrewRole, VoyageAction } from './catalog.ts'
+export type { ContentCatalog, ContractDefinition, CrewRole, CrewSkill, VoyageAction } from './catalog.ts'
 export type { MinionRace } from '@autobattler/protocol'
 
 export const economy = {

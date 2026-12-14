@@ -11,7 +11,7 @@ import {
 import type { Player } from './recruit.ts'
 
 export { simulateBattle } from './combat.ts'
-export const RULES_VERSION = 'harbor-voyage-2'
+export const RULES_VERSION = 'harbor-voyage-3'
 const HERO_SELECT_MS = 30_000
 const botNames = ['铆灯工坊', '栎湾货队', '长灯值班船', '晶关护航队', '浅沙商会', '回响摆渡队', '盘风邮船']
 

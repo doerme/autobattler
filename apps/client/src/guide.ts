@@ -1,21 +1,21 @@
-import { hasRace, minionRaces, recruitUnits } from '@autobattler/content'
+import { crewSkillText, minionRaces, recruitUnits } from '@autobattler/content'
 import type { MinionRace } from '@autobattler/content'
 import { HOST_SEAT } from '@autobattler/protocol'
 import type { Command, LobbyCommand, LobbySnapshot, Snapshot } from '@autobattler/protocol'
 import { unitPortrait } from './harbor-content'
-import { raceNames, unitCardText, unitName } from './presentation'
+import { raceNames } from './presentation'
 
 const races: Record<MinionRace, { style: string; tip: string }> = {
-  BEAST: { style: '拂树湾船队擅长运货、侦察和修理。', tip: '让驮手靠近护卫，修补工存活到返港才能修船。' },
-  DEMON: { style: '赭岩渡船队靠账房和缆工调度补给。', tip: '账房返航后会追加补给，留意他面前的对位。' },
-  DRAGON: { style: '双翼坡船队擅长争取先手和整备帆索。', tip: '引航员叠加先航值，把缆工放到两名队员中间。' },
-  ELEMENTAL: { style: '回响坞船队可以在同一阵形兼顾整备、运货和修船。', tip: '让调律员贴邻最需要攻击增益的队员。' },
-  MECHANICAL: { style: '铆灯城船队擅长修船和保护货舱。', tip: '使用护船员挡在维修工旁，留下维修人手返港。' },
-  MURLOC: { style: '浅沙埠船队擅长增加交货上限。', tip: '浮筒搬运工存活后能多卸货，记得在出航前备足货箱。' },
-  NAGA: { style: '沉弦湾船队由测汐、修补和护卫配合。', tip: '同一艘船的瞭望值相加，测汐员能帮助队伍先出手。' },
-  PIRATE: { style: '盘风台船队适合快速补给和主动突击。', tip: '先让货商积累补给，再为前哨添置战术牌。' },
-  QUILBOAR: { style: '赤晶关船队擅长护航和整备。', tip: '在第 6、7 号舱位安排耐久较高的队员完成护送。' },
-  UNDEAD: { style: '长灯岸船队靠灯号交接维持补给和货运。', tip: '冷灯接力队员要活着返港才能多交货。' },
+  BEAST: { style: '拂树湾的林兽沿索桥结伴狩猎，也擅长运货、侦察和修理。', tip: '值班索桥猎手需要邻位友军，远航领班则适合留出两侧舱位。' },
+  DEMON: { style: '赭岩渡的契魔靠账房调度补给，打手和看守使用炭火与契印。', tip: '燃签账房可给后一舱位加攻击，契印看守则擅长承伤。' },
+  DRAGON: { style: '双翼坡的龙裔善用气流争先，缆工负责整备帆索。', tip: '值班云脊引航员靠先手追加伤害，见习领班能从邻位护卫旁掠过。' },
+  ELEMENTAL: { style: '回响坞的元灵以共振整备，也能集露运货、补缝修船。', tip: '值班共振调律员首次攻击后强化前一舱位，留意谁站在它前面。' },
+  MECHANICAL: { style: '铆灯城的机偶用铆钉补板、齿链装卸、摆臂护船。', tip: '把铆钉维护工放在想加固的队员后面，用摆臂护船员承接邻位攻击。' },
+  MURLOC: { style: '浅沙埠的贝民用浮筒运货，以贝壳和珍珠传讯。', tip: '值班浮筒搬运工加固自己，见习领班能加固相邻友军。' },
+  NAGA: { style: '沉弦湾的潮鳞靠测汐、修补和护卫协作。', tip: '测汐员能在反击前降低敌方攻击，涡流护船员则适合替邻位迎击。' },
+  PIRATE: { style: '盘风台的羽人用风筝领航，以绷索送货和突击。', tip: '风筝领航员可抢先手，空渡信使的部分阶级会从后舱发动突击。' },
+  QUILBOAR: { style: '赤晶关的晶角用晶轨、角盾和压力扳手护航。', tip: '值班晶轨架桥工放在 5 或 6 号舱位时，能加固紧邻的后舱。' },
+  UNDEAD: { style: '长灯岸的灯魂以冷灯、浮灯和雾标交班。', tip: '冷灯接力员的不同阶级会把灯交给最近、后方或耐久最低的友军，排位前先看牌面。' },
 }
 
 const steps = [
@@ -62,6 +62,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
   const exampleTier = dialog.querySelector('#guide-example-tier')!
   const exampleName = dialog.querySelector('#guide-example-name')!
   const exampleRules = dialog.querySelector('#guide-example-rules')!
+  const exampleSkill = dialog.querySelector<HTMLElement>('#guide-example-skill')!
   const practiceProgress = dialog.querySelector('#guide-practice-progress')!
   const practiceIntro = dialog.querySelector('#guide-practice-intro')!
   const stepList = dialog.querySelector('#guide-steps')!
@@ -145,7 +146,7 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
   function selectRace(race: MinionRace) {
     selectedRace = race
     const lesson = races[race]
-    const unit = recruitUnits.find(entry => hasRace(entry, race))!
+    const unit = recruitUnits.find(entry => entry.race === race && !entry.races)!
     const portrait = unitPortrait(unit.id)
     raceDetail.dataset.race = race
     raceTitle.textContent = raceNames[race]
@@ -154,10 +155,11 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
     art.hidden = !portrait
     if (portrait) art.src = portrait
     else art.removeAttribute('src')
-    const view = { id: unit.id, unitId: unit.id, attack: unit.attack, health: unit.health, golden: false, keywords: unit.keywords ?? [] }
-    exampleTier.textContent = `${unit.tier} 阶示例队员`
-    exampleName.textContent = unitName(view)
-    exampleRules.textContent = unitCardText(view).join(' ')
+    exampleTier.textContent = [`${unit.tier} 阶示例队员`, unit.assignment].filter(Boolean).join(' · ')
+    exampleName.textContent = unit.name
+    exampleRules.textContent = unit.text
+    exampleSkill.hidden = !unit.skill
+    exampleSkill.textContent = unit.skill ? `「${unit.skill.name}」${crewSkillText(unit.skill)}` : ''
     renderRaceStatus()
   }
 

@@ -68,13 +68,14 @@ const triggers: Record<UnitEffect['trigger'], [label: string, palette: Palette]>
 export function effectLook(effect: UnitEffect): EffectLook & { label: string } {
   const [label, palette] = triggers[effect.trigger]
   const look = palettes[palette]
+  const definition = units[effect.unitId]
+  if (effect.crewSkill && definition?.skill) return { ...look, label: definition.skill.name }
   const namedEffect = tacticCards[effect.unitId]
   if (namedEffect) return { ...look, label: harborText(namedEffect.name) }
   if (effect.trigger === 'heroPower' && effect.heroId) return { ...look, label: harborHero(effect.heroId)?.powerName ?? label }
   if (effect.trigger === 'onShieldLost' && effect.targets.some(target => target.keywords?.includes('shield'))) {
     return { ...look, label: '恢复圣盾' }
   }
-  const definition = units[effect.unitId]
   if (effect.trigger === 'windfury' && effect.golden && definition?.goldenKeywords?.includes('megaWindfury')) {
     return { ...look, label: '超级风怒' }
   }

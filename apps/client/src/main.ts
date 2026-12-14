@@ -12,6 +12,7 @@ import { battleImpact, battleInitiative, battleSides, heroesOnBoard, impactLoss,
 import type { CombatHero, PlayerImpact } from './scene/battle-presentation'
 import { createGuide } from './guide'
 import { createGameAudio } from './music'
+import { deployedCrew } from './crew-voices'
 import { effectSound, tacticSound } from './sound-effects'
 import { cardDesign, designName, harborHero as heroDefinition, harborText, unitPortrait } from './harbor-content'
 import { heroPowerIcon, setHeroPowerIcon } from './hero-power-icons'
@@ -105,7 +106,7 @@ const dom = {
 }
 
 const guide = createGuide(dom.helpDialog, render, () => { void createRoom() }, pulseActionGuide)
-const { syncMusic, playEffect, stopBattleSounds } = createGameAudio(dom.music, dom.effects)
+const { syncMusic, playEffect, setRecruitVoices, playCrewVoice, stopBattleSounds } = createGameAudio(dom.music, dom.effects)
 
 if (import.meta.env.DEV) {
   const assetLink = document.createElement('a')
@@ -326,6 +327,7 @@ async function requestSession(path: string, body: unknown, fallback: string) {
 
 function resetRoom() {
   stopBattleSounds()
+  setRecruitVoices()
   clearPending()
   roomState = undefined
   unitStatHistory.clear()
@@ -487,6 +489,8 @@ function connect(value: Session) {
           const state = gameState()
           const command = pending.command
           if (state?.phase === 'recruit' && state.phaseId === pending.phaseId) {
+            const deployed = deployedCrew(command, state.you)
+            if (deployed) playCrewVoice(deployed)
             if (command.type === 'UseHeroPower') {
               playEffect('power')
               if (command.targetId) playEffect('buff')
@@ -544,6 +548,7 @@ function connect(value: Session) {
 
   ws.addEventListener('close', event => {
     if (socket !== ws) return
+    setRecruitVoices()
     const reason = event.reason || serverError
     clearPending()
     joined = false
@@ -569,6 +574,9 @@ async function applyRoomState(state: RoomState) {
   const previous = roomState
   afterBattle = undefined
   roomState = state
+  setRecruitVoices(state.type === 'Snapshot' && state.phase === 'recruit'
+    ? [...state.you.shop, ...state.you.bench].flatMap(unit => unit ? [unit.unitId] : [])
+    : undefined)
   if (pending && (pending.accepted || pending.phaseId !== state.phaseId)) clearPending()
   if (state.type === 'Snapshot' && state.phase === 'recruit' && !scene && !sceneUnavailable) {
     void loadArena().catch(() => {})
@@ -1084,9 +1092,11 @@ function unitLabel(name: string, meta: string) {
 }
 
 function unitDetails(unit: UnitView): string[] {
+  const assignment = units[unit.unitId]?.assignment
   const keywords = unit.keywords.map(keyword => keywordNames[keyword]).join('、')
   const deathrattles = unit.deathrattles?.map(unitName).join('、')
-  return [...new Set([...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean))]
+  return [...new Set([...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : '',
+    assignment ? `职务 · ${assignment}` : ''].filter(Boolean))]
 }
 
 function renderActiveRaces(list: HTMLElement, races: readonly MinionRace[]) {
@@ -2205,7 +2215,8 @@ function renderBuddy(state: Snapshot, enabled: boolean) {
   const taken = buddy.count >= 2
   const buddyLabel = designName(unit.id)
   dom.buddyName.textContent = buddyLabel
-  dom.buddyDescription.replaceChildren(unitMeta(unit), definitionStats(unit), cardDesign(unit.id)?.normal.rules ?? harborText(unit.text))
+  dom.buddyDescription.replaceChildren([unitMeta(unit), unit.assignment].filter(Boolean).join(' · '),
+    definitionStats(unit), cardDesign(unit.id)?.normal.rules ?? harborText(unit.text))
   dom.buyBuddy.disabled = taken || !enabled || !buddy.canBuy || !!placement
   dom.buyBuddy.textContent = taken ? '伙伴已领取' : buddy.canBuy ? '领取伙伴' : '完成两份合约后可领取'
   dom.buyBuddy.setAttribute('aria-label', `${buddyLabel} · ${dom.buyBuddy.textContent}`)

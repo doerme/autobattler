@@ -1,5 +1,5 @@
 import { crewRoleNames, units } from '@autobattler/content'
-import type { CrewRole, UnitDefinition } from '@autobattler/content'
+import type { CrewRole, CrewSkill, UnitDefinition } from '@autobattler/content'
 import type { Keyword, UnitView } from '@autobattler/protocol'
 
 export const keywordNames: Record<Keyword, string> = {
@@ -17,6 +17,9 @@ const roleBadges: Record<CrewRole, readonly [string, PassiveTone]> = {
   carrier: ['运', 'recruit'], guard: ['卫', 'guard'], repair: ['修', 'growth'], lookout: ['望', 'spirit'],
   striker: ['锋', 'strike'], rigger: ['整', 'growth'], purser: ['给', 'recruit'],
 }
+const skillTones: Record<CrewSkill['kind'], PassiveTone> = {
+  buff: 'growth', block: 'guard', strike: 'strike', weaken: 'spirit', bypass: 'strike',
+}
 
 export function unitKeywords(unit: UnitDefinition, golden = false): readonly Keyword[] {
   return (golden ? unit.goldenKeywords ?? unit.keywords : unit.keywords) ?? []
@@ -25,11 +28,17 @@ export function unitKeywords(unit: UnitDefinition, golden = false): readonly Key
 type PassiveUnit = Pick<UnitView, 'unitId'> & { keywords: readonly Keyword[] }
 
 export function unitPassives(unit: PassiveUnit, combat = false): PassiveMark[] {
-  const role = units[unit.unitId]?.voyage.role
-  if (!role) return []
-  const [short, tone] = roleBadges[role]
-  if (combat && (role === 'carrier' || role === 'repair' || role === 'purser')) return []
-  return [[crewRoleNames[role], short, tone, role]]
+  const definition = units[unit.unitId]
+  if (!definition) return []
+  const { role } = definition.voyage
+  const passives: PassiveMark[] = []
+  if (!combat || (role !== 'carrier' && role !== 'repair' && role !== 'purser')) {
+    const [short, tone] = roleBadges[role]
+    passives.push([crewRoleNames[role], short, tone, role])
+  }
+  const { skill } = definition
+  if (skill) passives.push([skill.name, skill.name[0], skillTones[skill.kind], 'crewSkill'])
+  return passives
 }
 
 export function passiveSummary(passives: readonly PassiveMark[]): string {

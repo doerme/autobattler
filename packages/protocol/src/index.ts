@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 11
+export const PROTOCOL_VERSION = 12
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
@@ -101,7 +101,7 @@ const unitEffectSchema = z.strictObject({
     'onBuy', 'onRefresh', 'onUpgrade', 'onGain', 'onStatGain', 'buddy', 'heroPower',
   ]),
   outcome: z.enum(['buff', 'summon', 'damage', 'action']),
-  sourceId: id, unitId: id, golden: z.boolean(), heroId: id.optional(),
+  sourceId: id, unitId: id, golden: z.boolean(), heroId: id.optional(), crewSkill: z.literal(true).optional(),
   targets: z.array(z.strictObject({ id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional() })),
 })
 const recruitEffectsSchema = z.strictObject({ revision: z.number().int().positive(), events: z.array(unitEffectSchema) })

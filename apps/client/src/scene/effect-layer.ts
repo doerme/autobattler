@@ -246,7 +246,8 @@ export class EffectLayer {
     if (!source && !targets.length) return
     let flash = this.flashes.findLast(value => value.clock === clock && Math.abs(value.at - at) < 100
       && value.effect.sourceId === effect.sourceId && value.effect.unitId === effect.unitId && value.effect.heroId === effect.heroId
-      && value.effect.golden === effect.golden && value.effect.trigger === effect.trigger && value.effect.outcome === effect.outcome)
+      && value.effect.golden === effect.golden && value.effect.trigger === effect.trigger && value.effect.outcome === effect.outcome
+      && value.effect.crewSkill === effect.crewSkill)
     if (!flash) {
       const look = effectLook(effect)
       if (this.flashes.length === 48) this.remove(this.flashes.shift()!)

@@ -1,5 +1,7 @@
 import { CONTENT_VERSION, parseContent } from './catalog.ts'
+import crewVoices from './crew-voices.json' with { type: 'json' }
 import type { ContentCatalog, CrewRole, MinionRace, VoyageAction } from './index.ts'
+import { mixedCrewSkills, portCrewSkills, supportCrewSkills } from './voyage-crew-skills.ts'
 
 type Port = {
   name: string
@@ -22,6 +24,7 @@ const ports = {
 } as const satisfies Record<MinionRace, Port>
 
 const races = Object.keys(ports) as MinionRace[]
+const characters: Readonly<Record<string, { name: string }>> = crewVoices
 const roles: readonly CrewRole[] = ['carrier', 'guard', 'repair', 'lookout', 'striker', 'rigger', 'purser']
 type Unit = ContentCatalog['recruits'][number]
 type Tactic = ContentCatalog['spells'][number]
@@ -44,13 +47,16 @@ function roleText(role: CrewRole, strength: number): string {
   }
 }
 
-function crew(id: string, name: string, race: Unit['race'], role: CrewRole, tier: number, variant: number): Unit {
+function crew(id: string, assignment: string, race: Unit['race'], role: CrewRole, tier: number, variant: number, skill?: Unit['skill']): Unit {
   const strength = 1 + Math.floor((tier - 1 + variant % 2) / 3)
   const offensive = role === 'striker' || role === 'lookout'
+  const character = characters[id]
   return {
-    id, name, race, tier, voyage: { role, strength }, text: roleText(role, strength),
+    id, name: character?.name ?? assignment, ...(character && { assignment }),
+    race, tier, voyage: { role, strength }, text: roleText(role, strength),
     attack: tier + Number(offensive) + variant % 2,
     health: 2 + tier + Number(role === 'guard' || role === 'carrier') + (variant % 3),
+    ...(skill && { skill }),
   }
 }
 
@@ -135,11 +141,13 @@ export function createVoyageCatalog(): ContentCatalog {
   const rewards: ContentCatalog['rewards'] = []
   for (const [portIndex, race] of races.entries()) {
     const port = ports[race]
+    const skills = portCrewSkills[race]
+    const support = supportCrewSkills[race]
     const prefix = idFor(race)
     for (const [grade, { suffix, tiers }] of crewGrades.entries()) {
       port.crews.forEach((name, job) => {
         recruits.push(crew('harbor-crew-' + prefix + '-' + (grade * 4 + job + 1),
-          name + '·' + suffix, race, port.roles[job], tiers[job], grade + job))
+          name + '·' + suffix, race, port.roles[job], tiers[job], grade + job, skills[job][grade]))
       })
     }
     for (const [job, occupation] of captainJobs.entries()) {
@@ -154,14 +162,16 @@ export function createVoyageCatalog(): ContentCatalog {
         description: actionText(voyage), cost: kind === 'supply' ? 1 : 2,
         target: targeted ? 'board' : 'none', voyage,
       })
-      const partner = crew(id + '-partner', port.crews[job % 4] + '·随船支援', race, port.roles[job % 4], 3 + job % 3, job)
+      const crewJob = job % 4
+      const partner = crew(id + '-partner', port.crews[crewJob] + '·随船支援', race, port.roles[crewJob], 3 + job % 3, job,
+        support.partners[job])
       buddies.push({ ...partner, buddy: true })
     }
     for (let rank = 1; rank <= 6; rank += 1) {
       const job = (rank - 1) % 4
       tokens.push(crew('harbor-dispatch-' + prefix + '-' + rank,
         port.name + port.crews[job] + '·' + ['短驳', '近岸', '转港', '穿峡', '逆风', '深航'][rank - 1], race,
-        port.roles[job], rank, rank + portIndex))
+        port.roles[job], rank, rank + portIndex, support.dispatch[rank - 1]))
     }
     const tactics = [
       ['临时堆场', { kind: 'cargo', amount: 2 }, 1],
@@ -180,7 +190,7 @@ export function createVoyageCatalog(): ContentCatalog {
   commonCrews.forEach((name, i) => recruits.push(crew('harbor-crew-common-' + (i + 1),
     name, 'NONE', roles[i % roles.length], commonTiers[i], i)))
   mixedRaces.forEach(([first, second], i) => recruits.push({
-    ...crew('harbor-crew-mixed-' + (i + 1), mixedNames[i], first, roles[i % roles.length], 1 + i % 6, i),
+    ...crew('harbor-crew-mixed-' + (i + 1), mixedNames[i], first, roles[i % roles.length], 1 + i % 6, i, mixedCrewSkills[i]),
     races: [first, second],
   }))
   for (const [i, name] of ['巡港调度·苓舟', '浮仓领航·辛桥'].entries()) {
