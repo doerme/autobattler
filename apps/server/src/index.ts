@@ -1,9 +1,8 @@
 import { initializeContent } from '@autobattler/content'
-import { createVoyageCatalog } from '@autobattler/content/voyage-cards'
 import { loadPostgresContent } from './content-store.ts'
 import { buildServer } from './server.ts'
 
-initializeContent(process.env.DATABASE_URL ? await loadPostgresContent() : createVoyageCatalog())
+initializeContent(await loadPostgresContent())
 const app = buildServer()
 
 try {

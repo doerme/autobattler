@@ -16,9 +16,9 @@ BG22_401	探礁手·栖浮	听铃探礁	栖浮蹲在礁石上听回铃。每有�
 BG22_403	老哨手·贝叔	背潮口令	贝叔左耳贴着一枚裂螺。收船时他吹一遍旧口令，让左边的水手重新报一次到。	portrait	older round shell ferryman with cracked conch to his left ear
 BG23_013	潮门掌印·泠弦	合印应潮	泠弦在闸门边摆三卷空笺。每次有人在岸边施术，笺面就多一道水纹。	action	tall indigo tidal keeper casting water calligraphy toward three blank scrolls beside a sluice
 BG20_303	分晶长·岑红	夜班分晶	岑红每逢下工就把赤晶摊在桌上。无论是谁替矿井站过岗，都可以领走一颗。	place	red crystal-horned foreman at a warm mine table distributing garnets
-BG19_010t	背甲小卫·铃垒	背盾当值	枝铃把路口交给了铃垒。听见第三声铃响，他才把顶住山口大风的盾放下。	object	very low shot of a forest guardian with huge tortoise backshield braced at a windy pass
+BG19_010t	背甲小卫	背盾当值	枝铃把路口交给了他。听见第三声铃响，他才把顶住山口大风的盾放下。	object	very low shot of a forest guardian with huge tortoise backshield braced at a windy pass
 BG25_807t	裂炉芯·铸霭	双闪磁扣	熔契匠造它来替旧机甲输送动力。契印合上之后，它总会先试两下腕上的磁扣。	object	small jointed machine imp lantern engine, purple broken seal coiled magnet gauntlet close-up
-BG25_HERO_100pt	双芯造物·并烛	两盏同身	造灯师乌桐挑两枚仍有回声的灯芯，把它们并在同一具身躯里，取名并烛，送回雾港的夜班。	portrait	hand-assembled gray translucent dock sentinel with two unequal lit lantern cores, broken lower silhouette
+BG25_HERO_100pt	双芯造物	两盏同身	造灯师乌桐挑两枚仍有回声的灯芯，把它们并在同一具身躯里，送回雾港的夜班。	portrait	hand-assembled gray translucent dock sentinel with two unequal lit lantern cores, broken lower silhouette
 TB_BaconShop_HERO_41_Buddy	漆匣助理·折枝	最后一笔	折枝替金漆鉴定师露珂背着漆匣。无论队列多长，他都会把最后一笔金漆留到队尾。	object	close view of an explorer apprentice opening a traveling gold lacquer case with brush catching light
 BG20_HERO_100_Buddy	见习传令官·霜耳	为胜者记功	教官凛禾交给霜耳一本新的记功簿。她常把没来得及领奖的人先写在第一页。	portrait	short white wolf ears, moss cloak and notebook, dusk under pines
 BG22_HERO_007_Buddy	潮笺护印·镜澜	隔水照笺	镜澜替潮笺议长保管备用官印。每当码头上有人起符，她便在自己的符上盖一次印。	object	indigo gills and pale long fin visible beside a water-reflecting seal on two scrolls, deep blue
@@ -165,7 +165,7 @@ BG24_018	旧壳货主·壳槐	败班赏银	壳槐收藏一件掉色的蓝壳挂�
 BG24_020	十味茶师·白壶	客到分盏	白壶只备三只花纹各异的茶盏。每来一位没有会旗的旅人，他就替其他不同来路的客人续茶。	object	row of three patterned tea cups poured by human tea master, slate scarf at edge
 BG24_023	石肩门师·沉碑	借墙添厚	沉碑带着门柱的备用甲片随船。有人愿意拦在前面，他便挑最厚的一块给对方压肩。	portrait	big human stone armor contractor giving thick shoulder slab by rusted pier gate
 BG24_712	移墙匠·垒步	四门护垒	垒步把会走的堡垒改装成可借的盾铺。夜里四道门合拢，仍肯站在前排的人先拿到新盾。	place	mobile medieval earth fort on walking gears and neutral human engineer at parapet
-BG24_715	等潮侦员·迟枕	再等一阶	迟枕沿着扣过的栈桥每夜外走一格。出售打听到的消息时，她会带回这一次站位应有的消息。	place	human patient scout under sparse sea fog with rising wharf steps and telescope
+BG24_715	等潮侦员·迟枕	再等一阶	迟枕沿着扣过的栈桥每夜外走一格。卖出打听到的消息时，她会带回这一次站位应有的消息。	place	human patient scout under sparse sea fog with rising wharf steps and telescope
 BG24_719	变形作师·面匠	升一格壳	面匠把旧面罩挪到木案右端，铺一层新灰。来客戴上那一刻，已经是高一阶的新造型了。	object	human hands presenting asymmetrical unfinished pale stage mask above numbered-free step molds
 BG25_016	破灯弓手·射杪	摘罩落灯	射杪对挂在目标外侧的复生灯和护符很熟。每次拉弦，他先照着那两个结位瞄准。	action	adult human ranger aiming at two dangling charms, indigo fog and gold arrow
 BG25_105	来信笔友·纸西	伙伴折邮	纸西总给新伙伴的第一封信多写两行。他把邮费折在封口旁，下一位伙伴拆开就能领到。	object	quill and two copper coins pressed into cream envelope in sunlight, human sleeves
@@ -204,7 +204,7 @@ BG20_HERO_103_Buddy	双晶灯师·伏焰	晶成对照	血晶讲师请伏焰照�
 BG20_HERO_201_Buddy	左席师傅·回铎	临灯映锋	回铎教替换术师把东西摆在左手一侧。每次收灯，那一侧的徒弟都能照着姿势再做一遍。	portrait	human older teacher with a side mirror reflecting crescent blade
 BG20_HERO_202_Buddy	第三盏武客·雷槌	三问选势	雷槌替掌雷大师排试招牌。他总在两块旧牌旁增摆一块，给迟迟选不定的人第三条路。	object	human martial pupil arranging three enamel practice tiles near thunder-struck gong
 BG20_HERO_242_Buddy	层棚小牧·甸簇	每阶一格	甸簇替林地调停人整理高低不一的窝棚。他坚持每格只引一位住客，足够让山径通气。	place	forest ram-ear youth worker in adult stylization, tiered mossy huts with six alcoves
-BG20_HERO_280_Buddy	夜铺牵影·黛霭	买单留风	黛霭跟着破约见证人抄账，每收到一张买单就把雾拨薄。摊上的货撑到夜深才换回旧样。	portrait	silver-gray spectral market clerk, fading edges under blue stall and small warm lamp
+BG20_HERO_280_Buddy	夜铺牵影·黛霭	招募留风	黛霭跟着破约见证人抄账，每记下一次招募就把雾拨薄。摊上的货撑到夜深才换回旧样。	portrait	silver-gray spectral market clerk, fading edges under blue stall and small warm lamp
 BG20_HERO_282_Buddy	匣缝守役·沉砚	收回余力	沉砚替香灯主祭看护装回忆的木匣。每挪走一盏灯，他就把余下的热往自己的手套里抹。	object	gray-blue lamp spirit, open amber locket and heavily stitched glove touching embers
 BG20_HERO_283_Buddy	双线教航·盘舷	复跑航线	盘舷替风翼航首领第一次试飞。每张过关路线都由他再走一趟，免得哪个转弯没看清。	place	human aviation trainer overlooking twin loop routes through slate sea cliffs
 BG20_HERO_301_Buddy	软匣副手·盐羹	再分一份	盐羹总跟在吞纳术师身后接残羹。被点名时，他会准确把留在匣底的那一份递给下一位。	object	organic amethyst half-gel humanlike aide tilting glass ladle into an additional cup
@@ -230,7 +230,7 @@ BG24_HERO_204_Buddy	诊机二号·铜纱	查验四项	铜纱跟配件诊断师�
 BG25_HERO_100_Buddy	半灯匣役·肚蜡	匣开造物	肚蜡替造灯师乌桐把试制品送到雾港。自己退出门口时，他总让柜里的一件先出来顶班。	place	heavy stitched blue ghost steward opens cabinet where another twin-core shade waits
 BG25_HERO_103_Buddy	暗舷搭手·锁灰	邻位续缝	锁灰跟速归术师站在甲板尾。他听见有人落下甲板，就替那人的左右邻班各缝一截绳。	object	ghost stitched fingers tie two rope ends and amber knot in bluish mist
 BG25_HERO_105_Buddy	巡演星探·听场	伙伴镀星	听场替巡演经理看第一场试音。他给最合适的伙伴戴一枚金边徽章，再帮人把桌后的灯点上。	portrait	human concert scout offering gilt stage pin in backstage of amber harbor theater
-TB_BaconShop_HERO_01_Buddy	磨刃侦员·影尺	买客磨锋	影尺替磨刃匠打听招募所的新来者。记下每一笔买入时，他顺手把刀往磨石上再拖一回。	object	human profiler's curved short tool sliding along grindstone near purchase ledger
+TB_BaconShop_HERO_01_Buddy	磨刃侦员·影尺	招募磨锋	影尺替磨刃匠打听招募所的新来者。每登记一名新队员，他就顺手把刀往磨石上再拖一回。	object	human profiler's curved short tool sliding along grindstone near purchase ledger
 TB_BaconShop_HERO_02_Buddy	高架使者·升瓷	换上高格	升瓷替高阶收藏主在关门后挪货。听见清场铃，他就从上方柜架重新拿一组放回桌面。	place	human tall dark-clad attendant exchanged shelf contents near aged bronze ladders
 TB_BaconShop_HERO_08_Buddy	首阵护手·月弦	开步片罩	月弦替双锋队长数第一声靴响。最先迈出去的人往前一跨，就有薄罩陪他挡下那一趟。	action	human crescent-cloak bodyguard opening faint protective panel in front of sprinter
 TB_BaconShop_HERO_10_Buddy	花账掌事·分戈	逐币作选	分戈替航运行长白榆结算补贴。签下名字的人可以从账本左右两栏挑一项，全按当天花过的钱算。	object	human finance clerk sliding coin stack between two ruled columns with blank labels
@@ -238,7 +238,7 @@ TB_BaconShop_HERO_11_Buddy	二巡炉伴·燧迟	晚令重样	燧迟替炉火领�
 TB_BaconShop_HERO_12_Buddy	鸽径督运·回巢	空栏免换	回巢替轮值猎首管一摞种族货签。若招募所刚好没来本轮负责的人，他就免收一次换单款。	place	human couriermaster and stacked pigeon niches above harbor marketplace, little flags
 TB_BaconShop_HERO_14_Buddy	十蜡长者·钱脊	多族点赏	钱脊替蜡印议长记录来港的人。每多一种熟悉的族徽，他就在来宾凭证下垫上一枚新币。	object	human elder with sealing wax, diverse unlettered heraldry and a row of brass coins
 TB_BaconShop_HERO_15_Buddy	失归圣从·候格	护罩锐光	候格替点盾骑士在乱石码头守路。骑士碰过誓印以后，他先给已有护罩的人送一把备用刃。	portrait	human page kneeling beside severe gilded shield and second bright narrow blade
-TB_BaconShop_HERO_16_Buddy	夜贩零食·酥箱	送给三阶	酥箱替休席管事出售熬夜用的点心。后厨一关火，他就给来自三阶台的客人再添一盘。	place	human concession shop under summer lamps, small trios of confections in oak display
+TB_BaconShop_HERO_16_Buddy	夜贩零食·酥箱	送给三阶	酥箱替休席管事卖熬夜用的点心。后厨一关火，他就给来自三阶台的客人再添一盘。	place	human concession shop under summer lamps, small trios of confections in oak display
 TB_BaconShop_HERO_17_Buddy	源芯拾匠·四齿	碎壳余响	四齿给修补师拿来一盒大尾巴状的旧压舱件。同伴每少一位，盒子就震一次，并放出一簇光。	object	riveted copper automaton squirrel tail shaped battery amid repair tools, no device details
 TB_BaconShop_HERO_18_Buddy	聚帆大副·獠翎	算遍同行	獠翎替征帆船长记来过的羽人。每次要分船上补给，他都从开航时的第一笔货单开始数。	portrait	thick-bearded coral-feather deck officer with coarse white shell-like tusk accessories and ledger
 TB_BaconShop_HERO_21_Buddy	街边花手·遮灯	留一手戏	遮灯陪街巷幻师做收场表演。最后一盏台灯灭过以后，观众常会发现口袋里还藏着一张小戏。	action	human stage magician dropping a glowing blank playing card as curtain closes
@@ -250,8 +250,8 @@ TB_BaconShop_HERO_28_Buddy	齿时副机·针时	上阶寻件	针时替时钟旅�
 TB_BaconShop_HERO_29_Buddy	长席随线·密伸	借势添长	密伸替长夜恩主看库房里的触索。每看到旁人背包鼓起来，他就替自己的触索多拨一圈。	portrait	neutral mysterious human attendant with copper-colored long coiled straps, purple room
 TB_BaconShop_HERO_33_Buddy	展馆混工·拼崖	同幅增亮	拼崖在奇珍馆里和合纹造物各管一面镜。那面镜每多出一点光，他这面也能照出相同的一块。	action	universal humanoid with several stylized shell, horn and machine motifs, two matching museum mirrors
 TB_BaconShop_HERO_34_Buddy	针缝小卫·皮短	照损添衬	皮短替城门卫诺盾盘点缝隙。他记下卫官缺的每点气力，再一针针裁进一位队友的衬衣。	object	spectral little stitched guard with oversized needle, cold blue fabric and warm square light
-TB_BaconShop_HERO_35_Buddy	轮盘陪侍·舌湾	卖牌转轮	舌湾在谜匣大师的摊上替顾客搓手。等有人领走他的值班牌，摊前那只轮盘便肯转上一圈。	place	bay shell person with jade skin beside large unmarked wheel in bronze fairground
-TB_BaconShop_HERO_36_Buddy	帽棚针匠·帽椿	卖单改帽	帽椿陪试帽舞者跑过几座旧集市。摊主每收回一件不要的货，他替自己那顶帽子再补一针。	portrait	human hatmaker with layered tan hats and spool, blue-lit theater booth
+TB_BaconShop_HERO_35_Buddy	轮盘陪侍·舌湾	遣返转轮	舌湾在谜匣大师的摊上替顾客搓手。等有人领走他的值班牌，摊前那只轮盘便肯转上一圈。	place	bay shell person with jade skin beside large unmarked wheel in bronze fairground
+TB_BaconShop_HERO_36_Buddy	帽棚针匠·帽椿	遣返改帽	帽椿陪试帽舞者跑过几座旧集市。摊主每收回一件不要的货，他替自己那顶帽子再补一针。	portrait	human hatmaker with layered tan hats and spool, blue-lit theater booth
 TB_BaconShop_HERO_37_Buddy	蚀门执勤·阙燃	退门引契	阙燃替红契主挡着最常漏风的那扇门。离岗时他从旧签堆随便抽一张，把下一位契魔引来。	portrait	broken-halo purple guard at sealed door with leather armor and random blank contract slip
 TB_BaconShop_HERO_38_Buddy	果篮搬手·挠桃	加果添味	挠桃专替弯果园主端熟透的果盘。有人把果递给队员，他再从自己那份里挑一点给那个人。	action	forest monkey-round ears and moss scout apron sliding golden fruit over laden basket
 TB_BaconShop_HERO_39_Buddy	堆砖监护·累瓦	添砖跟上	累瓦给叠台建筑师打下手，只管搬来对方刚放过的砖。别人往身上加一块，他也想照样试试。	object	human sandstone sentinel stack of balanced frames on ochre ledge
@@ -259,7 +259,7 @@ TB_BaconShop_HERO_40_Buddy	熟路骑伴·松棠	带回同伴	松棠替云游领�
 TB_BaconShop_HERO_42_Buddy	初任星图师·纱北	领队折费	纱北替宝图向导用同一把角尺看天。她把记好的近路交上去，为下一趟探险少算两枚开支。	object	human cartography apprentice pinning a marked route with two brass coins and compass
 TB_BaconShop_HERO_43_Buddy	宝卵学徒·护芽	壳开齐现	护芽给战纹驯翼师端来一枚一直发热的卵。壳裂开的那一刻，同一张新报帖从两处同时递来。	object	human hands protecting ember-lit faceted shell, two matching notes under warm dawn
 TB_BaconShop_HERO_45_Buddy	第二收手·数二	二胜取样	数二替盗印猎手看定战后缴获处。第一个箱子过去他不碰，第二个一过才取一份原样记录。	action	human robber aide reaching for second chest while first rolls down chute
-TB_BaconShop_HERO_49_Buddy	添货副匠·磨榆	等阶添格	磨榆替聚能招募师记每笔新买卖。货架拿走一份之后，他立刻去同一级柜子再搬来一份。	place	human assistant with glasses filling empty cubby from same-height brass shelf
+TB_BaconShop_HERO_49_Buddy	添货副匠·磨榆	等阶添格	磨榆替聚能招募师登记每名新队员。货架拿走一份之后，他立刻去同一级柜子再搬来一份。	place	human assistant with glasses filling empty cubby from same-height brass shelf
 TB_BaconShop_HERO_50_Buddy	旧阵寻猎·阿岔	寻昨夜伴	阿岔替回望探猎员去看前一对手遗下的棚子。清晨回来的时候，身后总跟着对方的那位伙伴。	place	human hunter walking through abandoned outpost with unfamiliar shadow companion
 TB_BaconShop_HERO_52_Buddy	黑帐女官·燎锦	全席添锋	燎锦替焦舷领主整备离岸的队列。她把三格刻刀分给每一个人，再把自己的工服折到最上面。	portrait	human dark-robed quartermaster with vermilion metallic trim and rows of copper blades
 TB_BaconShop_HERO_53_Buddy	梦门护岗·青璃	护梦满架	青璃陪梦岸守门人给招募所的龙裔说晚安。被她摸过肩甲的人，早晨会发现两道缝都补好了。	portrait	graceful teal-silver dragon horns with amber crescent hairpiece in luminous dream bazaar
@@ -267,7 +267,7 @@ TB_BaconShop_HERO_55_Buddy	礁箱说客·闪湾	同阶换湾	闪湾替贝湾换�
 TB_BaconShop_HERO_56_Buddy	龙门护卵·曜绮	本阶访翼	曜绮替红角引航首领登记新人。每回同伴想认识一名同阶龙裔，她就取一枚没写名字的信笺。	portrait	red gold dragon horns, ivory letter tucked beside warm lidded hatchery chest
 TB_BaconShop_HERO_57_Buddy	刷新计客·洛更	轮数添值	洛更替先见占时官记录每一轮换架的铃声。铃响越多，今日招募所获发的添购补贴也越厚。	object	human hand tracing changing shelf positions on circular dial with subtle coins
 TB_BaconShop_HERO_58_Buddy	变易门侍·阶套	高位替换	阶套替变易师掌管挂号梯。不管一位伙计原本站哪级，他交回的替换号总属于高一格的地方。	place	human robed meter-keeper and graduated stair slots in azure guild hall
-TB_BaconShop_HERO_59_Buddy	拆契随行·索缨	买后免换	索缨陪远星猎契人找货从来不迟到。只要对方买入一张卡，他就把老板的下一次换架账划掉。	portrait	human ranger with orange looped rope and an empty coin stamp, pale market light
+TB_BaconShop_HERO_59_Buddy	拆契随行·索缨	招募免换	索缨陪远星猎契人找货从来不迟到。只要对方招募一名队员，他就把老板的下一次换架账划掉。	portrait	human ranger with orange looped rope and an empty coin stamp, pale market light
 TB_BaconShop_HERO_60_Buddy	碧光百夫·芮火	珠亮添势	芮火给碧珠执政官保管擦灯布。珠光一亮，他便先到手牌的候班处，再去场上拨一遍灯。	object	human red-teal armorer holding a vivid green sphere and two opposing rows of small figures
 TB_BaconShop_HERO_62_Buddy	眠印看守·瑟刻	提前金醒	瑟刻替封眠官磨一枚透亮的钥匙。下次有人被锁进玻璃舱，她会提早一班用金钥匙来看门。	object	human warder with golden key by sleeping silhouette in stacked midnight cells
 TB_BaconShop_HERO_64_Buddy	金钩拨货·镀澈	随机镀补	镀澈陪埋宝船长点收每天最后一船。数过所有金品，他随手挑一件在原有镀层上多刷一遍。	portrait	amber-feather salvage pirate brushing gold on one bar during dusk ship inventory

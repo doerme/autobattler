@@ -1,9 +1,14 @@
-import { hasRace, raceNames, unitRaces, units } from '@autobattler/content'
-import type { ContractDefinition, HeroDefinition, UnitDefinition } from '@autobattler/content'
+import { hasRace, unitRaces, units } from '@autobattler/content'
+import type { HeroDefinition, Race, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
-import { cardDesign, designName, harborText, heroIllustration } from './harbor-content.ts'
+import heroPortraits from './assets/hero-portraits.webp'
+import heroPortraitIndex from './assets/hero-portraits.json'
+import { cardDesign, designName, harborText, heroIllustration } from './harbor-content'
 
-export { raceNames }
+export const raceNames: Record<Race, string> = {
+  NONE: '中立', BEAST: '林兽', DEMON: '契魔', DRAGON: '龙裔', ELEMENTAL: '元灵', MECHANICAL: '机偶',
+  MURLOC: '贝民', NAGA: '潮鳞', PIRATE: '羽人', QUILBOAR: '晶角', UNDEAD: '灯魂', ALL: '全种族',
+}
 
 export function unitRaceLabel(unit: UnitDefinition): string {
   if (hasRace(unit, 'ALL')) return raceNames.ALL
@@ -41,20 +46,39 @@ export function unitCardText({ unitId, creation, golden }: UnitView): string[] {
   }).filter((text): text is string => !!text)
 }
 
-export function heroPowerLabel(hero: HeroDefinition): string {
-  const status = hero.kind === 'passive' ? '被动' : `${hero.cost} 补给`
-  return `${harborText(hero.powerName)} · ${status}`
+export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost = hero.kind === 'active' ? hero.cost : undefined): string {
+  return cost === undefined ? harborText(name) : `${harborText(name)} · ${cost} 金币`
 }
 
-export function setHeroPortrait(element: HTMLElement, id?: string): void {
+const { columns, ids } = heroPortraitIndex
+const rows = Math.ceil(ids.length / columns)
+const portraitIndex = new Map(ids.map((id, index) => [id, index]))
+
+export function setHeroPortrait(element: HTMLElement, id?: string, fullFigure = false): void {
   const illustration = id && heroIllustration(id)
   if (illustration) {
     element.dataset.portrait = id
+    element.dataset.illustrated = ''
     element.style.backgroundImage = `url("${illustration}")`
+    element.style.backgroundPosition = fullFigure ? 'center 38%' : 'center 28%'
+    element.style.backgroundSize = fullFigure ? 'cover' : '120% auto'
     return
   }
-  delete element.dataset.portrait
-  element.style.backgroundImage = ''
+  delete element.dataset.illustrated
+  const index = id ? portraitIndex.get(id) : undefined
+  if (index === undefined) {
+    delete element.dataset.portrait
+    element.style.backgroundImage = ''
+    return
+  }
+  if (element.dataset.portrait === id) return
+  element.dataset.portrait = ids[index]
+  const x = (index % columns) / (columns - 1)
+  const row = Math.floor(index / columns) * 2 + (fullFigure ? 1 : 0)
+  const y = row / (rows * 2 - 1)
+  element.style.backgroundImage = `url("${heroPortraits}")`
+  element.style.backgroundPosition = `${x * 100}% ${y * 100}%`
+  element.style.backgroundSize = `${columns * 100}% ${rows * 2 * 100}%`
 }
 
 export function icon(name: string): HTMLSpanElement {
@@ -63,18 +87,4 @@ export function icon(name: string): HTMLSpanElement {
   element.dataset.icon = name
   element.setAttribute('aria-hidden', 'true')
   return element
-}
-
-const contractCategories = {
-  delivery: { icon: 'cargo', label: '交货' },
-  escort: { icon: 'shield', label: '护送' },
-} satisfies Record<ContractDefinition['kind'], { icon: string; label: string }>
-
-export function contractCategoryBadge(kind: ContractDefinition['kind']): HTMLSpanElement {
-  const category = contractCategories[kind]
-  const badge = document.createElement('span')
-  badge.className = 'contract-category'
-  badge.dataset.contractKind = kind
-  badge.append(icon(category.icon), category.label)
-  return badge
 }

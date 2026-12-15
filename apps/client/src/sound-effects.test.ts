@@ -5,7 +5,7 @@ import type { BattleView, CombatEvent } from '@autobattler/protocol'
 import { battleSounds } from './scene/battle-sounds.ts'
 import { soundLengths, synthesize } from './sound-design.ts'
 import type { Sound } from './sound-design.ts'
-import { attackSound, createSoundPlayer, tacticSound } from './sound-effects.ts'
+import { attackSound, createSoundPlayer } from './sound-effects.ts'
 
 test('all effects have the intended duration, headroom and quiet endpoints', () => {
   for (const sound of Object.keys(soundLengths) as Sound[]) {
@@ -18,16 +18,13 @@ test('all effects have the intended duration, headroom and quiet endpoints', () 
   }
 })
 
-test('roles and tactic types select different sound families', () => {
-  for (const unit of recruitUnits) {
-    const role = unit.voyage.role
-    const expected = { guard: 'heavy', repair: 'heavy', lookout: 'quick', striker: 'quick',
-      carrier: 'hit', purser: 'hit', rigger: 'hit' }
-    assert.equal(attackSound(role), expected[role])
-  }
-  assert.equal(tacticSound({ kind: 'equip', unitId: 'tool' }), 'equip')
-  assert.equal(tacticSound({ kind: 'dispatch', race: 'BEAST' }), 'summon')
-  assert.equal(tacticSound({ kind: 'cargo', amount: 1 }), 'spell')
+test('combat keywords select different sound families', () => {
+  assert.equal(attackSound(), 'hit')
+  assert.equal(attackSound(['shield']), 'hit')
+  assert.equal(attackSound(['taunt']), 'heavy')
+  assert.equal(attackSound(['windfury']), 'quick')
+  assert.equal(attackSound(['taunt', 'megaWindfury']), 'quick')
+  assert.equal(attackSound(['charge']), 'quick')
 })
 
 function audioFixture() {
@@ -81,7 +78,7 @@ test('merge repeated effects within 80ms, limit to eight voices and favor impact
 })
 
 test('the battle clock gives one rush and one hit per attack, even with two damage events or full resistance', () => {
-  const guard = recruitUnits.find(unit => unit.voyage.role === 'guard')!
+  const guard = recruitUnits.find(unit => unit.keywords?.includes('taunt') && attackSound(unit.keywords) === 'heavy')!
   const unit = { id: 'a', unitId: guard.id, attack: 2, health: 8, keywords: [], golden: false }
   const battle: BattleView = { left: [unit], right: [{ ...unit, id: 'b' }], leftSeat: 0, rightSeat: 1,
     ghostSeat: null, winner: 'left', playerDamage: 2, events: [] }

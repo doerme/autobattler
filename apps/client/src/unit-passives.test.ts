@@ -1,33 +1,41 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crewRoleNames, crewSkillText, heroRoster, keywordNames, units } from '@autobattler/content'
-import { cardDesign } from './harbor-content.ts'
-import { heroPowerLabel } from './presentation.ts'
+import { units } from '@autobattler/content'
 import { passiveSummary, unitKeywords, unitPassives } from './unit-passives.ts'
 
-test('cards display the skill of their own definition in addition to their voyage role', () => {
-  for (const unit of Object.values(units)) {
-    const { skill } = unit
-    const keywords = unitKeywords(unit)
-    const labels = [crewRoleNames[unit.voyage.role], ...(skill ? [skill.name] : []), ...new Set(keywords.map(keyword => keywordNames[keyword]))]
-    assert.equal(passiveSummary(unitPassives({ unitId: unit.id, keywords })), labels.join('、'))
-    assert.equal(cardDesign(unit.id)?.normal.rules, skill ? `${unit.text}\n「${skill.name}」${crewSkillText(skill)}` : unit.text)
-  }
+function printedPassives(unitId: string, combat = false) {
+  return passiveSummary(unitPassives({ unitId, keywords: unitKeywords(units[unitId]) }, combat))
+}
+
+test('passive markers distinguish automatic effects from the unit’s own play and sell actions', () => {
+  assert.equal(printedPassives('BG20_100'), '')
+  assert.equal(printedPassives('BG20_301'), '')
+  assert.equal(printedPassives('BG20_105'), '亡语')
+  assert.equal(printedPassives('BG21_039'), '光环')
+  assert.equal(printedPassives('BG21_002'), '复仇')
+  assert.equal(printedPassives('BG20_203'), '嘲讽、上阵联动')
 })
 
-test('combat badges follow current keywords as units gain effects and lose shields', () => {
-  const carrier = Object.values(units).find(unit => unit.voyage.role === 'carrier' && unit.skill)!
-  const guard = Object.values(units).find(unit => unit.voyage.role === 'guard')!
-  assert.equal(passiveSummary(unitPassives({ unitId: carrier.id, keywords: ['shield', 'cleave', 'cleave'] }, true)),
-    ['护罩', '横扫', carrier.skill!.name].join('、'))
-  assert.equal(passiveSummary(unitPassives({ unitId: carrier.id, keywords: ['cleave'] }, true)), ['横扫', carrier.skill!.name].join('、'))
-  assert.deepEqual(unitPassives({ unitId: guard.id, keywords: ['taunt'] }, true).map(([,,, id]) => id),
-    ['taunt', ...(guard.skill ? ['crewSkill'] : [])])
+test('combat markers reflect live keywords and keep the stronger form of windfury', () => {
+  const unitId = 'BG20_204'
+  const keywords = unitKeywords(units[unitId], true)
+  assert.equal(passiveSummary(unitPassives({ unitId, keywords }, true)), '圣盾、超级风怒、暴怒')
+  assert.equal(passiveSummary(unitPassives({ unitId, keywords: ['windfury', 'megaWindfury', 'poisonous'] }, true)), '剧毒、超级风怒、暴怒')
 })
 
-test('captain cards show passive status or the active preparation cost', () => {
-  for (const kind of ['active', 'passive'] as const) {
-    const hero = heroRoster.find(entry => entry.kind === kind)!
-    assert.equal(heroPowerLabel(hero), `${hero.powerName} · ${kind === 'passive' ? '被动' : `${hero.cost} 补给`}`)
+test('recruit effects are available on cards and omitted during combat', () => {
+  assert.equal(printedPassives('BG20_201'), '回合结束')
+  assert.equal(printedPassives('BG20_201', true), '')
+  assert.equal(printedPassives('BG23_000'), '塑造法术')
+  assert.equal(printedPassives('BG23_009'), '塑造法术永久生效')
+})
+
+test('creations and attached deathrattles provide only their inherited mechanics', () => {
+  const unit = {
+    unitId: 'BG25_HERO_100pt', keywords: [] as const,
+    creation: { primary: 'BG19_010', secondary: 'BG25_020' },
+    deathrattles: [{ unitId: 'BG19_010', golden: false }, { unitId: 'BG21_039', golden: true }],
   }
+  assert.equal(passiveSummary(unitPassives(unit)), '亡语、复生后')
+  assert.equal(passiveSummary(unitPassives({ unitId: 'BG20_100', keywords: [], deathrattles: unit.deathrattles }, true)), '亡语')
 })

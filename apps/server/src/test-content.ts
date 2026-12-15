@@ -1,4 +1,4 @@
 import { initializeContent } from '@autobattler/content'
-import { createVoyageCatalog } from '@autobattler/content/voyage-cards'
+import { loadPostgresContent } from './content-store.ts'
 
-initializeContent(createVoyageCatalog())
+initializeContent(await loadPostgresContent())

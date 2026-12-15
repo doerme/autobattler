@@ -36,7 +36,7 @@ export class Room {
   private readonly store: RoomStore | undefined
   private readonly log: FastifyBaseLogger
   private readonly onExpire: () => void
-  private readonly clients = new Map<WebSocket, number | undefined>()
+  private readonly clients = new Map<WebSocket, { seat?: number; shopTripleHints: boolean }>()
   private pending: Promise<void> = Promise.resolve()
   private timer: NodeJS.Timeout | undefined
   private closing = false
@@ -54,8 +54,8 @@ export class Room {
     return expiresAt != null && expiresAt <= Date.now()
   }
 
-  connect(socket: WebSocket) {
-    this.clients.set(socket, undefined)
+  connect(socket: WebSocket, shopTripleHints: boolean) {
+    this.clients.set(socket, { shopTripleHints })
   }
 
   private seatForToken(token: string): number {
@@ -93,7 +93,8 @@ export class Room {
 
   receive(socket: WebSocket, message: ReturnType<typeof clientMessageSchema.parse>) {
     return this.enqueue(async () => {
-      if (this.closing || socket.readyState !== socket.OPEN) return
+      const client = this.clients.get(socket)
+      if (!client || this.closing || socket.readyState !== socket.OPEN) return
       if (this.expired) {
         rejectSocket(socket, 4404, '房间已过期。')
         return
@@ -104,19 +105,18 @@ export class Room {
           return
         }
         const seat = this.seatForToken(message.token)
-        const current = this.clients.get(socket)
-        if (seat < 0 || (current !== undefined && current !== seat)) {
+        if (seat < 0 || (client.seat !== undefined && client.seat !== seat)) {
           rejectSocket(socket, 4401, '房间凭证无效。')
           return
         }
         await this.advanceIfDue()
         if (socket.readyState !== socket.OPEN) return
-        this.clients.set(socket, seat)
-        sendMessage(socket, this.snapshot(seat, Date.now()))
+        client.seat = seat
+        sendMessage(socket, this.snapshot(seat, Date.now(), client.shopTripleHints))
         return
       }
 
-      const seat = this.clients.get(socket)
+      const { seat } = client
       if (seat === undefined) {
         rejectSocket(socket, 4401, '请先加入房间。')
         return
@@ -275,9 +275,16 @@ export class Room {
     this.armTimer()
   }
 
-  private snapshot(seat: number, now: number): LobbySnapshot | Snapshot {
+  private snapshot(seat: number, now: number, shopTripleHints: boolean): LobbySnapshot | Snapshot {
     const { state, seats, contentVersion, rulesVersion } = this.stored
-    if (state) return { ...snapshotFor(state, seat, now), rulesVersion }
+    if (state) {
+      const snapshot = snapshotFor(state, seat, now)
+      // Older clients strictly validate the fields in shop actions.
+      if (!shopTripleHints && snapshot.you.shopActions) {
+        for (const action of Object.values(snapshot.you.shopActions)) delete action.completesTriple
+      }
+      return { ...snapshot, rulesVersion }
+    }
     return {
       type: 'Lobby', phaseId: 0, protocolVersion: PROTOCOL_VERSION, contentVersion, you: { seat },
       players: seats.map((slot, seat) => ({ seat, kind: slot.kind, joined: slot.kind === 'human' && !!slot.tokenHash })),
@@ -286,13 +293,13 @@ export class Room {
 
   private broadcastSnapshot() {
     const now = Date.now()
-    for (const [socket, seat] of this.clients) {
+    for (const [socket, { seat, shopTripleHints }] of this.clients) {
       if (seat === undefined) continue
       if (this.stored.seats[seat].kind === 'ai') {
         this.clients.delete(socket)
         rejectSocket(socket, 4401, '房主已将你的席位改为 AI。')
       } else {
-        sendMessage(socket, this.snapshot(seat, now))
+        sendMessage(socket, this.snapshot(seat, now, shopTripleHints))
       }
     }
   }

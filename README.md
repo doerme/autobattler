@@ -1,57 +1,30 @@
 # 星渡港
 
-八人 3D 航运自走棋。船队每轮接下交货或护送合约，用补给招募队员并安排七个舱位。服务端结算对抗和返航，七轮后按总积分排名。
+PC 浏览器里的 3D 自走棋开发原型。每局 8 个席位，房主可以用 AI 填满房间，也可以邀请好友同玩。玩家招募、升阶并调整七槽阵容，服务端计算自动战斗，Three.js 播放 3D 角色动作。
 
 ## 本地启动
 
-需要 Node.js 24 和 pnpm 10。在仓库根目录运行以下命令。
+需要 Node.js 24、pnpm 10 和 PostgreSQL。创建数据库后，将 `.env.example` 复制为 `.env` 并填写 `DATABASE_URL`。首次迁移时，数据库用户需要有建表和写入权限。在仓库根目录执行以下命令。
 
 ```powershell
 corepack pnpm install --frozen-lockfile
+corepack pnpm content:migrate
 corepack pnpm dev
 ```
 
-在浏览器打开开发页面，点击「创建房间」。Fastify 默认监听 127.0.0.1:3001，Vite 同源代理 HTTP 和 WebSocket。 [本地开发页面](http://127.0.0.1:5173)
+在浏览器打开开发页面，点击「创建房间」。Fastify 默认监听 `127.0.0.1:3001`，Vite 同源代理 HTTP 和 WebSocket。 [本地开发页面](http://127.0.0.1:5173)
 
-其余 7 个席位默认由 AI 控制。房主可以将任意席位设为真人，再生成一次性邀请链接。刷新页面后可以回到原席位。
+其余 7 个席位默认由 AI 控制。房主可以把任意席位切换为真人并复制一次性邀请链接。好友打开链接后会加入指定席位。真人席位全部有人加入后即可开始对局，房主也可以把空席位切回 AI。刷新页面后可回到原席位。
 
-## 航运合约
+新房间使用 PostgreSQL 中的第三赛季 **26.0.4.173781** 内容。服务端启动时读取指定版本，浏览器通过 `/api/content` 加载同一版本。开局从 10 个种族中抽取 5 个，整局共用同一组种族。双种族随从的任一所属种族入选时即可进入卡池，个别卡牌另有酒馆种族要求。
 
-- 准备出航时，每名玩家从本轮两份公开合约中选一份。补给包含一名队员，另附货箱或战术牌。所选航线优先提供其对应的开放种族队员。完成合约和推进航程会解锁更高阶的补给包。
-- 所有真人点「出航」后进入自动战斗。多人房间也会在倒计时结束后自动出航。开战时人数多的一方先手，人数相同则比较瞭望提供的先航值，再相同则由本场随机种子决定。双方交替按舱号出手，随机选择敌人，优先攻击带掩护的可见目标。
-- 每次交锋同时结算攻击和反击，再处理阵亡及重整。护罩抵消一次伤害，连击让存活的攻击者追加一击，横扫会波及目标的相邻舱位。队员可以靠入场、受伤、破盾、阵亡和复仇等触发串起种族配合。胜方按幸存战斗单位的总阶级加 1 计算船况伤害，单轮最多 4 点。
-- 返港时按幸存的原船员结算运力。每箱货物得 1 分，完成合约再得额外积分和奖励。护送合约检查出航时分在 6、7 号舱位并存活的队员。重整的原船员可以返航，战斗中召唤的临时单位只参与交锋。船况影响交付，所有船队都参加七轮。
-- 主动船长可在招募阶段消耗补给，布置一次本轮战斗调度。被动船长在条件满足时自动触发。调度触发会显示在观战和回放中。完成两份合约后可以免费领取一次专属伙伴。
+开局时，每个席位从 3 名互不重叠的候选英雄中锁定一名。AI 自动锁定，真人超时后会自动选择本席第一名候选。英雄的起始护甲采用官方低分段数值。招募阶段可在己方英雄旁查看技能、选择目标和招募专属伙伴。伙伴可招募两次，依次获得一张和两张。胜利或平局降低当前伙伴费用 3 金币，战败降低 2 金币。
 
-内容版本为 **star-harbor-voyage-4**。全卡库有 192 张队员牌、92 名船长及其 92 名伙伴、97 张战术牌、65 张临时队员牌、2 张装备牌、14 份合约和 32 种奖励。每局从十个种族中随机开放五个，同一局的船长和补给包共用这组种族，中立卡始终可用。双种族队员有一个种族开放即可出现。战斗技能可在队员详情查看。 [卡池定义](packages/content/src/voyage-cards.ts)
+招募时可同时查看酒馆随从、上场阵容和待命区。「招募」把随从放入待命区，可点选或拖拽上场。「招募并上场」优先使用最左侧的空席位，需要选择战吼或磁力目标时，选定后才扣金币。所有存活真人点「结束招募」，或招募倒计时结束，全房间同时进入战斗。
 
-## 队员出场语音
+游戏服务使用同一数据库保存房间，并在首次启动时创建房间表。`content:migrate` 从 Git 历史中的旧运行数据一次性导入 `autobattler_content`，可以重复执行。如果使用浅克隆，请先获取历史提交 `8819cf3fa0975e89f140d6961980c73555887103`，也可以用 `--from-directory <旧版本的 packages/content/src>` 导入已有发布版本。
 
-349 名队员都有独立的「称号·角色名」。招募并上场、从待命区上阵成功后播放中文台词，连续上阵时前一句在 80 毫秒内淡出。语音跟随「交互音效」开关。客户端只为商店和待命区的队员预加载音频，确认上阵后超过 600 毫秒才就绪的语音会跳过。
-
-配音表 [crew-voices.json](packages/content/src/crew-voices.json) 按卡牌 ID 维护角色名 `name`、台词 `text`、中文音色编号 `speaker`、语速 `speed`。可用 `reading` 单独修正多音字的读法。编辑台词后，重新生成相应的 MP3 并一同提交。游戏和常规构建直接使用已生成的音频。改动角色名会改变卡池内容，已发布的版本需要另升版本号并运行 `node design/star-harbor-cards/build.cjs` 更新图鉴。
-
-仅重新配音时需要 Python 和本地 Kokoro v1.1 中文模型。以下 PowerShell 示例在临时目录安装工具并生成砂柚的语音。省略末尾的卡牌 ID 可生成全部语音。
-
-```powershell
-$work = Join-Path $env:TEMP 'star-harbor-voice-v2'
-python -m venv "$work\venv"
-$python = "$work\venv\Scripts\python.exe"
-& $python -m pip install sherpa-onnx==2.0.4 numpy==2.5.5 imageio-ffmpeg==0.8.2
-curl.exe -fL -o "$work\kokoro.tar.bz2" https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2
-if ((Get-FileHash "$work\kokoro.tar.bz2").Hash -ne 'b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed') { throw '模型校验失败' }
-tar.exe -xjf "$work\kokoro.tar.bz2" -C $work
-& $python tools/crew-voices.py --model "$work\kokoro-multi-lang-v1_1" harbor-crew-beast-1
-& $python tools/crew-voices.py --check
-```
-
-`--check` 使用 FFmpeg 全量解码，检查单声道、24 kHz 采样率、时长、响度和峰值。只运行检查时可省略模型和 sherpa-onnx。
-
-## 存档与测试
-
-默认用内存保存房间。需要跨重启保存时，将 .env.example 复制为 .env 并填写 DATABASE_URL，再运行 corepack pnpm content:migrate。迁移命令将当前卡池写入 autobattler_content，重复执行同一版本的同一份内容是安全的。服务端通过 /api/content 提供本局使用的目录。
-
-房间和回放按内容、规则和协议版本隔离。升级至 `star-harbor-voyage-4` 后保留旧版卡池记录，旧版房间和回放需要使用对应版本打开。未开局或已完成的房间保留 24 小时。
+未开局的房间从创建起保留 24 小时，已结算的房间和回放从结算起保留 24 小时。到期后服务会关闭连接、清理房间并删除对应的数据库记录。旧存档中未记录过期时间的这两类房间，从首次加载起保留 24 小时。测试也从已迁移的数据库读取内容。
 
 ```powershell
 corepack pnpm typecheck
@@ -60,22 +33,52 @@ corepack pnpm build
 corepack pnpm start
 ```
 
-测试使用项目随附的航运卡池。运行 start 前先停止开发进程。构建后的 Fastify 服务同时提供客户端资源和游戏接口。
+运行 `start` 前先停止开发进程。构建后，Fastify 在 `http://127.0.0.1:3001` 同时提供客户端静态资源和游戏接口。
 
-如要在同一局域网邀请好友，在 .env 中把 GAME_HOST 改为 0.0.0.0，房主通过主机的局域网 IP 和 GAME_PORT 打开游戏，好友使用同一地址上的邀请链接。
+要在同一局域网内邀请好友，从构建后的服务启动游戏。将 `.env` 中的 `GAME_HOST` 改为 `0.0.0.0`，房主通过主机的局域网 IP 和 `GAME_PORT` 打开游戏并创建房间，好友使用同一地址上的邀请链接。
+
+大厅和对局中可分别切换背景音乐和交互音效。航运版角色的专属配音仍存放在仓库中，供航运版卡牌使用。
 
 ## 线上发布
 
-前端由 GitHub Pages 托管，线上 HTTP 和 WebSocket 由独立后端提供。协议升级时先发布后端并核对 /api/health 和 /api/content 的版本，再发布 GitHub Pages 或 TapTap 的对应 H5 包。 [线上游戏](https://doerme.github.io/autobattler/) · [发布流程备忘](docs/发布流程备忘.md)
+前端由 GitHub Pages 托管。将前端改动推送到 `main`，或在 `main` 上手动运行 `Deploy frontend to GitHub Pages` 工作流即可发布。游戏向 `https://cb.chenjianyi.com:8443` 发起 HTTP 请求，并在同一地址上建立 WebSocket 连接。 [线上游戏](https://doerme.github.io/autobattler/)
+
+后端在 `43.167.237.220` 上独立发布。发布脚本检查后端类型与测试，通过 SSH 上传源码，切换服务器上的版本并检查 `/api/health`。服务器环境、PostgreSQL 和回滚流程见 [发布流程备忘](docs/发布流程备忘.md)。
+
+```bash
+./tools/deploy/release.sh xiaoming@43.167.237.220 "$HOME/.ssh/autobattler-deploy"
+```
 
 ## 模型与特效预览
 
-启动开发服务后，可通过首页的「模型与特效」按名称、ID 和种族查看队员、伙伴、船长和场地。角色按种族及职能生成造型，预览可播放待机、行动、受击和出航整备等效果。 [本地资源预览](http://127.0.0.1:5173/asset-preview.html) · [角色造型](apps/client/src/scene/voyage-figure.ts)
+启动 `corepack pnpm dev` 后，点击首页右上角的「模型与特效」。页面可按名称、ID 和类别查找随从、衍生物、英雄或场地，并通过地址栏的 `asset` 参数重开同一资源。 [本地资源预览](http://127.0.0.1:5173/asset-preview.html)
+
+「种族」可与搜索和类别筛选一起使用。双种族随从会出现在对应的两个筛选结果中。英雄按技能或出场条件中明确关联的种族筛选。
+
+拖动预览画布可旋转模型，滚轮缩放。队员可切换普通和金色外观。动作支持待机、移动、攻击、受击、格挡和死亡，可暂停、重播、变速或循环。特效列表根据角色的配置显示可预览的触发效果，使用一个示例目标呈现伤害、增益或队员登场。英雄的结算攻击包含蓄力、飞行和命中。
+
+「场地」可逐张预览大草地、大沙漠和机器之城，播放环境动效以及移动、攻击和随从特效。随从和英雄也可切换「演示场地」。预览和正式战斗使用同一套草丛波动、沙尘和火花。草地河岸通过水流搬运泥沙生成，沙丘通过坡面滑落和风向输沙塑形。
+
+「模型信息」可查看当前角色的模型源码、特效源码和从服务端加载的内容数据。此页面仅随本地 Vite 开发服务提供。
+
+游戏与资源预览按角色 ID 使用手绘立绘。英雄图在 `apps/client/src/assets/harbor/heroes/`，队员图在 `design/star-harbor-cards/portraits/`，队员图鉴也使用后者。缺少英雄插画时，界面可使用 3D 模型生成的备用头像图集。可在本地开发服务打开 `/hero-portraits.html` 重新导出 `hero-portraits.webp`，并将画布的 `data-index` 同步到 `hero-portraits.json`。
+
+## 仓库结构
 
 | 目录 | 内容 |
 | --- | --- |
-| apps/client | Vite、Three.js、交互界面和对局播放器 |
-| apps/server | Fastify、WebSocket、房间、内容读取和回放 |
-| packages/game-core | 航程、招募、战斗、合约结算和 AI |
-| packages/protocol | 指令、公开状态、战斗事件和版本 |
-| packages/content | 原创卡池、内容类型和校验 |
+| `apps/client` | Vite、Three.js、DOM 界面、角色资源和战斗播放器 |
+| `apps/server` | Fastify、WebSocket、房间与邀请、指令去重和回放 |
+| `packages/game-core` | TypeScript 规则引擎、共享池、对局模拟和本地机器人 |
+| `packages/protocol` | Zod 协议、指令、公开状态和战斗事件 |
+| `packages/content` | 游戏内容类型、版本、校验和查询函数 |
+
+## 随从效果
+
+26.0.4 常规池包含 192 名商店随从和 92 名英雄，覆盖 1–6 阶随从及伙伴。纳迦的塑造法术、鲜血宝石和铸币放在待命区，与未上场随从共用 10 个手牌位置。战斗和招募按服务器规则结算，随从详情可查看普通和金色文本、当前关键词及附加亡语。
+
+需要指定目标的战吼可在安排站位后选择目标。普通磁力随从需要一个空位才能合体。机甲加拉克苏斯生成的机械恶魔满场时也可以合体。招募倒计时结束后系统会处理尚未完成的发现。15 点战斗伤害上限在第 8 回合起且已有玩家出局时解除。
+
+卡牌数值、技能和衍生内容按版本保存在 `autobattler_content`，导入后运行 `corepack pnpm test` 校验。要重建美术图鉴，在仓库根目录运行 `node --env-file=.env design/star-harbor-cards/build.cjs`。
+
+服务重启时只加载当前内容、规则和协议版本的房间。航运版的房间和回放需要用对应版本打开。随从、伙伴、衍生物和英雄均按卡牌 ID 绑定专属 3D 造型，可在资源预览里查看。 [随从模型](apps/client/src/scene/models) · [英雄模型](apps/client/src/scene/hero-models.ts) · [模型来源](apps/client/public/models/CREDITS.md)

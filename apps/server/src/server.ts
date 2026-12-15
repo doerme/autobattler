@@ -166,7 +166,7 @@ export function buildServer({
       return replay
     })
 
-    server.get<{ Params: { roomId: string } }>('/ws/:roomId', { websocket: true }, (socket, request) => {
+    server.get<{ Params: { roomId: string }; Querystring: { shopTripleHints?: string } }>('/ws/:roomId', { websocket: true }, (socket, request) => {
       const roomId = request.params.roomId
       const room = findRoom(roomId)
       if (!room) {
@@ -174,7 +174,7 @@ export function buildServer({
         return
       }
 
-      room.connect(socket)
+      room.connect(socket, request.query.shopTripleHints === '1')
       socket.on('close', () => room.disconnect(socket))
       socket.on('message', (data, isBinary) => {
         let input: unknown

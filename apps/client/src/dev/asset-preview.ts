@@ -1,14 +1,14 @@
-import { heroes, keywordNames, minionRaces, units } from '@autobattler/content'
+import { heroes, minionRaces, units } from '@autobattler/content'
 import type { Race } from '@autobattler/content'
 import { arenas } from '../scene/arena-themes.ts'
 import { baseUnitStats, heroPowerLabel, raceNames, setUnitRace, unitRaceLabel } from '../presentation'
 import { cardDesign, designName, harborHero, harborText, heroIllustration, unitPortrait } from '../harbor-content'
 import { heroBlueprint, heroModelSource } from '../scene/hero-models.ts'
-import { unitBlueprint } from '../scene/models/index.ts'
+import { modelGroups, unitBlueprint, unitModelId } from '../scene/models/index.ts'
 import type { Pose } from '../scene/characters.ts'
 import type { Motion } from '../scene/sculpt.ts'
 import { effectLook } from '../unit-effects'
-import { unitKeywords } from '../unit-passives.ts'
+import { keywordNames, unitKeywords } from '../unit-passives.ts'
 import { arenaDemos, arenaPracticeUnitId, assetHasRace, catalog, effectPreviews, practiceUnitId } from './asset-catalog.ts'
 import type { ArenaDemo, EffectPreview, PreviewAsset } from './asset-catalog.ts'
 import { AssetPreviewScene } from './asset-preview-scene'
@@ -23,8 +23,10 @@ const motions: Record<Motion, string> = {
 }
 const outcomes = { buff: '增益', summon: '队员登场', damage: '伤害', action: '触发' }
 const raceFilters = ['NONE', ...minionRaces, 'ALL'] as const
+const modelFiles = new Map(Object.entries(modelGroups).flatMap(([file, definitions]) =>
+  Object.keys(definitions).map(id => [id, file])))
 const sources = import.meta.glob<string>([
-  '../scene/voyage-figure.ts', '../scene/hero-effects.ts', '../unit-effects.ts',
+  '../scene/models/*.ts', '../scene/hero-{identities,creatures,dragons,effects}.ts', '../unit-effects.ts',
   '../scene/arena{,-themes,-terrain,-scenery,-nature,-city,-erosion,-reactions}.ts',
 ], { query: '?raw', import: 'default' })
 
@@ -74,7 +76,7 @@ const demoButtons = new Map<ArenaDemo, HTMLButtonElement>()
 function assetMeta(asset: PreviewAsset, withStats = false): string {
   if (asset.type === 'arena') return ''
   if (asset.type === 'hero') {
-    const races = raceNames[asset.race]
+    const races = asset.requiredRaces?.map(race => raceNames[race]).join(' / ')
     return [races, heroPowerLabel(harborHero(asset.id) ?? asset), withStats && `${asset.health} 生命 / ${asset.armor} 护甲`]
       .filter(Boolean).join(' · ')
   }
@@ -270,7 +272,7 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
   const description = design ? [isGolden ? design.gold.rules : design.normal.rules, design.intro].filter(Boolean).join('\n') : harborText(rules)
   dom.description.textContent = description
   dom.description.hidden = !description
-  const modelFile = unit ? 'voyage-figure' : heroModelSource(asset.id)
+  const modelFile = unit ? modelFiles.get(unitModelId(asset.id) ?? '') : heroModelSource(asset.id)
   const entries: Parameters<typeof renderSources>[0] = [
     ['特效源码', unit ? '../unit-effects.ts' : '../scene/hero-effects.ts'],
     ['内容数据', () => {
@@ -280,7 +282,7 @@ function renderInspector(asset: PreviewAsset, isGolden: boolean): void {
       dom.sourceDialog.showModal()
     }],
   ]
-  if (modelFile) entries.unshift(['模型源码', `../scene/${modelFile}.ts`])
+  if (modelFile) entries.unshift(['模型源码', `../scene/${unit ? 'models/' : ''}${modelFile}.ts`])
   renderSources(entries)
 }
 

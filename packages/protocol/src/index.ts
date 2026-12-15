@@ -1,11 +1,10 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 15
+export const PROTOCOL_VERSION = 8
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
 export const HERO_OPTIONS_PER_SEAT = 3
-export const ACTIVE_RACE_COUNT = 5
 export const HOST_SEAT = 0
 
 export const arenaIds = ['grassland', 'desert', 'machine-city'] as const
@@ -68,7 +67,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
 ])
 
 export const keywordSchema = z.enum([
-  'taunt', 'shield', 'poisonous', 'reborn', 'windfury', 'megaWindfury', 'charge', 'magnetic', 'stealth', 'cleave',
+  'taunt', 'shield', 'poisonous', 'reborn', 'windfury', 'megaWindfury', 'charge', 'magnetic', 'stealth',
 ])
 const stat = z.number().int().nonnegative()
 const unitSchema = z.strictObject({
@@ -83,7 +82,7 @@ const shopPlaySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('deploy'), slot: index, targetIds: z.array(id) }),
   z.strictObject({ kind: z.literal('magnetic'), slots: z.array(index) }),
 ])
-const shopActionSchema = z.strictObject({ canBuy: z.boolean(), play: shopPlaySchema.optional() })
+const shopActionSchema = z.strictObject({ canBuy: z.boolean(), play: shopPlaySchema.optional(), completesTriple: z.literal(true).optional() })
 
 const textOption = z.strictObject({ id, label: z.string() })
 const choiceSchema = z.discriminatedUnion('kind', [
@@ -101,11 +100,8 @@ const unitEffectSchema = z.strictObject({
     'onBuy', 'onRefresh', 'onUpgrade', 'onGain', 'onStatGain', 'buddy', 'heroPower',
   ]),
   outcome: z.enum(['buff', 'summon', 'damage', 'action']),
-  sourceId: id, unitId: id, golden: z.boolean(), heroId: id.optional(), crewSkill: z.literal(true).optional(),
-  targets: z.array(z.strictObject({
-    id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional(),
-    damageBonus: stat.optional(), damageReduction: stat.optional(), attackLoss: stat.optional(), initiativeGain: stat.optional(),
-  })),
+  sourceId: id, unitId: id, golden: z.boolean(), heroId: id.optional(),
+  targets: z.array(z.strictObject({ id, attackGain: stat.optional(), healthGain: stat.optional(), keywords: z.array(keywordSchema).optional() })),
 })
 const recruitEffectsSchema = z.strictObject({ revision: z.number().int().positive(), events: z.array(unitEffectSchema) })
 
@@ -126,7 +122,6 @@ const battleSchema = z.strictObject({
   ghostSeat: seat.nullable(),
   winner: z.enum(['left', 'right', 'draw']),
   playerDamage: z.number().int().nonnegative(),
-  initiative: z.strictObject({ left: stat, right: stat }).optional(),
   events: z.array(combatEventSchema),
 })
 
@@ -143,7 +138,7 @@ export const snapshotSchema = z.strictObject({
   serverTime: z.number(), deadline: z.number().nullable(), battleStartedAt: z.number().nullable(),
   contentVersion: z.string(), rulesVersion: z.string(), protocolVersion: z.literal(PROTOCOL_VERSION),
   arenaId: z.enum(arenaIds),
-  activeRaces: z.array(minionRace).length(ACTIVE_RACE_COUNT).refine(races => new Set(races).size === races.length),
+  activeRaces: z.array(minionRace).length(5).refine(races => new Set(races).size === races.length),
   you: z.strictObject({
     seat, gold: z.number().int().nonnegative(), upgradeCost: z.number().int().nonnegative().nullable(),
     frozen: z.boolean(), shop: z.array(z.strictObject({
@@ -151,7 +146,6 @@ export const snapshotSchema = z.strictObject({
       cost: stat.optional(), costType: z.enum(['gold', 'health']).optional(),
       keywords: z.array(keywordSchema).optional(), golden: z.boolean().optional(), frozen: z.boolean().optional(),
       ticket: z.boolean().optional(),
-      cargo: stat.optional(), tacticId: id.optional(),
     }).nullable()),
     shopActions: z.record(id, shopActionSchema).optional(),
     benchPlayTargets: z.record(id, z.array(id)).optional(),
@@ -169,23 +163,11 @@ export const snapshotSchema = z.strictObject({
       used: z.boolean(), canUse: z.boolean(), targetIds: z.array(id), maxTargets: z.literal(2).optional(),
       cost: stat.optional(), name: z.string().optional(), description: z.string().optional(), passive: z.literal(true).optional(),
     }).optional(),
-    lastBattle: z.strictObject({
-      round: z.number().int().positive(), opponentSeat: seat, outcome: z.enum(['win', 'loss', 'draw']),
-    }).optional(),
-    voyage: z.strictObject({
-      contract: z.strictObject({ name: z.string(), description: z.string(), kind: z.enum(['delivery', 'escort']) }).optional(),
-      cargo: stat,
-      last: z.strictObject({
-        round: stat, name: z.string(), delivered: stat, points: stat, completed: z.boolean(),
-        cargoLoaded: stat, shipHealth: stat, damagedHoldLostCargo: z.boolean(),
-        reward: z.string().optional(),
-      }).optional(),
-    }).optional(),
   }),
   players: z.array(z.strictObject({
     seat, name: z.string(), kind: playerKind, ready: z.boolean(), health: z.number().int().nonnegative(),
     tier: z.number().int().positive(), rank: z.number().int().min(1).max(MAX_PLAYERS).nullable(), armor: stat.optional(),
-    heroId: id.optional(), heroLocked: z.boolean().optional(), score: stat.optional(),
+    heroId: id.optional(), heroLocked: z.boolean().optional(),
   })).length(MAX_PLAYERS),
   battle: battleSchema.nullable(),
 })

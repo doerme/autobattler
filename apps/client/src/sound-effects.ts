@@ -1,20 +1,13 @@
-import type { CrewRole, VoyageAction } from '@autobattler/content'
-import type { UnitEffect } from '@autobattler/protocol'
+import type { Keyword, UnitEffect } from '@autobattler/protocol'
 import { synthesize } from './sound-design.ts'
 import type { Sound } from './sound-design.ts'
 
 const attackSoundNames = new Set<Sound>(['hit', 'heavy', 'quick'])
 
-export function attackSound(role: CrewRole | undefined): Sound {
-  if (role === 'guard' || role === 'repair') return 'heavy'
-  if (role === 'striker' || role === 'lookout') return 'quick'
+export function attackSound(keywords: readonly Keyword[] = []): Sound {
+  if (keywords.includes('windfury') || keywords.includes('megaWindfury') || keywords.includes('charge')) return 'quick'
+  if (keywords.includes('taunt')) return 'heavy'
   return 'hit'
-}
-
-export function tacticSound(action?: VoyageAction): Sound {
-  if (action?.kind === 'equip') return 'equip'
-  if (action?.kind === 'dispatch') return 'summon'
-  return 'spell'
 }
 
 export function effectSound(effect: UnitEffect): Sound {

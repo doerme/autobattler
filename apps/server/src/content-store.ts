@@ -2,9 +2,6 @@ import { CONTENT_VERSION, parseContent } from '@autobattler/content'
 import type { ContentCatalog } from '@autobattler/content'
 import pg from 'pg'
 
-// Accept the previous crew health wording in catalogs imported under the same version.
-const normalizedPayload = "replace(payload::text, '耐久', '生命值')::jsonb"
-
 async function withContentDatabase<T>(query: (client: pg.Client) => Promise<T>): Promise<T> {
   const connectionString = process.env.DATABASE_URL
   if (!connectionString) throw new Error('Set DATABASE_URL to the PostgreSQL database containing the game content')
@@ -22,7 +19,7 @@ export async function loadPostgresContent(): Promise<ContentCatalog> {
   return withContentDatabase(async client => {
     try {
       const { rows } = await client.query<{ payload: unknown }>(
-        `SELECT ${normalizedPayload} AS payload FROM autobattler_content WHERE version = $1`, [CONTENT_VERSION],
+        'SELECT payload FROM autobattler_content WHERE version = $1', [CONTENT_VERSION],
       )
       if (!rows.length) throw new Error(missing)
       return parseContent(rows[0].payload)
@@ -50,7 +47,7 @@ export async function importPostgresContent(content: ContentCatalog): Promise<vo
         ON CONFLICT (version) DO NOTHING
       `, values)
       const { rows } = await client.query<{ matches: boolean }>(
-        `SELECT ${normalizedPayload} = $2::jsonb AS matches FROM autobattler_content WHERE version = $1`, values,
+        'SELECT payload = $2::jsonb AS matches FROM autobattler_content WHERE version = $1', values,
       )
       if (!rows[0]?.matches) throw new Error(`Database already contains different data for content version ${content.version}`)
       await client.query('COMMIT')

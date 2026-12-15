@@ -1,89 +1,64 @@
-import { crewRoleNames, crewSkillText, heroes, units } from '@autobattler/content'
-import type { HeroDefinition, Race } from '@autobattler/content'
-import { captainPortraits, crewPortraits } from './assets/harbor/voyage-portraits.ts'
+import { heroes, units } from '@autobattler/content'
+import type { HeroDefinition } from '@autobattler/content'
+import cardCatalog from '../../../design/star-harbor-cards/cards.js?raw'
+import { localizeCrewRules } from '../../../design/star-harbor-cards/rules-text.ts'
+import heroDesign from './assets/harbor/hero-design.json'
 
-const portInk: Record<Race, string> = {
-  NONE: '#c6bee3', ALL: '#c6bee3', BEAST: '#b4d19d', DEMON: '#f3a780', DRAGON: '#c5a9ed',
-  ELEMENTAL: '#a2dfec', MECHANICAL: '#edbb78', MURLOC: '#aee5bf', NAGA: '#75d9d7',
-  PIRATE: '#f1c18c', QUILBOAR: '#ec9dc0', UNDEAD: '#c5c1ed',
-}
-const roleMarks = { carrier: '箱', guard: '盾', repair: '修', lookout: '望', striker: '锋', rigger: '索', purser: '粮' } as const
-const illustrations = new Map<string, string>()
-
-function pennant(race: Race, mark: string): string | undefined {
-  if (typeof document === 'undefined') return
-  const key = race + mark
-  const cached = illustrations.get(key)
-  if (cached) return cached
-  const canvas = document.createElement('canvas')
-  canvas.width = 320
-  canvas.height = 268
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  const ink = portInk[race]
-  const light = ctx.createRadialGradient(160, 105, 16, 160, 111, 220)
-  light.addColorStop(0, ink)
-  light.addColorStop(0.63, '#283b56')
-  light.addColorStop(1, '#121927')
-  ctx.fillStyle = light
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-
-  ctx.fillStyle = '#111a29'
-  ctx.strokeStyle = ink
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(90, 39)
-  ctx.lineTo(230, 39)
-  ctx.lineTo(219, 185)
-  ctx.lineTo(160, 225)
-  ctx.lineTo(101, 185)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.ellipse(160, 114, 42, 47, 0, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.fillStyle = ink
-  ctx.font = '600 38px "Microsoft YaHei", sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(mark, 160, 115)
-  ctx.fillRect(132, 55, 56, 2)
-  ctx.fillRect(142, 176, 36, 2)
-
-  const image = canvas.toDataURL('image/webp', 0.84)
-  illustrations.set(key, image)
-  return image
+interface CardDesign {
+  id: string
+  name: string
+  skill: string
+  intro: string
+  normal: { rules: string }
+  gold: { rules: string }
 }
 
-export function cardDesign(id: string) {
-  const unit = units[id]
-  if (!unit) return
-  const { skill } = unit
-  const combatText = skill && `「${skill.name}」${crewSkillText(skill)}`
-  const rules = (text: string) => [text, combatText].filter(Boolean).join('\n')
-  return { name: unit.name, skill: crewRoleNames[unit.voyage.role], intro: '',
-    normal: { rules: rules(unit.text) }, gold: { rules: rules(unit.goldenText ?? unit.text) } }
+const catalog: { units: CardDesign[] } = JSON.parse(cardCatalog.trim().slice('const catalog = '.length, -1))
+const cardDesigns = new Map(catalog.units.map(card => [card.id, card]))
+const heroDesigns: Record<string, { name: string; powerName: string }> = heroDesign
+
+function indexPortraits(files: Record<string, string>) {
+  return new Map(Object.entries(files).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.')), url]))
 }
 
-export function designName(id: string): string {
-  return units[id]?.name ?? id
-}
+const unitPortraits = indexPortraits(import.meta.glob<string>('../../../design/star-harbor-cards/portraits/*.jpg', {
+  eager: true, query: '?url', import: 'default',
+}))
+const heroPortraits = indexPortraits(import.meta.glob<string>('./assets/harbor/heroes/*.webp', {
+  eager: true, query: '?url', import: 'default',
+}))
 
-export function unitPortrait(id: string): string | undefined {
-  const unit = units[id]
-  return unit && (crewPortraits[id] ?? pennant(unit.race, roleMarks[unit.voyage.role]))
-}
+export const unitPortrait = (id: string) => unitPortraits.get(id)
+export const heroIllustration = (id: string) => heroPortraits.get(id)
+export const cardDesign = (id: string) => cardDesigns.get(id)
+export const designName = (id: string) => cardDesign(id)?.name ?? units[id]?.name ?? id
 
-export function heroIllustration(id: string): string | undefined {
+const terms = new Map(Object.entries({
+  '随从类型': '队员种族', '随从': '队员',
+  '鲍勃的酒馆': '招募所', '酒馆': '招募所', '鲍勃': '店主', '鲜血宝石': '赤晶',
+  '野兽': '林兽', '恶魔': '契魔', '元素': '元灵', '机械': '机偶', '鱼人': '贝民',
+  '纳迦': '潮鳞', '海盗': '羽人', '野猪人': '晶角', '亡灵': '灯魂',
+  '纳迦远征': '潮门征募', '暗月': '港集',
+}))
+for (const [id, design] of Object.entries(heroDesigns)) {
   const hero = heroes[id]
-  return hero && (captainPortraits[id] ?? pennant(hero.race, hero.name.split('·').at(-1)?.slice(-1) ?? '航'))
+  if (!hero) continue
+  terms.set(hero.name, design.name)
+  terms.set(hero.powerName, design.powerName)
 }
+for (const [id, design] of cardDesigns) {
+  const original = units[id]?.name
+  if (original && original.length >= 3 && !terms.has(original)) terms.set(original, design.name)
+}
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const terminology = new RegExp([...terms.keys()].sort((a, b) => b.length - a.length).map(escape).join('|'), 'g')
 
 export function harborText(text: string): string {
-  return text
+  return localizeCrewRules(text, designName).replace(terminology, term => terms.get(term)!)
 }
 
 export function harborHero(id?: string): HeroDefinition | undefined {
-  return id && Object.hasOwn(heroes, id) ? heroes[id] : undefined
+  const hero = id && Object.hasOwn(heroes, id) ? heroes[id] : undefined
+  if (!hero) return undefined
+  return { ...hero, ...heroDesigns[hero.id], description: harborText(hero.description) }
 }

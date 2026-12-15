@@ -37,9 +37,15 @@ if [[ ! -f "$root/.env" ]]; then
   printf '%s\n' 'GAME_HOST=127.0.0.1' 'GAME_PORT=3001' > "$root/.env"
 fi
 ln -s "$root/.env" "$next/.env"
-if node --env-file="$root/.env" -e 'process.exit(process.env.DATABASE_URL ? 0 : 1)'; then
-  (cd "$next" && corepack pnpm content:migrate)
+if ! node --env-file="$root/.env" -e 'process.exit(process.env.DATABASE_URL ? 0 : 1)'; then
+  printf 'Set DATABASE_URL in %s before activating this release.\n' "$root/.env" >&2
+  exit 1
 fi
+content_seed="$upload/season3-content"
+mkdir "$content_seed"
+tar -xf "$upload/season3-content.tar" -C "$content_seed"
+(cd "$next" && corepack pnpm content:migrate --from-directory "$content_seed")
+
 cat > "$unit_dir/autobattler.service" <<'UNIT'
 [Unit]
 Description=Autobattler game server

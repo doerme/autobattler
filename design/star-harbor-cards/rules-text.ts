@@ -29,6 +29,9 @@ export function localizeCrewRules(text: string, unitName: (id: string) => string
     text = text.replace(phrase, (_, prefix: string) => prefix + unitName(id))
   }
   return text
+    .replaceAll('购买', '招募')
+    .replaceAll('出售', '遣返')
+    .replace(/收买(?=(?:\d+个)?伙伴)/g, '招募')
     .replace('一条可以在战斗中获得你的所有亡语效果的2/2的鱼',
       `一名 2/2 的${unitName('TB_BaconShop_HP_105t')}，可在战斗中获得你的所有亡语效果`)
     .replace(/(?:在战斗中，)?(?:在你|每当你)召唤一[个条]([^，。]+?)(?:时|后)?(?=，)/g,

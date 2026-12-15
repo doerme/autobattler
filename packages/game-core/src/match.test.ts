@@ -1,218 +1,308 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { captainBattleSkills, contracts, economy, getContent, heroes, minionRaces, parseContent, raceNames, tacticCards, unitRaces, units } from '@autobattler/content'
-import { ACTIVE_RACE_COUNT, HERO_OPTIONS_PER_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
-import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
+import { economy, units } from '@autobattler/content'
+import { BOARD_SIZE, HOST_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
+import type { UnitView } from '@autobattler/protocol'
+import { advanceMatch, applyCommand, battleFor, createMatch as createGame, simulateBattle, snapshotFor } from './index.ts'
+import { battleSeed } from './random.ts'
+import { createOffer, recruitChoiceFor, returnShop } from './recruit.ts'
+import { assertInventory, createRecruitFixture as createMatch } from './test-support.ts'
 
-test('the original catalog preserves the full roster and every crew belongs to the new namespace', () => {
-  const { recruits, heroes, buddies, tokens, spells, quests, rewards } = getContent()
-  assert.deepEqual([recruits.length, heroes.length, buddies.length, tokens.length, spells.length, quests.length, rewards.length],
-    [192, 92, 92, 67, 97, 14, 32])
-  assert.equal(tokens.filter(unit => unit.attachment).length, 2)
-  for (const race of minionRaces) assert.equal(recruits.filter(unit => unit.race === race && !unit.races).length, 16)
-  assert.equal(recruits.filter(unit => unit.race === 'NONE').length, 20)
-  assert.equal(recruits.filter(unit => unit.races?.length === 2).length, 12)
-  assert.ok(Object.keys(units).every(id => id.startsWith('harbor-')))
+const allSeats = Array.from({ length: MAX_PLAYERS }, (_, seat) => seat)
+
+function unit(unitId: string, id: string): UnitView {
+  const data = units[unitId]
+  return { id, unitId, attack: data.attack, health: data.health, golden: false, keywords: data.keywords ?? [] }
+}
+
+function row(...crew: UnitView[]): (UnitView | null)[] {
+  return [...crew, ...Array<null>(BOARD_SIZE - crew.length).fill(null)]
+}
+
+test('a fixed seed reproduces shields and damage', () => {
+  const left = row({ ...unit('BG21_022', 'guard'), keywords: ['taunt', 'shield'] }, unit('BG_EX1_556', 'golem'))
+  const right = row({ ...unit('BG23_352', 'hunter'), health: 4 })
+  const first = simulateBattle(left, right, 0, 1, null, 1, 1, 172)
+  assert.deepEqual(first, simulateBattle(left, right, 0, 1, null, 1, 1, 172))
+  assert.deepEqual(first.events[0], { type: 'Attack', attackerId: 'guard', targetId: 'hunter' })
+  assert.ok(first.events.some(event => event.type === 'ShieldBroken' && event.unitId === 'guard'))
+  assert.ok(first.events.some(event => event.type === 'Damage' && event.unitId === 'hunter'))
+  assert.equal(left[0]?.health, 1)
+  assert.deepEqual(new Set(left[0]?.keywords), new Set(['taunt', 'shield']))
 })
 
-test('every captain has a named power, with passive and targeted or untargeted active choices', () => {
-  const captains = parseContent(getContent()).heroes
-  assert.deepEqual(Object.keys(captainBattleSkills).sort(), captains.map(hero => hero.id).sort())
-  for (const hero of captains) {
-    const skill = captainBattleSkills[hero.id]
-    assert.equal(hero.powerName, skill.name, hero.id)
-    assert.equal(hero.description, skill.description, hero.id)
+test('freezing preserves offers and stale offer IDs cannot purchase a replacement', () => {
+  const match = createMatch(172, 0)
+  const shop = structuredClone(match.players[0].shop)
+  assert.equal(applyCommand(match, 0, { type: 'SetShopFrozen', frozen: true }, 1), null)
+  assert.equal(applyCommand(match, 0, { type: 'Ready' }, 2), null)
+  const now = match.deadline!
+  assert.ok(advanceMatch(match, now))
+  assert.deepEqual(match.players[0].shop.map(offer => offer && { id: offer.id, unitId: offer.unitId }), shop)
+  assert.equal(match.players[0].frozen, false)
+  assert.equal(applyCommand(match, 0, { type: 'RerollShop' }, now), null)
+  const gold = match.players[0].gold
+  assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot: 0, offerId: shop[0]!.id }, now), '该商店位置已更新。')
+  assert.equal(match.players[0].gold, gold)
+  assertInventory(match)
+})
+
+test('three copies merge and selling the golden unit returns all three to the pool', () => {
+  const match = createMatch(13, 0)
+  const player = match.players[0]
+  returnShop(match, player)
+  const unitId = 'BG21_022'
+  const offers = Array.from({ length: 3 }, () => createOffer(match, player, unitId)!)
+  player.gold = 9
+  for (const [slot, offer] of offers.entries()) {
+    assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot, offerId: offer.id }, 1), null)
   }
-  assert.equal(new Set(captains.map(hero => hero.powerName)).size, 92)
-  assert.ok(captains.some(hero => hero.kind === 'passive'))
-  assert.ok(captains.some(hero => hero.kind === 'active' && hero.target === 'board'))
-  assert.ok(captains.some(hero => hero.kind === 'active' && hero.target === 'none'))
+  assert.equal(player.bench.length, 1)
+  const [golden] = player.bench
+  assert.ok(golden.golden)
+  assert.equal(golden.copies, 3)
+  assert.equal(golden.health, units[unitId].goldenHealth)
+  assertInventory(match)
+  assert.equal(applyCommand(match, 0, { type: 'PlayUnit', unitId: golden.id, slot: 0 }, 2), null)
+  assert.equal(applyCommand(match, 0, { type: 'SellUnit', unitId: golden.id }, 2), null)
+  assertInventory(match)
 })
 
-test('the catalog rejects invalid captain battle skill assignments', () => {
-  const content = getContent()
-  const hero = heroes['harbor-captain-dragon-6']
-  const invalid = [
-    ['unknown skill', { ...hero, voyage: { kind: 'battle', skill: 'harbor-captain-unknown' } }],
-    ['wrong captain ID', { ...hero, voyage: { kind: 'battle', skill: 'harbor-captain-dragon-8' } }],
-    ['incorrect targeting', { ...hero, target: hero.target === 'none' ? 'board' : 'none' }],
-    ['incorrect supply cost', { ...hero, cost: hero.cost + 1 }],
-  ] as const
-  for (const [reason, replacement] of invalid) {
-    assert.throws(() => parseContent({
-      ...content,
-      heroes: content.heroes.map(entry => entry.id === hero.id ? replacement : entry),
-    }), reason)
+test('upgrading and refreshing the tavern unlocks tier five and six offers', () => {
+  const match = createMatch(172, 0)
+  const player = match.players[0]
+  for (let tier = 2; tier <= 6; tier += 1) {
+    player.gold = player.upgradeCost!
+    assert.equal(applyCommand(match, 0, { type: 'UpgradeTavern' }, 1), null)
+    assert.equal(player.tier, tier)
+
+    let offeredAtCurrentTier = false
+    for (let refresh = 0; refresh < 20 && !offeredAtCurrentTier; refresh += 1) {
+      player.gold = economy.goldCap
+      assert.equal(applyCommand(match, 0, { type: 'RerollShop' }, 1), null)
+      const shop = snapshotSchema.parse(snapshotFor(match, 0, 1)).you.shop
+      assert.equal(shop.length, economy.shopSize[tier - 1])
+      const offerTiers = shop.flatMap(offer => offer ? [units[offer.unitId].tier] : [])
+      assert.ok(offerTiers.every(offerTier => offerTier <= tier))
+      offeredAtCurrentTier = offerTiers.includes(tier)
+    }
+    assert.ok(offeredAtCurrentTier, `No tier ${tier} offer appeared`)
   }
+  assert.equal(player.upgradeCost, null)
+  const slot = player.shop.findIndex(offer => offer && units[offer.unitId].tier === 6)
+  const offer = player.shop[slot]!
+  assert.equal(applyCommand(match, 0, { type: 'BuyUnit', slot, offerId: offer.id }, 1), null)
+  assert.equal(player.bench[0].unitId, offer.unitId)
+  assertInventory(match)
 })
 
-test('all playable crew have a named skill and valid battle keywords', () => {
-  const playable = Object.values(units).filter(unit => !unit.attachment)
-  for (const unit of playable) {
-    assert.ok(unit.skill?.name, unit.id)
-    if (unit.voyage.role === 'guard') assert.ok(unit.keywords?.includes('taunt'), unit.id)
-  }
-  assert.equal(new Set(playable.map(unit => unit.skill!.name)).size, 349)
+test('real players ready independently and only bots recruit automatically', () => {
+  const guestSeat = MAX_PLAYERS - 1
+  const match = createMatch(172, 0, [HOST_SEAT, guestSeat])
+  const initial = snapshotSchema.parse(snapshotFor(match, guestSeat, 0))
+  assert.equal(initial.phase, 'recruit')
+  assert.equal(initial.players.length, MAX_PLAYERS)
+  assert.deepEqual(initial.players.filter(player => player.kind === 'human').map(player => [player.seat, player.name]),
+    [[HOST_SEAT, '房主'], [guestSeat, `玩家 ${guestSeat + 1}`]])
+  assert.ok(initial.players.every(player => !player.ready))
+
+  assert.ok(applyCommand(match, 1, { type: 'Ready' }, 1))
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, 1), null)
+  const pending = snapshotFor(match, guestSeat, 1)
+  assert.equal(pending.phase, 'recruit')
+  assert.equal(pending.phaseId, initial.phaseId)
+  assert.equal(pending.deadline, initial.deadline)
+  assert.ok(pending.players[HOST_SEAT].ready)
+  assert.equal(pending.players[guestSeat].ready, false)
+  assert.ok(applyCommand(match, HOST_SEAT, { type: 'SetShopFrozen', frozen: true }, 2))
+  assert.equal(applyCommand(match, guestSeat, { type: 'SetShopFrozen', frozen: true }, 2), null)
+  assert.equal(match.players[HOST_SEAT].frozen, false)
+
+  assert.equal(applyCommand(match, guestSeat, { type: 'Ready' }, 3), null)
+  const combat = snapshotFor(match, guestSeat, 3)
+  assert.equal(combat.phase, 'combat')
+  assert.equal(combat.battleStartedAt, 3)
+  assert.deepEqual(combat.you.shop, initial.you.shop.map(offer => offer && { ...offer, frozen: true }))
+  assert.equal(combat.you.gold, economy.startingGold)
+  assert.ok(match.players[1].board.some(unit => unit !== null))
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.equal(match.phase, 'recruit')
+  assert.ok(match.players.every(player => !player.ready))
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'SetShopFrozen', frozen: true }, match.deadline! - 1), null)
 })
 
-test('each match drafts unique eligible captains and uses its five races for contract shops and rerolls', () => {
-  const combinations = new Set<string>()
-  let sawContractWithoutPreferredRaces = false
-  for (let seed = 0; seed < 32; seed += 1) {
-    const state = createMatch(seed, 0, [0, 1])
-    const races = state.activeRaces
-    const available = (race: typeof minionRaces[number] | 'NONE') => race === 'NONE' || races.includes(race)
-    assert.equal(new Set(races).size, ACTIVE_RACE_COUNT)
-    combinations.add([...races].sort().join(','))
-    const offers = state.players.flatMap(player => player.heroOffers!)
-    assert.equal(new Set(offers).size, MAX_PLAYERS * HERO_OPTIONS_PER_SEAT)
-    assert.ok(offers.every(id => available(heroes[id].race)))
-    assert.deepEqual(createMatch(seed, 1, [0, 1]).activeRaces, races)
-    for (const seat of [0, 1]) assert.deepEqual(snapshotSchema.parse(snapshotFor(state, seat, 0)).activeRaces, races)
+test('the recruit deadline starts combat with an unready human', () => {
+  const match = createMatch(172, 0, [HOST_SEAT, 1])
+  const deadline = match.deadline!
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, deadline - 1), null)
+  assert.equal(advanceMatch(match, deadline - 1), false)
+  assert.ok(applyCommand(match, 1, { type: 'Ready' }, deadline))
+  assert.ok(advanceMatch(match, deadline))
+  assert.equal(match.phase, 'combat')
+  assert.equal(match.battleStartedAt, deadline)
+  assert.equal(match.players[1].ready, false)
+})
 
-    assert.ok(advanceMatch(state, state.deadline!))
-    const choice = snapshotFor(state, 0, 0).you.choice
-    assert.ok(choice?.kind === 'options')
-    for (const option of choice.options) {
-      const recruit = structuredClone(state)
-      const host = recruit.players[0]
-      host.tier = 6
-      const preferred = contracts[option.id].races.filter(available)
-      sawContractWithoutPreferredRaces ||= !preferred.length
-      assert.ok(option.label.includes(preferred.length
-        ? '优先招募 ' + preferred.map(race => raceNames[race]).join('、')
-        : '从本局卡池招募'))
-      assert.equal(applyCommand(recruit, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: option.id }, 0), null)
-      const firstShop = host.shop
-      assert.equal(applyCommand(recruit, 0, { type: 'RerollShop' }, 0), null)
-      for (const shop of [firstShop, host.shop]) {
-        assert.equal(shop.length, economy.shopSize)
-        for (const [slot, offer] of shop.entries()) {
-          assert.ok(offer)
-          const unit = units[offer.unitId]
-          const types = unitRaces(unit)
-          assert.ok(unit.race === 'NONE' || types.some(available))
-          if (slot < 2 && preferred.length) assert.ok(types.some(race => preferred.includes(race)))
-          if (!offer.tacticId) continue
-          const card = tacticCards[offer.tacticId]
-          assert.ok(available(card.race))
-          if (card.action.kind === 'dispatch') assert.ok(available(card.action.race))
-        }
+test('a solo player can recruit past the usual deadline and starts combat by choosing ready', () => {
+  const match = createMatch(172, 0)
+  const now = economy.recruitMs * 2
+  assert.equal(advanceMatch(match, now), false)
+  const snapshot = snapshotSchema.parse(snapshotFor(match, HOST_SEAT, now))
+  assert.equal(snapshot.phase, 'recruit')
+  assert.equal(snapshot.deadline, null)
+  const offer = snapshot.you.shop[0]!
+  assert.equal(snapshot.you.shopActions?.[offer.id]?.canBuy, true)
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'BuyUnit', slot: 0, offerId: offer.id }, now), null)
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, now), null)
+  assert.equal(match.phase, 'combat')
+  assert.equal(match.battleStartedAt, now)
+  assert.ok(match.deadline !== null && match.deadline > now)
+  assert.ok(advanceMatch(match, match.deadline))
+  assert.equal(match.phase, 'recruit')
+  assert.equal(match.deadline, null)
+})
+
+test('a solo host can start an untimed spectator round after elimination', () => {
+  const match = createMatch(172, 0)
+  const host = match.players[HOST_SEAT]
+  host.health = 1
+  match.players[1].board[0] = { ...unit('BG21_022', 'bot'), attack: 100, health: 100, copies: 0 }
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, 1), null)
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.equal(host.rank, MAX_PLAYERS)
+  assert.equal(match.deadline, null)
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, economy.recruitMs * 2), null)
+  assert.equal(match.phase, 'combat')
+})
+
+test('the eliminated host can start combat once only bots remain', () => {
+  const guestSeat = 2
+  const match = createMatch(172, 0, [HOST_SEAT, guestSeat])
+  const host = match.players[HOST_SEAT]
+  const guest = match.players[guestSeat]
+  host.health = 1
+  host.board[0] = { ...unit('BG21_022', 'host'), copies: 0 }
+  match.players[1].board[0] = { ...unit('BG21_022', 'bot'), attack: 100, health: 100, copies: 0 }
+
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.equal(host.rank, MAX_PLAYERS)
+  assert.equal(guest.rank, null)
+  assert.ok(applyCommand(match, HOST_SEAT, { type: 'Ready' }, match.deadline! - 1))
+  assert.equal(match.phase, 'recruit')
+
+  guest.health = 1
+  assert.equal(applyCommand(match, guestSeat, { type: 'Ready' }, match.deadline! - 1), null)
+  assert.equal(match.phase, 'combat')
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.ok(guest.rank !== null)
+  assert.ok(applyCommand(match, guestSeat, { type: 'Ready' }, match.deadline! - 1))
+  assert.equal(applyCommand(match, HOST_SEAT, { type: 'Ready' }, match.deadline! - 1), null)
+  assert.equal(match.phase, 'combat')
+  assert.equal(host.ready, false)
+})
+
+test('eight active players meet every opponent once in seven rounds', () => {
+  const match = createMatch(172, 0, allSeats)
+  const opponents = allSeats.map(() => new Set<number>())
+  for (let round = 1; round < MAX_PLAYERS; round += 1) {
+    assert.equal(match.round, round)
+    assert.ok(advanceMatch(match, match.deadline!))
+    assert.equal(match.battles.length, MAX_PLAYERS / 2)
+    const seats = match.battles.flatMap(battle => [battle.leftSeat, battle.rightSeat]).sort((a, b) => a - b)
+    assert.deepEqual(seats, allSeats)
+    for (const battle of match.battles) {
+      const { leftSeat, rightSeat, ghostSeat } = battle
+      assert.equal(ghostSeat, null)
+      assert.equal(opponents[leftSeat].has(rightSeat), false)
+      opponents[leftSeat].add(rightSeat)
+      opponents[rightSeat].add(leftSeat)
+      for (const seat of [leftSeat, rightSeat]) {
+        assert.equal(battleFor(match.battles, seat), battle)
+        assert.equal(snapshotFor(match, seat, match.battleStartedAt!).battle, battle)
       }
     }
+    assert.ok(advanceMatch(match, match.deadline!))
   }
-  assert.ok(combinations.size > 1)
-  assert.ok(sawContractWithoutPreferredRaces)
+  assert.ok(opponents.every(seats => seats.size === MAX_PLAYERS - 1))
+  const seeds = allSeats.flatMap(left =>
+    allSeats.slice(left + 1).map(right => battleSeed(match.seed, 1, left, right, MAX_PLAYERS)))
+  assert.equal(new Set(seeds).size, seeds.length)
 })
 
-test('eight crews each meet seven distinct opponents and finish in score order', () => {
-  for (const seed of [0, 17, 369]) {
-    const state = createMatch(seed, 100, [])
-    const seen = new Set<string>()
-    assert.equal(snapshotSchema.parse(snapshotFor(state, 0, 100)).you.lastBattle, undefined)
-    for (let round = 1; round <= economy.maxRounds; round += 1) {
-      assert.equal(state.phase, 'recruit')
-      assert.equal(state.round, round)
-      assert.ok(advanceMatch(state, state.deadline!))
-      assert.equal(state.phase, 'combat')
-      assert.equal(state.battles.length, MAX_PLAYERS / 2)
-      const battles = state.battles
-      for (const { leftSeat, rightSeat } of battles) {
-        const pairing = [leftSeat, rightSeat].sort().join(':')
-        assert.ok(!seen.has(pairing))
-        seen.add(pairing)
-      }
-      const restored = structuredClone(state)
-      assert.equal(advanceMatch(state, state.deadline!), true)
-      assert.equal(advanceMatch(restored, restored.deadline!), true)
-      assert.deepEqual(restored, state)
-      for (const player of state.players) {
-        assert.ok(player.lastVoyage)
-        assert.ok(player.health >= 4)
-        const snapshot = snapshotSchema.parse(snapshotFor(state, player.seat, 100))
-        assert.deepEqual(snapshot.activeRaces, state.activeRaces)
-        const battle = battles.find(({ leftSeat, rightSeat }) => player.seat === leftSeat || player.seat === rightSeat)!
-        const isLeft = player.seat === battle.leftSeat
-        assert.deepEqual(snapshot.you.lastBattle, {
-          round, opponentSeat: isLeft ? battle.rightSeat : battle.leftSeat,
-          outcome: battle.winner === 'draw' ? 'draw' : battle.winner === (isLeft ? 'left' : 'right') ? 'win' : 'loss',
-        })
-        for (const unit of [...player.board, ...player.bench]) {
-          if (!unit) continue
-          const definition = units[unit.unitId]
-          assert.ok(definition.race === 'NONE' || unitRaces(definition).some(race => state.activeRaces.includes(race)))
+test('seven survivors rotate through combat against the latest eliminated board', () => {
+  const match = createMatch(172, 0, allSeats)
+  const defeatedSeat = MAX_PLAYERS - 1
+  const defeated = match.players[defeatedSeat]
+  const ghostUnit = unit('BG21_022', 'ghost')
+  const survivors = match.players.slice(0, -1)
+  for (const player of survivors) {
+    player.board[0] = { ...unit('BG21_022', `fighter-${player.seat}`), attack: 100, health: 100, copies: 0 }
+  }
+  defeated.board[0] = { ...ghostUnit, copies: 0 }
+  defeated.health = 1
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.ok(advanceMatch(match, match.deadline!))
+  assert.equal(defeated.rank, MAX_PLAYERS)
+  assert.deepEqual(match.ghost?.board, row(ghostUnit))
+  for (const player of survivors) player.board[0] = null
+
+  const survivorSeats = survivors.map(player => player.seat)
+  const ghostOpponents: number[] = []
+  for (let round = 0; round < survivors.length; round += 1) {
+    assert.ok(advanceMatch(match, match.deadline!))
+    assert.equal(match.battles.length, MAX_PLAYERS / 2)
+    const ghosts = match.battles.filter(battle => battle.ghostSeat !== null)
+    assert.equal(ghosts.length, 1)
+    const [ghostBattle] = ghosts
+    assert.equal(ghostBattle.ghostSeat, defeatedSeat)
+    assert.equal(ghostBattle.rightSeat, defeatedSeat)
+    assert.deepEqual(ghostBattle.right, row(ghostUnit))
+    ghostOpponents.push(ghostBattle.leftSeat)
+    const fighting = match.battles.flatMap(battle => battle.ghostSeat === null
+      ? [battle.leftSeat, battle.rightSeat] : [battle.leftSeat]).sort((a, b) => a - b)
+    assert.deepEqual(fighting, survivorSeats)
+    const target = match.players[ghostBattle.leftSeat]
+    const health = target.health
+    assert.equal(ghostBattle.winner, 'right')
+    assert.ok(advanceMatch(match, match.deadline!))
+    assert.equal(target.health, health - ghostBattle.playerDamage)
+  }
+  assert.deepEqual(ghostOpponents.sort((a, b) => a - b), survivorSeats)
+})
+
+test('battle views prefer a seat’s live combat and fall back for spectators', () => {
+  const left = row(unit('BG_EX1_556', 'golem'))
+  const right = row()
+  const ghost = simulateBattle(left, right, 0, 1, 1, 1, 1, 0)
+  const first = simulateBattle(left, right, 2, 3, null, 1, 1, 0)
+  const battles = [first, ghost] as const
+  assert.equal(battleFor(battles, 0), ghost)
+  assert.equal(battleFor(battles, 1), first)
+  assert.equal(battleFor(battles, MAX_PLAYERS - 1), first)
+  assert.equal(battleFor([], HOST_SEAT), null)
+})
+
+test('eight-seat training rounds finish with unique ranks and preserve total shop inventory', () => {
+  for (const seed of [1, 13, 23, 77, 195]) {
+    const match = createGame(seed, 0)
+    let now = 0
+    for (let phase = 0; phase <= economy.maxRounds * 2 && match.phase !== 'finished'; phase += 1) {
+      if (match.deadline !== null) {
+        now = match.deadline
+        assert.ok(advanceMatch(match, now))
+      } else {
+        assert.equal(match.phase, 'recruit')
+        const player = match.players[HOST_SEAT]
+        for (let choice = recruitChoiceFor(player); choice; choice = recruitChoiceFor(player)) {
+          assert.equal(applyCommand(match, player.seat, { type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[0].id }, now), null)
         }
+        assert.equal(applyCommand(match, player.seat, { type: 'Ready' }, now), null)
       }
+      assertInventory(match)
+      snapshotSchema.parse(snapshotFor(match, HOST_SEAT, now))
     }
-    assert.equal(state.phase, 'finished')
-    assert.equal(seen.size, 28)
-    const standings = state.players.toSorted((a, b) => a.rank! - b.rank!)
-    assert.deepEqual(standings.map(player => player.rank), [1, 2, 3, 4, 5, 6, 7, 8])
-    assert.deepEqual(standings.map(player => player.score), standings.map(player => player.score).sort((a, b) => b - a))
-  }
-})
-
-test('an escort scores only if the required rear berths survive the fight', () => {
-  const state = createMatch(1, 0)
-  const host = state.players[0]
-  assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId: host.heroOffers![0] }, 0), null)
-  const choice = snapshotFor(state, 0, 1).you.choice!
-  assert.equal(applyCommand(state, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[1].id }, 1), null)
-  const offer = host.shop[0]!
-  assert.equal(applyCommand(state, 0, { type: 'BuyAndPlayUnit', slot: 0, offerId: offer.id, playSlot: 6 }, 2), null)
-  host.board[6]!.attack = 100
-  host.board[6]!.health = 100
-  assert.equal(applyCommand(state, 0, { type: 'Ready' }, 3), null)
-  const incomplete = structuredClone(state)
-  incomplete.survivors[0][0].slot = 4
-  advanceMatch(state, state.deadline!)
-  advanceMatch(incomplete, incomplete.deadline!)
-  assert.equal(incomplete.players[0].lastVoyage?.completed, false)
-  assert.equal(host.lastVoyage?.completed, true)
-  assert.equal(host.completed, 1)
-  assert.equal(host.tier, 2)
-  assert.equal(host.score, host.lastVoyage!.delivered + 3)
-  assert.equal(state.phase, 'recruit')
-  assert.equal(host.shop.length, 0)
-})
-
-test('a timed round assigns a contract before resolving a disconnected human', () => {
-  const state = createMatch(52, 0, [0, 1])
-  assert.ok(advanceMatch(state, state.deadline!))
-  assert.ok(advanceMatch(state, state.deadline!))
-  assert.equal(state.phase, 'combat')
-  assert.ok(state.players.every(player => player.contractId))
-  assert.ok(advanceMatch(state, state.deadline!))
-  assert.ok(state.players.every(player => player.lastVoyage?.round === 1))
-})
-
-test('the voyage snapshot keeps the outgoing cargo and returned ship condition after the round resets', () => {
-  const state = createMatch(52, 0, [0, 1])
-  assert.ok(advanceMatch(state, state.deadline!))
-  assert.ok(advanceMatch(state, state.deadline!))
-  const guard = getContent().recruits.find(unit => unit.voyage.role === 'guard')!
-  const crew = { id: 'returning-guard', unitId: guard.id, attack: guard.attack, health: guard.health, golden: false, keywords: [] }
-  for (const [health, survives, finalRound, delivered, damagedHoldLostCargo] of [
-    [7, true, false, 1, false],
-    [3, true, false, 0, true],
-    [3, false, false, 0, false],
-    [3, true, true, 0, true],
-  ] as const) {
-    const match = structuredClone(state)
-    match.round = finalRound ? economy.maxRounds : 1
-    match.players[0].health = health
-    match.players[0].cargo = 6
-    match.battles.forEach(battle => { battle.winner = 'draw' })
-    match.survivors[0] = survives ? [{ unit: crew, slot: 0 }] : []
-    const now = match.deadline!
-    assert.ok(advanceMatch(match, now))
-    const snapshot = snapshotSchema.parse(snapshotFor(match, 0, now))
-    const voyage = snapshot.you.voyage!
-    assert.equal(voyage.cargo, finalRound ? 6 : 1)
-    assert.equal(voyage.last?.round, finalRound ? economy.maxRounds : 1)
-    assert.equal(voyage.last?.cargoLoaded, 6)
-    assert.equal(voyage.last?.shipHealth, Math.max(4, health))
-    assert.equal(voyage.last?.delivered, delivered)
-    assert.equal(voyage.last?.damagedHoldLostCargo, damagedHoldLostCargo)
+    assert.equal(match.phase, 'finished')
+    assert.deepEqual(match.players.map(player => player.rank).sort(), allSeats.map(seat => seat + 1))
   }
 })

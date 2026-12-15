@@ -14,9 +14,9 @@ import { Character, CharacterLibrary, disposeVisualResources } from './scene/cha
 import { EffectLayer } from './scene/effect-layer'
 import type { EffectAnchor } from './scene/effect-layer'
 import { setUnitRace, unitCardText, unitName } from './presentation'
-import { battleBeats, battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, IMPACT } from './scene/battle-presentation'
+import { battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS } from './scene/battle-presentation'
 import type { HeroSides, PlayerImpact } from './scene/battle-presentation'
-import { ATTACK_GUST_AT, battleSounds } from './scene/battle-sounds'
+import { ATTACK_GUST_AT, IMPACT, battleSounds } from './scene/battle-sounds'
 import type { Sound } from './sound-design'
 import { HeroStage } from './scene/hero-stage'
 import { PaintedFigure } from './scene/painted-figure'
@@ -102,6 +102,14 @@ const ATTACK_PHASES = [0, ATTACK_GUST_AT, ATTACK_RETREAT_AT] as const
 const BATTLE_PORTRAIT_SCALE = 1.24
 const CINEMA_HALF_WIDTH = 8.8
 const CINEMA_STAT_SPACE = 42
+const cueOffsets: Record<Outcome['type'], number> = {
+  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
+}
+const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
+  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, cleave: 0.38,
+  onAttack: 0.25, onAttacked: 0.36, frenzy: 0.49, afterAttack: 0.54, avenge: 0.58,
+  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68,
+}
 const combatEffectDuration = (beatMs: number) => MathUtils.clamp(beatMs * 1.08, 360, 690)
 const color = { hit: 0xf49d77, block: 0xa6e3db, death: 0xd57c58, summon: 0xf1cb86, update: 0xb7d399 }
 const clamp01 = (value: number) => MathUtils.clamp(value, 0, 1)
@@ -112,7 +120,20 @@ function timeline(battle: BattleView, ownSide: Playback['ownSide'], offset: numb
   onSound: (sound: Sound, ageMs: number) => void
   onImpact: Playback['onImpact']; onFinish: Playback['onFinish']
 }): Playback {
-  const { attacks, outcomes } = battleBeats(battle.events)
+  const attacks: Playback['attacks'] = []
+  const outcomes: { beat: number; event: Outcome; offset: number }[] = []
+  let cueOffset = 0
+  for (const event of battle.events) {
+    if (event.type === 'Attack') {
+      attacks.push(event)
+      cueOffset = 0
+    } else {
+      if (!attacks.length) attacks.push(undefined)
+      const effectOffset = event.type === 'Effect' ? triggerOffsets[event.effect.trigger] : undefined
+      cueOffset = Math.max(cueOffset, effectOffset ?? cueOffsets[event.type])
+      outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
+    }
+  }
   const { intro, beatMs, impactAt, duration, scale } = battleTiming(attacks.length, options.windowMs, !!options.impact)
   const cues = outcomes.map(({ beat, event, offset: within }) => ({
     time: intro + (beat + within) * beatMs,
@@ -821,7 +842,7 @@ export class BattleScene {
 
   private addArenaEffect(effect: UnitEffect, at: number, duration: number, clock: 'combat' | 'recruit', reduced: boolean): void {
     this.effects.add(effect, at, duration, clock, reduced, this.effectAnchor)
-    if (reduced || this.reducedMotion.matches || (clock === 'combat' && effect.heroId)) return
+    if (reduced || this.reducedMotion.matches) return
     const projectile = effect.outcome === 'damage' && effectLook(effect).pattern === 'bolt'
     const impactAt = at + (projectile ? duration * 0.28 : 0)
     const playback = this.playback
@@ -917,9 +938,8 @@ export class BattleScene {
 
   private readonly projectEffect = ({ id, position, height }: EffectAnchor) => {
     if (this.combat && (id === 'hero-left' || id === 'hero-right')) {
-      const side = id === `hero-${this.playback?.ownSide}` ? 'near' : 'far'
-      const foot = this.projectHeroHud(side)
-      return { foot, head: { ...foot, y: foot.y + (side === 'near' ? -24 : 24) } }
+      const foot = this.projectHeroHud(id === `hero-${this.playback?.ownSide}` ? 'near' : 'far')
+      return { foot, head: { ...foot, y: foot.y - 24 } }
     }
     const foot = this.project(position, 0.06)
     const actor = this.actors.get(id) ?? this.retiring.get(id)

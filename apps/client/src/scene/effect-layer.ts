@@ -244,11 +244,9 @@ export class EffectLayer {
       return anchor ? [{ target, anchor }] : []
     })
     if (!source && !targets.length) return
-    const captainCue = clock === 'combat' && !!effect.heroId
-    let flash = this.flashes.findLast(value => value.clock === clock && (captainCue ? value.at === at : Math.abs(value.at - at) < 100)
+    let flash = this.flashes.findLast(value => value.clock === clock && Math.abs(value.at - at) < 100
       && value.effect.sourceId === effect.sourceId && value.effect.unitId === effect.unitId && value.effect.heroId === effect.heroId
-      && value.effect.golden === effect.golden && value.effect.trigger === effect.trigger && value.effect.outcome === effect.outcome
-      && value.effect.crewSkill === effect.crewSkill)
+      && value.effect.golden === effect.golden && value.effect.trigger === effect.trigger && value.effect.outcome === effect.outcome)
     if (!flash) {
       const look = effectLook(effect)
       if (this.flashes.length === 48) this.remove(this.flashes.shift()!)
@@ -256,7 +254,7 @@ export class EffectLayer {
       this.flashes.push(flash)
     }
     flash.count += 1
-    const label = `${flash.look.label}${!captainCue && flash.count > 1 ? ` ×${flash.count}` : ''}`
+    const label = `${flash.look.label}${flash.count > 1 ? ` ×${flash.count}` : ''}`
     if (!flash.label) flash.label = this.makeLabel(label, flash.look.color)
     else flash.label.textContent = label
 
@@ -266,10 +264,6 @@ export class EffectLayer {
         id: target.id,
         attackGain: (previous.gains.attackGain ?? 0) + (target.attackGain ?? 0),
         healthGain: (previous.gains.healthGain ?? 0) + (target.healthGain ?? 0),
-        damageBonus: (previous.gains.damageBonus ?? 0) + (target.damageBonus ?? 0),
-        damageReduction: (previous.gains.damageReduction ?? 0) + (target.damageReduction ?? 0),
-        attackLoss: (previous.gains.attackLoss ?? 0) + (target.attackLoss ?? 0),
-        initiativeGain: (previous.gains.initiativeGain ?? 0) + (target.initiativeGain ?? 0),
         keywords: [...new Set([...(previous.gains.keywords ?? []), ...(target.keywords ?? [])])],
       } : target
       const look = effectTargetLook(effect, gains, flash.look)
@@ -308,9 +302,7 @@ export class EffectLayer {
       const targets = [...flash.targets.values()]
       const first = targets[0]
       const focus = source ?? (first && project(first.anchor))
-      const captainCue = flash.clock === 'combat' && !!flash.effect.heroId
-      const drawBursts = captainCue ? undefined : ctx
-      if (drawBursts && source) burst(drawBursts, flash.look, source, radius, age, 1, flash.effect.golden)
+      if (ctx && source) burst(ctx, flash.look, source, radius, age, 1, flash.effect.golden)
       if (flash.label && focus) {
         this.positionLabel(flash.label, flash.source?.id ?? first.anchor.id, focus.head, opacity, age, sourceLanes, false)
       }
@@ -318,11 +310,11 @@ export class EffectLayer {
         const same = target.anchor.id === flash.source?.id
         const mark = same && source ? source : project(target.anchor)
         const projectile = flash.effect.outcome === 'damage' && flash.look.pattern === 'bolt'
-        if (drawBursts && source && !same && !flash.reduced && (projectile || flash.effect.outcome === 'buff' || flash.effect.outcome === 'summon')) {
-          transfer(drawBursts, body(source), body(mark), flash.look, radius, age, projectile)
+        if (ctx && source && !same && !flash.reduced && (projectile || flash.effect.outcome === 'buff' || flash.effect.outcome === 'summon')) {
+          transfer(ctx, body(source), body(mark), flash.look, radius, age, projectile)
         }
-        const delay = projectile && drawBursts && !flash.reduced ? 0.28 : 0
-        if (ctx && age >= delay && (captainCue || !same || target.look.pattern !== flash.look.pattern)) {
+        const delay = projectile && !flash.reduced ? 0.28 : 0
+        if (ctx && age >= delay && (!same || target.look.pattern !== flash.look.pattern)) {
           burst(ctx, target.look, mark, radius * (same ? 0.84 : 0.96), (age - delay) / (1 - delay), 0.88)
         }
         if (target.label) this.positionLabel(target.label, target.anchor.id, mark.head, opacity, age, targetLanes, true)

@@ -1,6 +1,6 @@
 import { BOARD_SIZE } from '@autobattler/protocol'
-import { economy, fleetInitiative, heroes } from '@autobattler/content'
-import type { BattleView, CombatEvent, Snapshot, UnitEffect, UnitView } from '@autobattler/protocol'
+import { economy, heroes } from '@autobattler/content'
+import type { BattleView, Snapshot, UnitView } from '@autobattler/protocol'
 
 export interface CombatHero {
   id: string
@@ -27,74 +27,10 @@ export const HERO_WINDUP_MS = 280
 export const HERO_TRAVEL_MS = 270
 export const HERO_RECOVERY_MS = 520
 export const HERO_FOLLOW_THROUGH_MS = 190
-export const IMPACT = 0.43
-
-type Attack = Extract<CombatEvent, { type: 'Attack' }>
-type Outcome = Exclude<CombatEvent, Attack>
-
-const cueOffsets: Record<Outcome['type'], number> = {
-  Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
-}
-const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
-  combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, cleave: 0.38,
-  onAttack: 0.25, onAttacked: 0.36, onDamage: 0.49, onShieldLost: 0.49, frenzy: 0.49,
-  afterAttack: 0.56, onAllyDeath: 0.57, onAllyKill: 0.57, avenge: 0.58,
-  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68, onSummon: 0.68,
-}
-
-export function battleBeats(events: BattleView['events']) {
-  const attacks: (Attack | undefined)[] = []
-  const outcomes: { beat: number; event: Outcome; offset: number }[] = []
-  let cueOffset = 0
-  let statEffect: UnitEffect | undefined
-  for (const event of events) {
-    if (event.type === 'Attack') {
-      attacks.push(event)
-      cueOffset = 0
-      statEffect = undefined
-      continue
-    }
-    if (!attacks.length) attacks.push(undefined)
-    let offset = cueOffsets[event.type]
-    if (event.type === 'Effect') {
-      statEffect = event.effect
-      offset = triggerOffsets[statEffect.trigger] ?? cueOffsets.Effect
-    } else if (event.type === 'Update') {
-      // Update the card in the same cue as the announced stat or keyword change.
-      if (statEffect?.targets.some(target => target.id === event.unitId &&
-          (target.attackGain || target.healthGain || target.attackLoss || target.keywords?.length))) offset = cueOffset
-      // An attacker leaving stealth reveals itself as it begins its approach.
-      if (attacks.at(-1)?.attackerId === event.unitId && cueOffset === 0) offset = 0
-    } else {
-      statEffect = undefined
-    }
-    cueOffset = Math.max(cueOffset, offset)
-    outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
-  }
-  return { attacks, outcomes }
-}
 
 export function battleSides(battle: BattleView, seat: number) {
   const near = seat === battle.rightSeat && seat !== battle.ghostSeat ? 'right' : 'left'
   return { near, far: near === 'right' ? 'left' : 'right' } as const
-}
-
-export function battleInitiative(battle: BattleView, sides: ReturnType<typeof battleSides>) {
-  const arrivals = new Map<string, 'left' | 'right'>()
-  let firstSide: 'left' | 'right' | undefined
-  for (const event of battle.events) {
-    if (event.type === 'Summon') arrivals.set(event.unit.id, event.side)
-    if (event.type !== 'Attack') continue
-    firstSide = arrivals.get(event.attackerId) ??
-      (['left', 'right'] as const).find(side => battle[side].some(unit => unit?.id === event.attackerId))
-    break
-  }
-  const sideStats = (side: 'left' | 'right') => ({
-    count: battle[side].filter(unit => unit && unit.health > 0).length,
-    lookout: battle.initiative?.[side] ?? fleetInitiative(battle[side]),
-    first: side === firstSide,
-  })
-  return { near: sideStats(sides.near), far: sideStats(sides.far) }
 }
 
 export function resolvedBattleBoards(battle: BattleView): Pick<BattleView, 'left' | 'right'> {

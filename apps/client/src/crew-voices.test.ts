@@ -2,21 +2,21 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import { getContent, parseContent, units } from '@autobattler/content'
 import cast from '../../../packages/content/src/crew-voices.json' with { type: 'json' }
 import { createCrewVoices, crewVoiceUrl, deployedCrew } from './crew-voices.ts'
 
-test('each playable card has its own character, line and bundled recording', () => {
-  const ids = Object.values(units).filter(unit => !unit.attachment).map(unit => unit.id).sort()
+test('each retained Voyage voice has its own name, line and recording', () => {
+  const ids = Object.keys(cast).sort()
   assert.equal(ids.length, 349)
-  assert.deepEqual(Object.keys(cast).sort(), ids)
   const files = readdirSync(new URL('./assets/voices/', import.meta.url)).filter(file => file.endsWith('.mp3'))
-  assert.deepEqual(files.sort(), ids.map(id => `${id}.mp3`).sort())
+  assert.deepEqual(files.sort(), ids.map(id => `${id}.mp3`))
+  const names = new Set<string>()
   const lines = new Set<string>()
   const recordings = new Set<string>()
   for (const [id, row] of Object.entries(cast)) {
-    assert.equal(units[id].name, row.name)
-    assert.ok(units[id].assignment, id)
+    const name = row.name.split('·')[1]
+    assert.ok(name && !names.has(name), id)
+    names.add(name)
     assert.ok(Number.isInteger(row.speaker) && row.speaker >= 3 && row.speaker <= 102 && row.speed > 0, id)
     const words = row.text.replace(/[\s\p{P}]/gu, '')
     assert.ok(words && !lines.has(words), row.text)
@@ -27,14 +27,6 @@ test('each playable card has its own character, line and bundled recording', () 
     assert.ok(!recordings.has(hash), id)
     recordings.add(hash)
   }
-})
-
-test('different titles cannot disguise a repeated crew or captain name', () => {
-  const catalog = structuredClone(getContent())
-  catalog.buddies[0].name = `新搭档·${catalog.heroes[0].name.split('·')[1]}`
-  assert.throws(() => parseContent(catalog), /Duplicate character name/)
-  catalog.buddies[0].name = '新搭档'
-  assert.throws(() => parseContent(catalog), /Missing character name/)
 })
 
 test('only direct recruitment and deploying a held instance select a voice', () => {

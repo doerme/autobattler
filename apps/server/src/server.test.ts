@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { WebSocket } from '@fastify/websocket'
 import { CONTENT_VERSION, economy, getContent } from '@autobattler/content'
 import { createMatch, RULES_VERSION } from '@autobattler/game-core'
-import { ACTIVE_RACE_COUNT, HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
+import { HOST_SEAT, MAX_PLAYERS, PROTOCOL_VERSION, serverMessageSchema, sessionSchema } from '@autobattler/protocol'
 import type { Command, CommandMessage, Invite, LobbyCommand, ServerMessage, Session, Snapshot } from '@autobattler/protocol'
 import { buildServer } from './server.ts'
 import type { RoomStore, StoredRoom } from './room-store.ts'
@@ -94,22 +94,10 @@ async function lockHero(socket: WebSocket, selection: Snapshot, heroId = selecti
 
 async function startMatch(socket: WebSocket, session: Session) {
   await lockHero(socket, await openHeroSelection(socket, session))
-  return chooseRoute(socket, session)
-}
-
-async function chooseRoute(socket: WebSocket, session: Session, option = 0) {
   const match = await join(socket, session)
   assert.equal(match.type, 'Snapshot')
   assert.equal(match.phase, 'recruit')
-  const choice = match.you.choice
-  assert.ok(choice)
-  assert.equal((await issue(socket, 'choose-route', {
-    type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[option].id,
-  }, match.phaseId)).accepted, true)
-  const selected = await join(socket, session)
-  assert.equal(selected.type, 'Snapshot')
-  assert.ok(selected.you.voyage?.contract)
-  return selected
+  return match
 }
 
 async function createInvite(socket: WebSocket, seat: number, commandId: string): Promise<Invite> {
@@ -231,9 +219,9 @@ test('validates room creation, protects sessions, and starts with eight seats', 
   assert.equal(snapshot.players.length, MAX_PLAYERS)
   assert.equal(snapshot.deadline, null)
   assert.ok(snapshot.you.shop.some(Boolean))
-  assert.equal(snapshot.activeRaces.length, ACTIVE_RACE_COUNT)
+  assert.equal(snapshot.activeRaces?.length, 5)
   assert.ok(snapshot.you.buddy)
-  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['health', 'heroId', 'kind', 'name', 'rank', 'ready', 'score', 'seat', 'tier'])
+  assert.deepEqual(Object.keys(snapshot.players[1]).sort(), ['armor', 'health', 'heroId', 'kind', 'name', 'rank', 'ready', 'seat', 'tier'])
 })
 
 test('serializes duplicate purchases, rejects stale phases, and archives the seat 0 battle', { timeout: 10_000 }, async t => {
@@ -344,7 +332,7 @@ test('restores a timed room, retries a failed save, and deduplicates across rest
   assert.ok(stored?.state && 'seats' in stored)
   assert.equal(stored.state.arenaId, initial.arenaId)
   assert.ok(!JSON.stringify(stored).includes(session.token))
-  assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'choose-route', 'ready'])
+  assert.deepEqual(stored.receipts.map(({ receipt }) => receipt.commandId), ['start-match', 'choose-hero', 'ready'])
   await original.stop()
 
   stored.state.deadline = Date.now() - 1
@@ -504,10 +492,10 @@ test('the host and a guest have independent commands, shops, readiness, battles,
   assert.equal(guestBeforeLock.players[HOST_SEAT].heroId, undefined)
   assert.deepEqual(guestBeforeLock.you.heroSelection, guestSelection.you.heroSelection)
   await lockHero(guestSocket, guestSelection, guestOptions[2])
-  const hostMatch = await chooseRoute(hostSocket, host)
+  const hostMatch = await join(hostSocket, host)
   assert.equal(hostMatch.type, 'Snapshot')
   assert.equal(hostMatch.phase, 'recruit')
-  const guestMatch = await chooseRoute(guestSocket, guest, 1)
+  const guestMatch = await join(guestSocket, guest)
   assert.equal(guestMatch.type, 'Snapshot')
   assert.equal(guestMatch.phase, 'recruit')
   assert.equal(hostMatch.arenaId, hostSelection.arenaId)
@@ -579,7 +567,6 @@ test('restores an active hero draft and fills its disconnected seat after the de
   assert.equal(restoredHost.type, 'Snapshot')
   assert.equal(restoredHost.deadline, selection.deadline)
   assert.equal(restoredHost.arenaId, selection.arenaId)
-  assert.deepEqual(restoredHost.activeRaces, selection.activeRaces)
   assert.deepEqual(restoredHost.you.heroSelection, { ...selection.you.heroSelection, selectedId: choice })
   const restoredGuest = await join(await restored.connect(guest), guest)
   assert.equal(restoredGuest.type, 'Snapshot')
