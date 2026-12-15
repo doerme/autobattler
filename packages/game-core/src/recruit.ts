@@ -3,7 +3,7 @@ import {
 } from '@autobattler/content'
 import type { ContractDefinition, HeroDefinition, UnitDefinition, VoyageAction } from '@autobattler/content'
 import { BOARD_SIZE, HAND_SIZE } from '@autobattler/protocol'
-import type { RecruitCommand, ShopOffer, Snapshot, UnitView } from '@autobattler/protocol'
+import type { Keyword, RecruitCommand, ShopOffer, Snapshot, UnitView } from '@autobattler/protocol'
 import type { MatchState } from './index.ts'
 import type { CaptainOrder } from './captain-battle.ts'
 import { nextInt } from './random.ts'
@@ -51,8 +51,8 @@ function newId(state: MatchState): string {
 }
 
 function newUnit(state: MatchState, definition: UnitDefinition): UnitView {
-  const { id, attack, health } = definition
-  return { id: newId(state), unitId: id, attack, health, golden: false, keywords: [] }
+  const { id, attack, health, keywords = [] } = definition
+  return { id: newId(state), unitId: id, attack, health, golden: false, keywords: [...keywords] }
 }
 
 function handSize(player: Player): number {
@@ -146,8 +146,8 @@ function openSlot(player: Player): number {
   return player.board.indexOf(null)
 }
 
-function mayBuy(player: Player, offer: ShopOffer, deploy: boolean): boolean {
-  return player.gold >= (offer.cost ?? economy.buy)
+function mayBuy(player: Player, offer: ShopOffer, deploy: boolean, gold = player.gold): boolean {
+  return gold >= (offer.cost ?? economy.buy)
     && handSize(player) + Number(!!offer.tacticId) + Number(!deploy) <= HAND_SIZE
 }
 
@@ -177,14 +177,9 @@ function needsTarget(action: VoyageAction) {
 }
 
 function powerTargets(player: Player, hero: HeroDefinition): UnitView[] {
-  if (hero.voyage.kind !== 'battle') return boardTargets(player, hero.voyage)
-  const skill = captainBattleSkills[hero.voyage.skill]
-  if (skill.target === 'none') return []
-  return player.board.filter((unit): unit is UnitView => {
-    if (!unit) return false
-    const definition = units[unit.unitId]
-    return hasRace(definition, skill.race) && (!skill.role || definition.voyage.role === skill.role)
-  })
+  if (hero.target === 'none') return []
+  return player.board.filter((unit): unit is UnitView =>
+    unit !== null && (hero.race === 'NONE' || hasRace(units[unit.unitId], hero.race)))
 }
 
 function dispatch(state: MatchState, player: Player, race: Extract<VoyageAction, { kind: 'dispatch' }>['race']) {
@@ -207,16 +202,16 @@ function applyAction(state: MatchState, player: Player, action: VoyageAction, ta
   }
 }
 
-function usePower(state: MatchState, player: Player, targetId?: string) {
+function usePower(player: Player, targetId?: string) {
   const hero = captainFor(player)
+  if (hero.kind === 'passive') return '该船长技能会在战斗中自动触发。'
   if (player.usedPower || player.gold < hero.cost) return '本轮调度已使用或补给不足。'
   const target = powerTargets(player, hero).find(unit => unit.id === targetId)
   if (hero.target === 'board' && !target) return '请选择一名符合技能条件的已上场队员。'
   if (hero.target === 'none' && targetId !== undefined) return '该调度技能直接生效。'
   player.usedPower = true
   player.gold -= hero.cost
-  if (hero.voyage.kind === 'battle') player.captainOrder = { skill: hero.voyage.skill, ...(target && { targetId: target.id }) }
-  else applyAction(state, player, hero.voyage, target)
+  player.captainOrder = { skill: hero.voyage.skill, ...(target && { targetId: target.id }) }
   return null
 }
 
@@ -284,7 +279,7 @@ export function recruit(state: MatchState, player: Player, command: RecruitComma
       return null
     }
     case 'UseHeroPower':
-      return command.secondTargetId ? '该调度技能只需要一名队员。' : usePower(state, player, command.targetId)
+      return command.secondTargetId ? '该调度技能只需要一名队员。' : usePower(player, command.targetId)
     case 'CastSpell': return castTactic(state, player, command.spellId, command.targetId)
     case 'BuyBuddy': return claimPartner(state, player)
     case 'UpgradeTavern': return '高阶补给包根据航程和已完成的合约自动解锁。'
@@ -292,48 +287,104 @@ export function recruit(state: MatchState, player: Player, command: RecruitComma
   }
 }
 
+function deployBench(player: Player) {
+  for (let slot = openSlot(player); slot >= 0 && player.bench.length; slot = openSlot(player)) {
+    player.board[slot] = player.bench.shift()!
+  }
+}
+
+function arrangeBotBoard(player: Player) {
+  const escort = contracts[player.contractId!].kind === 'escort'
+  const slots = player.board.flatMap((unit, slot) => unit ? [slot] : [])
+  const formation = player.board.filter(unit => unit !== null)
+  if (escort) {
+    const durability = (unit: UnitView) => unit.health + 3 * Number(unit.keywords.includes('shield'))
+    formation.sort((a, b) => durability(a) - durability(b))
+  }
+  const frontCount = escort ? slots.filter(slot => slot < BOARD_SIZE - 2).length : slots.length
+  const front = formation.splice(0, frontCount)
+  front.sort((a, b) => b.attack - a.attack)
+  const ordered = [...front, ...formation]
+  slots.forEach((slot, i) => { player.board[slot] = ordered[i] })
+}
+
+function useBotPower(player: Player, hero: HeroDefinition) {
+  if (hero.kind === 'passive' || player.usedPower || player.gold < hero.cost) return
+  const { effect } = captainBattleSkills[hero.voyage.skill]
+  const { trigger, action } = effect
+  const formation = player.board.filter(unit => unit !== null)
+  const matches = (unitId: string) => hero.race === 'NONE' || hasRace(units[unitId], hero.race)
+  const matching = formation.filter(unit => matches(unit.unitId))
+  if (!matching.length || (trigger === 'combatStart' && action.kind === 'summon' && formation.length === BOARD_SIZE)) return
+  const canGetShield = (unit: UnitView) => unit.keywords.includes('shield') || formation.some(source => {
+    const grant = units[source.unitId].skill?.action
+    return grant?.kind === 'keyword' && grant.keyword === 'shield'
+      && (!grant.race || hasRace(units[unit.unitId], grant.race)) && (grant.target !== 'self' || source === unit)
+  })
+  if (trigger === 'onShieldLost' && !matching.some(canGetShield)) return
+  if (trigger === 'onSummon' && !formation.some(unit => {
+    const summon = units[unit.unitId].skill?.action
+    return (unit.keywords.includes('reborn') && matches(unit.unitId)) || (summon?.kind === 'summon' && matches(summon.unitId))
+  })) return
+  if (hero.target === 'none') {
+    usePower(player)
+    return
+  }
+  const neighbors = (unit: UnitView) => {
+    const slot = player.board.indexOf(unit)
+    return Number(!!player.board[slot - 1]) + Number(!!player.board[slot + 1])
+  }
+  const candidates = matching.filter(unit => {
+    if (trigger === 'onShieldLost' && !canGetShield(unit)) return false
+    if (action.kind === 'keyword' && action.target === 'self' && unit.keywords.includes(action.keyword)) return false
+    return !('target' in action && action.target === 'adjacent') || neighbors(unit) > 0
+  })
+  const score = (unit: UnitView) => {
+    if ('target' in action && action.target === 'adjacent') return 10 * neighbors(unit) + unit.health
+    if (trigger === 'deathrattle') return -unit.health
+    return unit.attack + unit.health
+  }
+  const target = candidates.sort((a, b) => score(b) - score(a))[0]
+  if (target) usePower(player, target.id)
+}
+
 export function recruitBot(state: MatchState, player: Player) {
+  const hero = captainFor(player)
   if (!player.contractId) {
     const options = roundContracts(state)
     const rear = player.board.slice(-2).filter(Boolean).length
-    chooseContract(state, player, options[rear > 0 || player.seat % 2 ? 1 : 0])
-  }
-  const fillBerths = () => {
-    for (let slot = openSlot(player); slot >= 0 && player.bench.length; slot = openSlot(player)) {
-      player.board[slot] = player.bench.shift()!
-    }
+    const preferred = options[rear > 0 || player.seat % 2 ? 1 : 0]
+    const home = hero.race === 'NONE' ? undefined : options.find(contract => contract.races.some(race => race === hero.race))
+    chooseContract(state, player, rear > 0 ? preferred : home ?? preferred)
   }
   claimPartner(state, player)
-  fillBerths()
-  const hero = captainFor(player)
-  const useBattlePower = () => {
-    if (hero.voyage.kind === 'battle' && !player.usedPower) usePower(state, player, powerTargets(player, hero)[0]?.id)
-  }
-  if (player.board.some(Boolean)) useBattlePower()
-  for (const [slot, offer] of player.shop.entries()) {
-    if (!offer || player.gold < (offer.cost ?? economy.buy)) continue
+  deployBench(player)
+  const strength = (unit: { attack: number; health: number; keywords?: readonly Keyword[] }, definition: UnitDefinition) =>
+    unit.attack + unit.health + 2 * (unit.keywords?.length ?? 0)
+    + 2 * Number(hero.race !== 'NONE' && hasRace(definition, hero.race))
+  const offers = player.shop.flatMap((offer, slot) => offer ? [{ offer, slot, unit: units[offer.unitId] }] : [])
+  offers.sort((a, b) => strength(b.unit, b.unit) - strength(a.unit, a.unit))
+  for (const { slot, offer, unit } of offers) {
     let destination = openSlot(player)
+    const budget = destination < 0 ? Math.min(economy.goldCap, player.gold + economy.sell) : player.gold
+    if (!mayBuy(player, offer, true, budget)) continue
     if (destination < 0) {
-      const weakest = player.board.reduce((low, unit, index, board) => {
-        if (unit!.id === player.captainOrder?.targetId) return low
-        return low < 0 || unit!.attack + unit!.health < board[low]!.attack + board[low]!.health ? index : low
-      }, -1)
-      if (weakest < 0) continue
-      const candidate = units[offer.unitId]
-      const present = player.board[weakest]!
-      if (candidate.attack + candidate.health <= present.attack + present.health || !mayBuy(player, offer, true)) continue
-      player.board[weakest] = null
-      destination = weakest
+      const weakest = player.board.flatMap((present, slot) => present && present.id !== player.captainOrder?.targetId
+        ? [{ slot, score: strength(present, units[present.unitId]) }] : []).sort((a, b) => a.score - b.score)[0]
+      if (!weakest || strength(unit, unit) <= weakest.score) continue
+      destination = weakest.slot
+      player.board[destination] = null
+      player.gold = budget
     }
     buy(state, player, slot, offer.id, destination)
-    useBattlePower()
   }
-  if (hero.voyage.kind !== 'battle') usePower(state, player, powerTargets(player, hero)[0]?.id)
   for (const spell of [...player.spells]) {
     const action = tacticCards[spell.spellId].action
     castTactic(state, player, spell.id, boardTargets(player, action)[0]?.id)
   }
-  fillBerths()
+  deployBench(player)
+  arrangeBotBoard(player)
+  useBotPower(player, hero)
 }
 
 export function shopActionsFor(player: Player, enabled: boolean): Snapshot['you']['shopActions'] {
@@ -347,6 +398,7 @@ export function shopActionsFor(player: Player, enabled: boolean): Snapshot['you'
 export function heroPowerFor(player: Player, enabled: boolean): Snapshot['you']['heroPower'] {
   const hero = captainFor(player)
   if (!hero) return
+  if (hero.kind === 'passive') return { used: false, canUse: false, cost: 0, targetIds: [], passive: true }
   const targetIds = powerTargets(player, hero).map(unit => unit.id)
   return {
     used: player.usedPower, cost: hero.cost, targetIds,

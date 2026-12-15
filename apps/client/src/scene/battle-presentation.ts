@@ -32,29 +32,14 @@ export const IMPACT = 0.43
 type Attack = Extract<CombatEvent, { type: 'Attack' }>
 type Outcome = Exclude<CombatEvent, Attack>
 
-const COUNTER_WINDUP = 0.54
-const COUNTER_IMPACT = 0.58
-const AFTER_EXCHANGE = 0.68
 const cueOffsets: Record<Outcome['type'], number> = {
   Damage: IMPACT, ShieldBroken: IMPACT, Update: IMPACT, Death: 0.53, Move: 0.67, Summon: 0.67, Effect: IMPACT,
 }
 const triggerOffsets: Partial<Record<UnitEffect['trigger'], number>> = {
   combatStart: 0.13, attackTarget: 0.12, windfury: 0.16, cleave: 0.38,
-  onAttack: 0.25, onAttacked: 0.36, frenzy: 0.49, afterAttack: 0.54, avenge: 0.58,
-  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68,
-}
-
-function effectOffset(effect: UnitEffect, attack?: Attack): number {
-  const { trigger, targets } = effect
-  if (trigger === 'onAttacked' && effect.outcome === 'action' && targets.some(target => target.id === attack?.attackerId)) {
-    return COUNTER_WINDUP
-  }
-  if (effect.heroId) {
-    if (trigger === 'afterAttack' && targets.some(target => target.damageBonus || target.damageReduction)) return COUNTER_WINDUP
-    if (trigger === 'afterAttack' || trigger === 'onDamage' || trigger === 'deathrattle' || trigger === 'onAllyDeath' ||
-        trigger === 'onAllyKill' || (trigger === 'onAttacked' && effect.outcome === 'buff')) return AFTER_EXCHANGE
-  }
-  return triggerOffsets[trigger] ?? cueOffsets.Effect
+  onAttack: 0.25, onAttacked: 0.36, onDamage: 0.49, onShieldLost: 0.49, frenzy: 0.49,
+  afterAttack: 0.56, onAllyDeath: 0.57, onAllyKill: 0.57, avenge: 0.58,
+  deathrattle: 0.57, deathrattleMultiplier: 0.57, reborn: 0.67, onReborn: 0.68, onSummon: 0.68,
 }
 
 export function battleBeats(events: BattleView['events']) {
@@ -70,21 +55,18 @@ export function battleBeats(events: BattleView['events']) {
       continue
     }
     if (!attacks.length) attacks.push(undefined)
-    const attack = attacks.at(-1)
     let offset = cueOffsets[event.type]
     if (event.type === 'Effect') {
-      offset = effectOffset(event.effect, attack)
       statEffect = event.effect
+      offset = triggerOffsets[statEffect.trigger] ?? cueOffsets.Effect
     } else if (event.type === 'Update') {
-      // A stat update belongs with its announcing effect, including weakening before the counterattack.
+      // Update the card in the same cue as the announced stat or keyword change.
       if (statEffect?.targets.some(target => target.id === event.unitId &&
-          (target.attackGain || target.healthGain || target.attackLoss))) offset = cueOffset
+          (target.attackGain || target.healthGain || target.attackLoss || target.keywords?.length))) offset = cueOffset
+      // An attacker leaving stealth reveals itself as it begins its approach.
+      if (attacks.at(-1)?.attackerId === event.unitId && cueOffset === 0) offset = 0
     } else {
       statEffect = undefined
-      if ('unitId' in event && event.unitId === attack?.attackerId) {
-        if (event.type === 'Damage' || event.type === 'ShieldBroken') offset = COUNTER_IMPACT
-        if (event.type === 'Death') offset = 0.63
-      }
     }
     cueOffset = Math.max(cueOffset, offset)
     outcomes.push({ beat: attacks.length - 1, event, offset: cueOffset })
@@ -98,10 +80,19 @@ export function battleSides(battle: BattleView, seat: number) {
 }
 
 export function battleInitiative(battle: BattleView, sides: ReturnType<typeof battleSides>) {
-  const firstAttack = battle.events.find(event => event.type === 'Attack')
+  const arrivals = new Map<string, 'left' | 'right'>()
+  let firstSide: 'left' | 'right' | undefined
+  for (const event of battle.events) {
+    if (event.type === 'Summon') arrivals.set(event.unit.id, event.side)
+    if (event.type !== 'Attack') continue
+    firstSide = arrivals.get(event.attackerId) ??
+      (['left', 'right'] as const).find(side => battle[side].some(unit => unit?.id === event.attackerId))
+    break
+  }
   const sideStats = (side: 'left' | 'right') => ({
-    value: battle.initiative?.[side] ?? fleetInitiative(battle[side]),
-    first: !!firstAttack && battle[side].some(unit => unit?.id === firstAttack.attackerId),
+    count: battle[side].filter(unit => unit && unit.health > 0).length,
+    lookout: battle.initiative?.[side] ?? fleetInitiative(battle[side]),
+    first: side === firstSide,
   })
   return { near: sideStats(sides.near), far: sideStats(sides.far) }
 }

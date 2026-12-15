@@ -1,11 +1,6 @@
-import { crewRoleNames, units } from '@autobattler/content'
+import { crewRoleNames, keywordNames, units } from '@autobattler/content'
 import type { CrewRole, CrewSkill, UnitDefinition } from '@autobattler/content'
 import type { Keyword, UnitView } from '@autobattler/protocol'
-
-export const keywordNames: Record<Keyword, string> = {
-  taunt: '掩护', shield: '护罩', poisonous: '腐蚀', reborn: '重整', windfury: '连击', megaWindfury: '急袭',
-  charge: '先遣', magnetic: '拼装', stealth: '潜行',
-}
 
 type PassiveTone = 'guard' | 'strike' | 'spirit' | 'growth' | 'recruit'
 type PassiveMark = readonly [label: string, short: string, tone: PassiveTone, id: string]
@@ -17,8 +12,12 @@ const roleBadges: Record<CrewRole, readonly [string, PassiveTone]> = {
   carrier: ['运', 'recruit'], guard: ['卫', 'guard'], repair: ['修', 'growth'], lookout: ['望', 'spirit'],
   striker: ['锋', 'strike'], rigger: ['整', 'growth'], purser: ['给', 'recruit'],
 }
-const skillTones: Record<CrewSkill['kind'], PassiveTone> = {
-  buff: 'growth', block: 'guard', strike: 'strike', weaken: 'spirit', bypass: 'strike',
+const keywordTones: Record<Keyword, PassiveTone> = {
+  taunt: 'guard', shield: 'guard', poisonous: 'strike', reborn: 'spirit', windfury: 'strike', megaWindfury: 'strike',
+  charge: 'strike', magnetic: 'growth', stealth: 'spirit', cleave: 'strike',
+}
+const skillTones: Record<Exclude<CrewSkill['action']['kind'], 'keyword'>, PassiveTone> = {
+  buff: 'growth', damage: 'strike', summon: 'spirit',
 }
 
 export function unitKeywords(unit: UnitDefinition, golden = false): readonly Keyword[] {
@@ -29,16 +28,23 @@ type PassiveUnit = Pick<UnitView, 'unitId'> & { keywords: readonly Keyword[] }
 
 export function unitPassives(unit: PassiveUnit, combat = false): PassiveMark[] {
   const definition = units[unit.unitId]
-  if (!definition) return []
-  const { role } = definition.voyage
+  const keywords: PassiveMark[] = Array.from(new Set(unit.keywords), keyword => {
+    const label = keywordNames[keyword]
+    return [label, label[0], keywordTones[keyword], keyword]
+  })
+  if (!definition) return keywords
+  const { voyage: { role }, skill } = definition
   const passives: PassiveMark[] = []
-  if (!combat || (role !== 'carrier' && role !== 'repair' && role !== 'purser')) {
+  if (!combat || (role === 'guard' && !unit.keywords.includes('taunt')) || role === 'lookout' || role === 'striker' || role === 'rigger') {
     const [short, tone] = roleBadges[role]
     passives.push([crewRoleNames[role], short, tone, role])
   }
-  const { skill } = definition
-  if (skill) passives.push([skill.name, skill.name[0], skillTones[skill.kind], 'crewSkill'])
-  return passives
+  if (skill) {
+    const { action } = skill
+    const tone = action.kind === 'keyword' ? keywordTones[action.keyword] : skillTones[action.kind]
+    passives.push([skill.name, skill.name[0], tone, 'crewSkill'])
+  }
+  return combat ? [...keywords, ...passives] : [...passives, ...keywords]
 }
 
 export function passiveSummary(passives: readonly PassiveMark[]): string {

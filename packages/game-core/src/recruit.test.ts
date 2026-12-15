@@ -68,7 +68,7 @@ test('tactics consume only the selected card and captain partners can be claimed
   assert.equal(player.bench.length, 1)
 })
 
-test('a Dragon guard power accepts eligible single- and dual-race crew once per contracted round', () => {
+test('a targeted Dragon power accepts any role of eligible single- and dual-race crew once per round', () => {
   const state = createMatch(163, 0)
   const player = state.players[0]
   assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId: 'harbor-captain-dragon-6' }, 0), null)
@@ -81,9 +81,9 @@ test('a Dragon guard power accepts eligible single- and dual-race crew once per 
   const guard = crew('dragon-guard', 'harbor-crew-dragon-2')
   const mixedGuard = crew('mixed-guard', 'harbor-crew-mixed-9') // Quilboar first, Dragon second.
   const wrongRace = crew('naga-guard', 'harbor-crew-naga-3')
-  const wrongRole = crew('dragon-lookout', 'harbor-crew-dragon-1')
+  const lookout = crew('dragon-lookout', 'harbor-crew-dragon-1')
   const benchedGuard = crew('benched-guard', 'harbor-crew-dragon-2')
-  player.board.splice(0, 4, guard, mixedGuard, wrongRace, wrongRole)
+  player.board.splice(0, 4, guard, mixedGuard, wrongRace, lookout)
   player.bench.push(benchedGuard)
 
   const usePower = (targetId?: string, now = 0) => applyCommand(state, 0, { type: 'UseHeroPower', targetId }, now)
@@ -99,9 +99,9 @@ test('a Dragon guard power accepts eligible single- and dual-race crew once per 
     assert.equal(applyCommand(state, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[1].id }, now), null)
   }
   chooseContract(0)
-  assert.deepEqual(power(0), { used: false, canUse: true, cost: 2, targetIds: [guard.id, mixedGuard.id] })
+  assert.deepEqual(power(0), { used: false, canUse: true, cost: 2, targetIds: [guard.id, mixedGuard.id, lookout.id] })
   const beforeUse = structuredClone(player)
-  for (const id of [undefined, wrongRace.id, wrongRole.id, benchedGuard.id]) assert.ok(usePower(id))
+  for (const id of [undefined, wrongRace.id, benchedGuard.id]) assert.ok(usePower(id))
   assert.deepEqual(player, beforeUse)
 
   assert.equal(usePower(mixedGuard.id), null)

@@ -153,9 +153,9 @@
               <div class="stage" id="stage">
                 <header class="battle-overlay" id="battle-overlay" hidden>
                   <div class="battle-overlay-meta" id="battle-overlay-meta"></div>
-                  <div class="battle-initiative" id="battle-initiative" role="group" aria-label="双方先航值" hidden>
-                    <div class="battle-initiative-side"><span id="initiative-near-label"></span><strong id="initiative-near-value"></strong><span class="initiative-first" id="initiative-near-first" hidden>先攻</span></div>
-                    <div class="battle-initiative-side"><span id="initiative-far-label"></span><strong id="initiative-far-value"></strong><span class="initiative-first" id="initiative-far-first" hidden>先攻</span></div>
+                  <div class="battle-initiative" id="battle-initiative" role="group" aria-label="开场阵容与先攻" hidden>
+                    <div class="battle-initiative-side"><span id="initiative-near-label"></span><span class="initiative-figures"><strong id="initiative-near-count"></strong> 人 · 瞭望 <strong id="initiative-near-lookout"></strong></span><span class="initiative-first" id="initiative-near-first" hidden>先攻</span></div>
+                    <div class="battle-initiative-side"><span id="initiative-far-label"></span><span class="initiative-figures"><strong id="initiative-far-count"></strong> 人 · 瞭望 <strong id="initiative-far-lookout"></strong></span><span class="initiative-first" id="initiative-far-first" hidden>先攻</span></div>
                   </div>
                 </header>
                 <div class="hero-hud" id="enemy-hero" data-side="far" role="group" aria-labelledby="enemy-hero-name" hidden>
@@ -194,7 +194,7 @@
                       <details class="hero-skill" id="quest-control" name="recruit-hero-info" hidden><summary id="quest-summary"></summary><p id="quest-description"></p></details>
                       <details class="hero-skill" id="secret-control" name="recruit-hero-info" hidden><summary id="secret-summary"></summary><p id="secret-description"></p></details>
                   </div>
-                  <div class="hero-power-targets action-guide" id="hero-power-targets" role="group" aria-label="英雄技能目标" hidden>
+                  <div class="hero-power-targets action-guide" id="hero-power-targets" role="group" aria-label="船长技能目标" hidden>
                     <p id="hero-target-prompt" role="status"></p>
                     <div id="hero-target-options" class="target-options"></div>
                   </div>
@@ -361,16 +361,18 @@
           <h3 class="display-title">一局怎么玩</h3>
           <p class="guide-intro">八支船队跑七轮航程。交付货物和完成合约都能得分，最后按总积分排名。</p>
           <ol class="guide-flow">
-            <li><span class="icon" data-icon="shield" aria-hidden="true"></span><strong>锁定船长</strong><p>从三名候选中选一名，每轮可使用一次调度技能。</p></li>
+            <li><span class="icon" data-icon="shield" aria-hidden="true"></span><strong>锁定船长</strong><p>从三名候选中选一名，利用船长的主动或被动技能配合阵容。</p></li>
             <li><span class="icon" data-icon="shop" aria-hidden="true"></span><strong>选合约并补给</strong><p>每轮选一个交货或护送合约。从补给包招募队员时，还会获得货箱或一张战术牌。</p></li>
-            <li><span class="icon" data-icon="sword" aria-hidden="true"></span><strong>出航与返港</strong><p>瞭望队员提供先航值。队员按舱位交替出手，优先迎战最近的对手，贴邻的护卫可以迎击。</p></li>
+            <li><span class="icon" data-icon="sword" aria-hidden="true"></span><strong>出航与返港</strong><p>开场队员较多的一方先攻。人数相同时比较瞭望值，再平则随机。双方按舱位顺序轮流出手。</p></li>
           </ol>
           <dl class="guide-rules">
             <div><dt>补给与解锁</dt><dd>首轮有 6 点补给，请求补货花 2 点。每轮刷新现有补给包，推进航程和完成合约会解锁更高阶的队员。</dd></div>
             <div><dt>舱位与手牌</dt><dd>最多上场 7 名队员。待命队员和战术牌共用 10 个位置。护送合约会检查 6、7 号舱位的幸存队员。</dd></div>
-            <div><dt>船况与修理</dt><dd>战败会损伤船况。修理队员存活时可以修船。交货时船况在 4 点及以下会少交一箱，返港后至少恢复到 4 点。</dd></div>
-            <div><dt>交货与积分</dt><dd>每名幸存队员可交付一箱货物，运货队员可以多带。每交付一箱得 1 分，完成合约另有积分和奖励。</dd></div>
-            <div><dt>船长与伙伴</dt><dd>调度技能消耗补给。完成两份合约后，可以免费将专属伙伴调入待命区一次。</dd></div>
+            <div><dt>船况与修理</dt><dd>战败承受 1 点基础伤害，再加敌方所有幸存单位的总阶数，含临时队员，合计最多 4 点。修理队员存活时可以修船。交货时船况在 4 点及以下会少交一箱，返港后至少恢复到 4 点。</dd></div>
+            <div><dt>攻击与站位</dt><dd>攻击随机选择可见敌人，优先选择有掩护的敌人。护卫自带掩护。攻守双方同时造成伤害。突击队员首次主动攻击会追加伤害，整备队员开战时强化相邻友军。</dd></div>
+            <div><dt>战斗关键词</dt><dd>护罩挡下一次伤害。横扫同时伤及目标相邻舱位的敌人，腐蚀使受到攻击伤害的目标阵亡。连击可接着出手。潜行者主动攻击时现身，仅在没有可见敌人时会被选为攻击目标。重整可在阵亡后以 1 点生命重新登场。</dd></div>
+            <div><dt>交货与积分</dt><dd>每名幸存的原始队员可交付一箱货物，运货队员可以多带。原队员重整后仍可参与返港结算。战斗召唤的临时队员填入空舱位，仅参与本场战斗。交货和完成合约都能拿到积分。</dd></div>
+            <div><dt>船长与伙伴</dt><dd>主动技能每轮可在招募阶段花费补给准备一次，出航后满足条件时触发。被动技能自动生效。完成两份合约后，可以免费将专属伙伴调入待命区一次。</dd></div>
             <div><dt>建房与邀请</dt><dd>房主可把席位设为真人并发送邀请链接。所有真人入座后即可开始，其他席位由 AI 补齐。</dd></div>
           </dl>
         </section>
@@ -384,7 +386,6 @@
               <div class="guide-race-lesson">
                 <div class="guide-race-heading"><h4 class="display-title" id="guide-race-title"></h4><span id="guide-race-status" hidden></span></div>
                 <p id="guide-race-style"></p>
-                <p class="guide-race-tip" id="guide-race-tip"></p>
               </div>
               <div class="guide-example">
                 <img id="guide-example-art" alt="" width="160" height="120" hidden />

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const PROTOCOL_VERSION = 14
+export const PROTOCOL_VERSION = 15
 export const BOARD_SIZE = 7
 export const HAND_SIZE = 10
 export const MAX_PLAYERS = 8
@@ -68,7 +68,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
 ])
 
 export const keywordSchema = z.enum([
-  'taunt', 'shield', 'poisonous', 'reborn', 'windfury', 'megaWindfury', 'charge', 'magnetic', 'stealth',
+  'taunt', 'shield', 'poisonous', 'reborn', 'windfury', 'megaWindfury', 'charge', 'magnetic', 'stealth', 'cleave',
 ])
 const stat = z.number().int().nonnegative()
 const unitSchema = z.strictObject({

@@ -1,22 +1,24 @@
-import type { HeroDefinition } from '@autobattler/content'
+import { captainBattleSkills } from '@autobattler/content'
+import type { CrewSkill, HeroDefinition } from '@autobattler/content'
+import type { Keyword } from '@autobattler/protocol'
 import './hero-powers.css'
 import { icon } from './presentation'
 
-const powerIcons = {
-  cargo: 'cargo',
-  repair: 'plus',
-  attack: 'sword',
-  health: 'heart',
-  supply: 'coin',
-  battle: 'sword',
-} satisfies Record<HeroDefinition['voyage']['kind'], string>
+const powerIcons: Record<CrewSkill['action']['kind'], string> = {
+  buff: 'plus', keyword: 'spark', damage: 'sword', summon: 'board',
+}
+const keywordIcons: Partial<Record<Keyword, string>> = {
+  taunt: 'shield', shield: 'shield', reborn: 'refresh', cleave: 'sword', windfury: 'sword',
+}
 
 export function setHeroPowerIcon(element: HTMLElement, hero: HeroDefinition): void {
-  const { powerId, voyage: { kind } } = hero
+  const { powerId, voyage } = hero
   if (element.dataset.powerIcon === powerId) return
+  const action = captainBattleSkills[voyage.skill].effect.action
+  const symbol = action.kind === 'keyword' ? keywordIcons[action.keyword] ?? powerIcons.keyword : powerIcons[action.kind]
   element.dataset.powerIcon = powerId
-  element.dataset.powerEffect = kind
-  element.replaceChildren(icon(powerIcons[kind]))
+  element.dataset.powerEffect = action.kind
+  element.replaceChildren(icon(symbol))
 }
 
 export function heroPowerIcon(hero: HeroDefinition): HTMLSpanElement {

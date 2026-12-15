@@ -2,7 +2,10 @@ import { captainBattleSkills, isCaptainBattleSkillId } from './captain-battle-sk
 import { CONTENT_VERSION, parseContent } from './catalog.ts'
 import crewVoices from './crew-voices.json' with { type: 'json' }
 import type { ContentCatalog, CrewRole, MinionRace, VoyageAction } from './index.ts'
-import { mixedCrewSkills, portCrewSkills, supportCrewSkills } from './voyage-crew-skills.ts'
+import {
+  commonCrewDesigns, commonSupportDesigns, mixedCrewDesigns, portCrewDesigns, supportCrewDesigns,
+} from './voyage-crew-skills.ts'
+import type { CrewDesign } from './voyage-crew-skills.ts'
 
 type Port = {
   name: string
@@ -39,25 +42,34 @@ function idFor(race: MinionRace | 'NONE'): string {
 function roleText(role: CrewRole, strength: number): string {
   switch (role) {
     case 'carrier': return '返航时若存活，可多交付 ' + strength + ' 箱货物。'
-    case 'guard': return '可替相邻队员迎击，第一次受击减免 ' + strength + ' 点伤害。'
+    case 'guard': return '自带掩护。'
     case 'repair': return '返航时若存活，修复 ' + strength + ' 点船况。'
-    case 'lookout': return '出航时为舰队提供 ' + strength + ' 点先航值。'
-    case 'striker': return '主动出手时追加 ' + strength + ' 点伤害。'
-    case 'rigger': return '开战时使相邻队员本场攻击提高 ' + strength + '。'
+    case 'lookout': return '双方开战人数相同时，为己方提供 ' + strength + ' 点先航值。'
+    case 'striker': return '本场首次主动攻击额外造成 ' + strength + ' 点伤害。'
+    case 'rigger': return '开战时使相邻舱位的队员本场攻击提高 ' + strength + '。'
     case 'purser': return '返航时若存活，下轮追加 ' + strength + ' 点补给。'
   }
 }
 
-function crew(id: string, assignment: string, race: Unit['race'], role: CrewRole, tier: number, variant: number, skill?: Unit['skill']): Unit {
+function crew(id: string, assignment: string, race: Unit['race'], role: CrewRole, tier: number, variant: number,
+  { skill, keywords = [] }: CrewDesign, pool: 'recruit' | 'partner' | 'dispatch' = 'recruit'): Unit {
   const strength = 1 + Math.floor((tier - 1 + variant % 2) / 3)
-  const offensive = role === 'striker' || role === 'lookout'
+  // Partners are earned through contracts. Dispatch can also enter combat as reinforcements.
+  const bodyBonus = Number(pool === 'partner') - Number(pool === 'dispatch')
+  const hitsMultiple = keywords.includes('windfury') || keywords.includes('cleave')
+  const resistsOneHit = keywords.includes('shield') || keywords.includes('reborn')
+  const poisonous = keywords.includes('poisonous')
+  const durable = role === 'guard' || role === 'carrier' || role === 'repair'
+  const attack = tier + Math.floor((tier - 1) / 2) + variant % 2 + Number(role === 'striker') + bodyBonus
+    - Number(hitsMultiple) - 2 * Number(poisonous)
+  const health = 2 + tier + Math.floor(tier / 2) + Number(variant % 3 === 2) + Number(durable) + bodyBonus
+    - Number(resistsOneHit) - (poisonous ? 1 + Math.ceil(tier / 2) : 0)
   const character = characters[id]
   return {
     id, name: character?.name ?? assignment, ...(character && { assignment }),
     race, tier, voyage: { role, strength }, text: roleText(role, strength),
-    attack: tier + Number(offensive) + variant % 2,
-    health: 2 + tier + Number(role === 'guard' || role === 'carrier') + (variant % 3),
-    ...(skill && { skill }),
+    attack: Math.max(1, attack), health: Math.max(1, health), skill,
+    ...(role === 'guard' ? { keywords: ['taunt', ...keywords] } : keywords.length ? { keywords } : {}),
   }
 }
 
@@ -104,8 +116,15 @@ const captainJobs = [
   '装卸会长', '船坞领事', '前哨都督', '收帆署长', '分仓经理', '运务教官', '护线监事', '巡泊队长', '雾图测绘官',
 ]
 const givenNames = ['荻', '杉', '桐', '苇', '芦', '澜', '川', '岭', '霁', '蓼', '松', '荷', '汀', '枫', '舟', '桥', '岚']
-const captainActions = ['cargo', 'repair', 'attack', 'health', 'supply', 'cargo', 'health', 'repair', 'attack'] as const
-const amountByAction = { cargo: 2, repair: 3, attack: 2, health: 3, supply: 3 } as const
+
+function captain(id: string, name: string, health: number): Hero {
+  if (!isCaptainBattleSkillId(id)) throw new Error('Missing captain battle skill for ' + id)
+  const { race, passive, cost, target, name: powerName, description } = captainBattleSkills[id]
+  return {
+    id, name, race, health, armor: 0, kind: passive ? 'passive' : 'active', buddyId: id + '-partner',
+    powerId: id + '-skill', powerName, description, cost, target, voyage: { kind: 'battle', skill: id },
+  }
+}
 
 const deliveryRoutes: readonly [string, MinionRace, MinionRace, number, number][] = [
   ['浅沙陶罐', 'MURLOC', 'MECHANICAL', 2, 3],
@@ -142,40 +161,28 @@ export function createVoyageCatalog(): ContentCatalog {
   const rewards: ContentCatalog['rewards'] = []
   for (const [portIndex, race] of races.entries()) {
     const port = ports[race]
-    const skills = portCrewSkills[race]
-    const support = supportCrewSkills[race]
+    const designs = portCrewDesigns[race]
+    const support = supportCrewDesigns[race]
     const prefix = idFor(race)
     for (const [grade, { suffix, tiers }] of crewGrades.entries()) {
       port.crews.forEach((name, job) => {
         recruits.push(crew('harbor-crew-' + prefix + '-' + (grade * 4 + job + 1),
-          name + '·' + suffix, race, port.roles[job], tiers[job], grade + job, skills[job][grade]))
+          name + '·' + suffix, race, port.roles[job], tiers[job], grade + job, designs[job][grade]))
       })
     }
     for (const [job, occupation] of captainJobs.entries()) {
       const id = 'harbor-captain-' + prefix + '-' + (job + 1)
-      const kind = captainActions[(job + portIndex) % captainActions.length]
-      const voyage = { kind, amount: amountByAction[kind] + Number(job >= 5 && kind !== 'supply') }
-      const skillId = isCaptainBattleSkillId(id) ? id : undefined
-      const skill = skillId ? captainBattleSkills[skillId] : undefined
-      const targeted = kind === 'attack' || kind === 'health'
-      heroes.push({
-        id, race, name: occupation + '·' + port.family + givenNames[(portIndex + job) % givenNames.length],
-        health: 12 + (job % 2), armor: 0, kind: 'active', buddyId: id + '-partner',
-        powerId: id + '-skill', powerName: skill?.name ?? port.name + occupation.slice(0, 2) + '调度',
-        description: skill?.description ?? actionText(voyage), cost: !skill && kind === 'supply' ? 1 : 2,
-        target: skill?.target ?? (targeted ? 'board' : 'none'),
-        voyage: skillId ? { kind: 'battle', skill: skillId } : voyage,
-      })
+      heroes.push(captain(id, occupation + '·' + port.family + givenNames[(portIndex + job) % givenNames.length], 12 + job % 2))
       const crewJob = job % 4
       const partner = crew(id + '-partner', port.crews[crewJob] + '·随船支援', race, port.roles[crewJob], 3 + job % 3, job,
-        support.partners[job])
+        support.partners[job], 'partner')
       buddies.push({ ...partner, buddy: true })
     }
     for (let rank = 1; rank <= 6; rank += 1) {
       const job = (rank - 1) % 4
       tokens.push(crew('harbor-dispatch-' + prefix + '-' + rank,
         port.name + port.crews[job] + '·' + ['短驳', '近岸', '转港', '穿峡', '逆风', '深航'][rank - 1], race,
-        port.roles[job], rank, rank + portIndex, support.dispatch[rank - 1]))
+        port.roles[job], rank, rank + portIndex, support.dispatch[rank - 1], 'dispatch'))
     }
     const tactics = [
       ['临时堆场', { kind: 'cargo', amount: 2 }, 1],
@@ -192,29 +199,31 @@ export function createVoyageCatalog(): ContentCatalog {
       port.name + '·' + name, race, tier, action)))
   }
   commonCrews.forEach((name, i) => recruits.push(crew('harbor-crew-common-' + (i + 1),
-    name, 'NONE', roles[i % roles.length], commonTiers[i], i)))
+    name, 'NONE', roles[i % roles.length], commonTiers[i], i, commonCrewDesigns[i])))
   mixedRaces.forEach(([first, second], i) => recruits.push({
-    ...crew('harbor-crew-mixed-' + (i + 1), mixedNames[i], first, roles[i % roles.length], 1 + i % 6, i, mixedCrewSkills[i]),
+    ...crew('harbor-crew-mixed-' + (i + 1), mixedNames[i], first, roles[i % roles.length], 1 + i % 6, i, mixedCrewDesigns[i]),
     races: [first, second],
   }))
   for (const [i, name] of ['巡港调度·苓舟', '浮仓领航·辛桥'].entries()) {
     const id = 'harbor-captain-common-' + (i + 1)
-    const voyage = i ? { kind: 'repair' as const, amount: 4 } : { kind: 'cargo' as const, amount: 3 }
-    heroes.push({
-      id, name, race: 'NONE', health: 12, armor: 0, kind: 'active', buddyId: id + '-partner', powerId: id + '-skill',
-      powerName: i ? '靠岸急修' : '浮仓接驳', description: actionText(voyage), cost: 2, target: 'none', voyage,
-    })
-    buddies.push({ ...crew(id + '-partner', i ? '浮仓修理手' : '巡港转运手', 'NONE', i ? 'repair' : 'carrier', 4, i), buddy: true })
+    heroes.push(captain(id, name, 12))
+    const partner = crew(id + '-partner', i ? '浮仓修理手' : '巡港转运手', 'NONE', i ? 'repair' : 'carrier', 4, i,
+      commonSupportDesigns.partners[i], 'partner')
+    buddies.push({ ...partner, buddy: true })
   }
   for (const [i, name] of ['内湾打捞员', '航标换班手', '斜桅量尺工', '露台补缝工', '远岬灯塔手'].entries()) {
-    tokens.push(crew('harbor-dispatch-common-' + (i + 1), name, 'NONE', roles[i], i + 1, i))
+    tokens.push(crew('harbor-dispatch-common-' + (i + 1), name, 'NONE', roles[i], i + 1, i,
+      commonSupportDesigns.dispatch[i], 'dispatch'))
   }
   const gear = [
-    { id: 'harbor-gear-keel', name: '复层护板', role: 'guard' },
-    { id: 'harbor-gear-lamp', name: '长束探照灯', role: 'lookout' },
+    { id: 'harbor-gear-keel', name: '复层护板', attack: 3, voyage: { role: 'guard', strength: 1 } },
+    { id: 'harbor-gear-lamp', name: '长束探照灯', attack: 5, voyage: { role: 'lookout', strength: 2 } },
   ] as const
-  gear.forEach(({ id, name, role }, i) => {
-    tokens.push({ ...crew(id, name, 'NONE', role, 3, i), text: actionText({ kind: 'equip', unitId: id }), attachment: true })
+  gear.forEach(({ id, name, attack, voyage }, i) => {
+    tokens.push({
+      id, name, race: 'NONE', tier: 3, attack, health: 6, voyage,
+      text: actionText({ kind: 'equip', unitId: id }), attachment: true,
+    })
     spells.push(tactic('harbor-tactic-gear-' + (i + 1), '安装' + name, 'NONE', 3, { kind: 'equip', unitId: id }))
   })
   const commonTactics = [

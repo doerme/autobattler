@@ -3,7 +3,6 @@ import { ACTIVE_RACE_COUNT, arenaIds, BOARD_SIZE, HAND_SIZE, HERO_OPTIONS_PER_SE
 import type { ArenaId, BattleView, Command, MinionRace, Snapshot } from '@autobattler/protocol'
 import { simulateBattle } from './combat.ts'
 import type { Voyager } from './combat.ts'
-import type { CaptainSettlement } from './captain-battle.ts'
 import { battleSeed, nextInt, shopSeed } from './random.ts'
 import {
   beginRecruit, captainFor, chooseContract, contractChoice, grantContractReward, heroPowerFor, recruit, recruitBot,
@@ -12,7 +11,7 @@ import {
 import type { Player } from './recruit.ts'
 
 export { simulateBattle } from './combat.ts'
-export const RULES_VERSION = 'harbor-voyage-4'
+export const RULES_VERSION = 'harbor-voyage-5'
 const HERO_SELECT_MS = 30_000
 const botNames = ['铆灯工坊', '栎湾货队', '长灯值班船', '晶关护航队', '浅沙商会', '回响摆渡队', '盘风邮船']
 
@@ -31,7 +30,6 @@ export interface MatchState {
   routes: [string, string][]
   battles: BattleView[]
   survivors: Record<number, Voyager[]>
-  captainSettlement: Record<number, CaptainSettlement>
 }
 
 function shuffle<T>(values: T[], random: number): T[] {
@@ -60,7 +58,6 @@ function startRecruit(state: MatchState, now: number) {
   state.battleStartedAt = null
   state.battles = []
   state.survivors = {}
-  state.captainSettlement = {}
   for (const player of state.players) beginRecruit(state, player)
 }
 
@@ -84,7 +81,7 @@ export function createMatch(seed: number, now: number, humanSeats: readonly numb
   const state: MatchState = {
     seed, arenaId: arenaForSeed(seed), activeRaces, random: shopSeed(seed), nextId: 0, round: 1,
     phase: 'heroSelect', phaseId: 1, deadline: now + HERO_SELECT_MS, battleStartedAt: null, players,
-    routes: deliveries.map((contract, i) => [contract.id, escorts[i].id]), battles: [], survivors: {}, captainSettlement: {},
+    routes: deliveries.map((contract, i) => [contract.id, escorts[i].id]), battles: [], survivors: {},
   }
   if (players.every(player => player.heroId)) finishHeroSelection(state, now)
   return state
@@ -118,19 +115,22 @@ function roundPairings(state: MatchState): [Player, Player][] {
   return pair
 }
 
+function captainOrder(player: Player) {
+  const captain = captainFor(player)
+  return captain.kind === 'passive' ? { skill: captain.voyage.skill } : player.captainOrder
+}
+
 function startCombat(state: MatchState, now: number) {
   for (const player of state.players) {
     if (player.kind === 'ai') recruitBot(state, player)
     else if (!player.contractId) chooseContract(state, player, roundContracts(state)[0])
   }
   state.battles = roundPairings(state).map(([left, right]) => {
-    const { battle, survivors, settlement } = simulateBattle(left.board, right.board, left.seat, right.seat,
+    const { battle, survivors } = simulateBattle(left.board, right.board, left.seat, right.seat,
       battleSeed(state.seed, state.round, left.seat, right.seat, MAX_PLAYERS),
-      { left: left.captainOrder, right: right.captainOrder })
+      { left: captainOrder(left), right: captainOrder(right) })
     state.survivors[left.seat] = survivors.left
     state.survivors[right.seat] = survivors.right
-    state.captainSettlement[left.seat] = settlement.left
-    state.captainSettlement[right.seat] = settlement.right
     return battle
   })
   const beats = Math.max(...state.battles.map(({ events }) =>
@@ -144,13 +144,11 @@ function startCombat(state: MatchState, now: number) {
 function scoreVoyage(state: MatchState, player: Player) {
   const survivors = state.survivors[player.seat] ?? []
   const contract = contracts[player.contractId!]
-  const captain = state.captainSettlement[player.seat]
-  if (captain?.repair) repairShip(player, captain.repair)
   const capacity = survivors.reduce((sum, { unit }) => {
     const { role, strength } = units[unit.unitId].voyage
     if (role === 'repair') repairShip(player, strength)
     if (role === 'purser') player.bonusSupply += strength
-    return sum + 1 + (role === 'carrier' ? strength : 0) + Number(unit.id === captain?.cargoCarrierId)
+    return sum + 1 + (role === 'carrier' ? strength : 0)
   }, 0)
   const deliverable = Math.min(player.cargo, capacity)
   const damagedHoldLostCargo = player.health <= 4 && deliverable > 0
@@ -192,7 +190,6 @@ function finishCombat(state: MatchState, now: number) {
     state.phaseId += 1
     state.battles = []
     state.survivors = {}
-    state.captainSettlement = {}
     state.deadline = null
     state.battleStartedAt = null
     return

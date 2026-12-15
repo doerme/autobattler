@@ -704,7 +704,8 @@ body:has(.hero-selection:not([hidden])) .masthead-inner {
   font-size: 12px;
 }
 .battle-initiative-side:has(.initiative-first:not([hidden])) { border-color: #e1b768; background: #392b22; }
-.battle-initiative-side strong { color: #fff0d2; font: 750 18px/1 var(--numbers); font-variant-numeric: tabular-nums; }
+.initiative-figures { white-space: nowrap; }
+.initiative-figures strong { color: #fff0d2; font: 750 15px/1 var(--numbers); font-variant-numeric: tabular-nums; }
 .initiative-first { color: #ffdc91; font-size: 11px; font-weight: 750; white-space: nowrap; }
 .battle-overlay .arena-location { color: #ead1a1; font-size: 13px; letter-spacing: .08em; }
 .battle-overlay .arena-location .icon { display: none; }

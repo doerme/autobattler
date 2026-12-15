@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { CaptainBattleSkillId } from '@autobattler/content'
+import { captainBattleSkills, economy, heroRoster, isCaptainBattleSkillId, units } from '@autobattler/content'
 import { BOARD_SIZE, combatEventSchema, snapshotSchema } from '@autobattler/protocol'
-import type { BattleView, CombatEvent, UnitView } from '@autobattler/protocol'
+import type { BattleView, UnitView } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, createMatch, simulateBattle, snapshotFor } from './index.ts'
+import { recruitBot } from './recruit.ts'
 
 function board(...berths: [slot: number, unit: UnitView][]) {
   const slots = Array<UnitView | null>(BOARD_SIZE).fill(null)
@@ -11,32 +12,19 @@ function board(...berths: [slot: number, unit: UnitView][]) {
   return slots
 }
 
-function crew(id: string, unitId: string, attack = 2, health = 40): UnitView {
-  return { id, unitId, attack, health, golden: false, keywords: [] }
+function crew(id: string, unitId: string, attack = 2, health = 40, keywords: UnitView['keywords'] = []): UnitView {
+  return { id, unitId: 'harbor-crew-' + unitId, attack, health, golden: false, keywords }
 }
 
-function exchanges(battle: BattleView) {
-  const result: { attack: Extract<CombatEvent, { type: 'Attack' }>; events: CombatEvent[] }[] = []
-  for (const event of battle.events) {
-    if (event.type === 'Attack') result.push({ attack: event, events: [] })
-    else result.at(-1)?.events.push(event)
-  }
-  return result
-}
-
-function captainTargets(events: CombatEvent[], skill: CaptainBattleSkillId) {
-  return events.flatMap(event => {
-    if (event.type !== 'Effect' || event.effect.heroId !== skill) return []
+function captainEffects(battle: BattleView, heroId: string) {
+  return battle.events.flatMap(event => {
+    if (event.type !== 'Effect' || event.effect.heroId !== heroId) return []
     combatEventSchema.parse(event)
-    return event.effect.targets
+    return [event.effect]
   })
 }
 
-function damageTo(events: CombatEvent[], id: string) {
-  return events.flatMap(event => event.type === 'Damage' && event.unitId === id ? [event.amount] : [])
-}
-
-function voyage(seed: number, heroId: CaptainBattleSkillId, left: (UnitView | null)[], right: (UnitView | null)[]) {
+function voyage(seed: number, heroId: string, left: (UnitView | null)[], right: (UnitView | null)[]) {
   const state = createMatch(seed, 0, [0, 1])
   assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId }, 0), null)
   assert.equal(applyCommand(state, 1, { type: 'ChooseHero', heroId: state.players[1].heroOffers![0] }, 0), null)
@@ -48,143 +36,136 @@ function voyage(seed: number, heroId: CaptainBattleSkillId, left: (UnitView | nu
   return state
 }
 
-test('opposing captain orders change initiative and modify the same counter', () => {
-  const dragon = { skill: 'harbor-captain-dragon-8', targetId: 'left-lookout' } as const
-  const murloc = { skill: 'harbor-captain-murloc-1', targetId: 'right-purser' } as const
-  const left = board([0, crew(dragon.targetId, 'harbor-crew-dragon-5', 4)])
-  const right = board([0, crew('right-lookout', 'harbor-crew-murloc-2')], [1, crew(murloc.targetId, 'harbor-crew-murloc-3')])
-  const original = structuredClone([left, right])
-  const baseline = simulateBattle(left, right, 0, 1, 1).battle
-  assert.equal(exchanges(baseline)[0].attack.attackerId, 'right-lookout')
-
-  const { battle } = simulateBattle(left, right, 0, 1, 1, { left: dragon, right: murloc })
-  const turns = exchanges(battle)
-  assert.deepEqual(turns[0].attack, { type: 'Attack', attackerId: dragon.targetId, targetId: 'right-lookout' })
-  const leftTurns = turns.filter(({ attack }) => attack.attackerId === dragon.targetId)
-  assert.deepEqual(leftTurns.slice(0, 2).map(({ events }) => damageTo(events, dragon.targetId)), [[3], [1]])
-  assert.deepEqual(captainTargets(battle.events, dragon.skill), [
-    { id: dragon.targetId, initiativeGain: 1 }, { id: 'right-lookout', attackLoss: 1 },
-  ])
-  assert.deepEqual(captainTargets(battle.events, murloc.skill), [
-    { id: 'right-lookout', healthGain: 2 }, { id: dragon.targetId, damageBonus: 2 },
-  ])
-  assert.deepEqual([left, right], original)
-  assert.deepEqual([battle.left, battle.right], original)
+test('all 92 captain identities have a distinct capped battle power', () => {
+  assert.equal(heroRoster.length, 92)
+  assert.equal(Object.keys(captainBattleSkills).length, 92)
+  assert.equal(isCaptainBattleSkillId('toString'), false)
+  const triggers = new Set<string>()
+  const actions = new Set<string>()
+  const activations = new Set<string>()
+  for (const hero of heroRoster) {
+    assert.equal(hero.voyage.skill, hero.id)
+    assert.equal(hero.powerId, hero.id + '-skill')
+    assert.equal(hero.buddyId, hero.id + '-partner')
+    assert.ok(isCaptainBattleSkillId(hero.id))
+    const skill = captainBattleSkills[hero.id]
+    assert.equal(hero.powerName, skill.name)
+    assert.equal(hero.description, skill.description)
+    assert.equal(hero.cost, skill.cost)
+    assert.equal(hero.target, skill.target)
+    assert.equal(hero.kind === 'passive', skill.passive === true)
+    assert.ok((skill.effect.limit ?? 1) <= 4)
+    triggers.add(skill.effect.trigger)
+    actions.add(skill.effect.action.kind)
+    activations.add(skill.passive ? 'passive' : skill.target)
+  }
+  assert.equal(triggers.size, 10)
+  assert.equal(actions.size, 4)
+  assert.deepEqual(activations, new Set(['board', 'none', 'passive']))
 })
 
-test('a Dragon guard mitigates each flank once and gains health after covering both', () => {
+test('targeted powers use the selected unit independent of role and can affect adjacent mixed crews', () => {
   const skill = 'harbor-captain-dragon-6'
-  const attacker = 'harbor-crew-common-1'
-  const left = board([0, crew('front-rival', attacker, 6)], [2, crew('back-rival', attacker, 6)])
-  const guard = crew('guard', 'harbor-crew-dragon-2', 2, 60)
-  for (const secondFlank of ['harbor-crew-dragon-4', attacker]) {
-    const bothFlanks = secondFlank !== attacker
-    const right = board([0, crew('front-wing', 'harbor-crew-dragon-4')], [1, guard], [2, crew('back-wing', secondFlank)])
-    const { battle } = simulateBattle(left, right, 0, 1, 0, { right: { skill, targetId: guard.id } })
-    const incoming = exchanges(battle).filter(({ attack }) => attack.attackerId.endsWith('-rival'))
-    assert.deepEqual(incoming.slice(0, 4).map(({ attack, events }) => [attack.targetId, damageTo(events, guard.id)]), [
-      [guard.id, [2]], [guard.id, [bothFlanks ? 4 : 6]], [guard.id, [6]], [guard.id, [6]],
-    ])
-    assert.deepEqual(captainTargets(battle.events, skill), bothFlanks ? [
-      { id: guard.id, damageReduction: 2 }, { id: guard.id, damageReduction: 2 }, { id: guard.id, healthGain: 2 },
-    ] : [{ id: guard.id, damageReduction: 2 }])
-    if (bothFlanks) {
-      const second = incoming[1].events
-      const hit = second.findIndex(event => event.type === 'Damage' && event.unitId === guard.id)
-      const buff = second.findIndex(event => event.type === 'Effect' && event.effect.heroId === skill && event.effect.outcome === 'buff')
-      assert.ok(hit >= 0 && buff > hit)
-    }
-  }
+  const selected = crew('dragon-lookout', 'dragon-1')
+  const left = board([0, crew('neutral', 'common-1')], [1, selected], [2, crew('mixed', 'mixed-9')])
+  const right = board([0, crew('rival', 'common-1')])
+  const state = voyage(163, skill, left, right)
+  const player = state.players[0]
+  assert.deepEqual(snapshotFor(state, 0, 0).you.heroPower?.targetIds, ['dragon-lookout', 'mixed'])
+  assert.ok(applyCommand(state, 0, { type: 'UseHeroPower', targetId: 'neutral' }, 0))
+  assert.equal(player.gold, economy.startingGold)
+  assert.equal(applyCommand(state, 0, { type: 'UseHeroPower', targetId: selected.id }, 0), null)
+  assert.equal(player.gold, economy.startingGold - 2)
+  assert.ok(applyCommand(state, 0, { type: 'UseHeroPower', targetId: 'mixed' }, 0))
+  const original = structuredClone(left)
+  assert.ok(advanceMatch(state, state.deadline!))
+  const battle = snapshotSchema.parse(snapshotFor(state, 0, state.battleStartedAt!)).battle!
+  const [effect] = captainEffects(battle, skill)
+  assert.equal(effect.sourceId, selected.id)
+  assert.deepEqual(effect.targets, [{ id: 'neutral', keywords: ['shield'] }, { id: 'mixed', keywords: ['shield'] }])
+  assert.deepEqual(player.board, original)
+  assert.deepEqual(battle.left, original)
 })
 
-test('Elemental echo waits for a real wound and empowers only the following ally attack', () => {
-  const skill = 'harbor-captain-elemental-3'
-  const selected = crew('selected', 'harbor-crew-elemental-3')
-  const left = board([0, selected], [1, crew('next-berth', 'harbor-crew-elemental-2')])
-  const right = board([0, crew('rival', 'harbor-crew-common-1', 1)])
-  const { battle } = simulateBattle(left, right, 0, 1, 1, { left: { skill, targetId: selected.id } })
-  const turns = exchanges(battle)
-  assert.equal(turns[0].attack.targetId, selected.id)
-  assert.deepEqual(damageTo(turns[0].events, selected.id), [])
-  assert.deepEqual(captainTargets(turns[0].events, skill), [])
-  assert.deepEqual(damageTo(turns[1].events, selected.id), [1])
-  assert.deepEqual(captainTargets(turns[1].events, skill), [{ id: selected.id, healthGain: 2 }])
-  const allyTurns = turns.filter(({ attack }) => attack.attackerId === 'next-berth')
-  assert.deepEqual(allyTurns.slice(0, 2).map(({ events }) => damageTo(events, 'rival')), [[4], [2]])
-  assert.deepEqual(captainTargets(battle.events, skill), [
-    { id: selected.id, healthGain: 2 }, { id: 'rival', damageBonus: 2 },
-  ])
+test('paid untargeted powers fire only from matching crew and discard their order for the next round', () => {
+  const skill = 'harbor-captain-murloc-6'
+  const left = board([0, crew('neutral', 'common-1')], [1, crew('shell', 'murloc-1')])
+  const right = board([0, crew('rival', 'common-1')])
+  const state = voyage(6, skill, left, right)
+  const player = state.players[0]
+  assert.ok(applyCommand(state, 0, { type: 'UseHeroPower', targetId: 'shell' }, 0))
+  assert.equal(applyCommand(state, 0, { type: 'UseHeroPower' }, 0), null)
+  assert.deepEqual(player.captainOrder, { skill })
+  assert.ok(advanceMatch(state, state.deadline!))
+  const [effect] = captainEffects(state.battles[0], skill)
+  assert.equal(effect.sourceId, 'shell')
+  assert.deepEqual(effect.targets, [{ id: 'shell', healthGain: 2 }])
+  assert.ok(advanceMatch(state, state.deadline!))
+  assert.equal(player.captainOrder, undefined)
+  assert.equal(player.usedPower, false)
 })
 
-test('Mechanical guard repair uses actual captain mitigation and caps at two hull points', () => {
-  const skill = 'harbor-captain-mechanical-7'
-  const guard = crew('guard', 'harbor-crew-mechanical-3')
-  const protectedCrew = crew('protected', 'harbor-crew-mechanical-2')
-  const right = board([0, protectedCrew], [1, guard])
-  for (const [attack, repair, reduction] of [[2, 0, 0], [3, 1, 1], [5, 2, 3]]) {
-    const left = board([0, crew('rival', 'harbor-crew-common-1', attack)])
-    const { battle, settlement } = simulateBattle(left, right, 0, 1, 0, { right: { skill, targetId: guard.id } })
-    const incoming = exchanges(battle).filter(exchange => exchange.attack.attackerId === 'rival')
-    assert.equal(incoming[0].attack.targetId, guard.id)
-    assert.deepEqual(damageTo(incoming[0].events, guard.id), [])
-    assert.deepEqual(damageTo(incoming[1].events, guard.id), [attack])
-    assert.deepEqual(captainTargets(battle.events, skill), reduction ? [{ id: guard.id, damageReduction: reduction }] : [])
-    assert.equal(settlement.right.repair, repair)
-    assert.equal(settlement.left.repair, 0)
-  }
-
-  const left = board([0, crew('rival', 'harbor-crew-common-1', 5)])
-  const directHit = simulateBattle(left, board([1, guard]), 0, 1, 0, { right: { skill, targetId: guard.id } })
-  assert.equal(directHit.settlement.right.repair, 0)
-  assert.deepEqual(captainTargets(directHit.battle.events, skill), [])
+test('neutral targeted deathrattles can recruit an ally of any race as their source', () => {
+  const skill = 'harbor-captain-common-1'
+  const selected = crew('selected', 'dragon-2', 1, 1, ['taunt'])
+  const left = board([0, selected])
+  const right = board([0, crew('rival', 'common-1', 10)])
+  const state = voyage(24, skill, left, right)
+  assert.deepEqual(snapshotFor(state, 0, 0).you.heroPower?.targetIds, [selected.id])
+  assert.equal(applyCommand(state, 0, { type: 'UseHeroPower', targetId: selected.id }, 0), null)
+  assert.ok(advanceMatch(state, state.deadline!))
+  const battle = state.battles[0]
+  const [effect] = captainEffects(battle, skill)
+  assert.equal(effect.trigger, 'deathrattle')
+  assert.equal(effect.sourceId, selected.id)
+  const summon = battle.events.find(event => event.type === 'Summon' && event.unit.id === effect.targets[0].id)
+  assert.equal(summon?.type === 'Summon' && summon.unit.unitId, 'harbor-dispatch-common-2')
 })
 
-test('Mechanical captain repair is applied to the returning ship', () => {
-  const skill = 'harbor-captain-mechanical-7'
-  const guard = crew('guard', 'harbor-crew-mechanical-3')
-  const left = board([0, crew('protected', 'harbor-crew-mechanical-2')], [1, guard])
-  const right = board([0, crew('rival-lookout', 'harbor-crew-common-4', 5, 2)])
-  const state = voyage(3, skill, left, right)
-  state.players[0].health = 7
-
-  for (const [ordered, shipHealth] of [[false, 7], [true, 9]] as const) {
-    const match = structuredClone(state)
-    if (ordered) assert.equal(applyCommand(match, 0, { type: 'UseHeroPower', targetId: guard.id }, 0), null)
-    assert.equal(match.players[0].health, 7)
-    assert.ok(advanceMatch(match, match.deadline!))
-    assert.ok(advanceMatch(match, match.deadline!))
-    assert.equal(match.players[0].lastVoyage?.shipHealth, shipHealth)
-  }
+test('a passive power is shown without a use command and activates automatically after every two allied deaths', () => {
+  const skill = 'harbor-captain-common-2'
+  const left = board([0, crew('first', 'common-2', 1, 1, ['taunt'])],
+    [1, crew('second', 'dragon-2', 1, 1, ['taunt'])], [2, crew('third', 'common-1')])
+  const right = board([0, crew('rival', 'common-1', 10)])
+  const state = voyage(26, skill, left, right)
+  const player = state.players[0]
+  const snapshot = snapshotSchema.parse(snapshotFor(state, 0, 0))
+  assert.deepEqual(snapshot.you.heroPower, { used: false, canUse: false, cost: 0, targetIds: [], passive: true })
+  assert.ok(applyCommand(state, 0, { type: 'UseHeroPower' }, 0))
+  assert.equal(player.captainOrder, undefined)
+  assert.equal(player.gold, economy.startingGold)
+  assert.ok(advanceMatch(state, state.deadline!))
+  const battle = state.battles[0]
+  const [effect, ...others] = captainEffects(battle, skill)
+  assert.equal(effect.trigger, 'avenge')
+  assert.deepEqual(effect.targets, [{ id: 'third', healthGain: 3 }])
+  assert.deepEqual(others, [])
 })
 
-test('Murloc cargo passes to the earlier adjacent survivor and adds one capacity if that crew returns', () => {
-  const skill = 'harbor-captain-murloc-5'
-  const carrier = crew('carrier', 'harbor-crew-murloc-1', 2, 1)
-  const earlier = crew('earlier', 'harbor-crew-murloc-3', 4, 12)
-  const later = crew('later', 'harbor-crew-murloc-11', 4, 12)
-  const left = board([0, earlier], [1, carrier], [2, later])
-  const right = board([1, crew('rival', 'harbor-crew-common-1', 3, 6)])
-  const { battle, settlement } = simulateBattle(left, right, 0, 1, 1, { left: { skill, targetId: carrier.id } })
-  const opening = exchanges(battle)[0].events
-  const death = opening.findIndex(event => event.type === 'Death' && event.unitId === carrier.id)
-  const handoff = opening.findIndex(event => event.type === 'Effect' && event.effect.heroId === skill)
-  assert.ok(death >= 0 && handoff > death)
-  assert.deepEqual(captainTargets(battle.events, skill), [{ id: earlier.id, healthGain: 2 }])
-  assert.equal(settlement.left.cargoCarrierId, earlier.id)
-  assert.equal(settlement.right.cargoCarrierId, undefined)
+test('untargeted captain reactions count only matching allies and share a combat limit', () => {
+  const skill = 'harbor-captain-beast-9'
+  const left = board([0, crew('neutral', 'common-2', 1, 1, ['taunt'])],
+    ...([1, 2, 3] as const).map((slot): [number, UnitView] => [slot, crew('beast-' + slot, 'beast-1', 1, 1, ['taunt'])]))
+  const right = board([0, crew('rival', 'common-1', 10)])
+  const { battle } = simulateBattle(left, right, 0, 1, 31, { left: { skill } })
+  const effects = captainEffects(battle, skill)
+  assert.equal(effects.length, 2)
+  assert.ok(effects.every(effect => effect.sourceId.startsWith('beast-') && effect.targets[0].id === 'rival'))
+})
 
-  const state = voyage(4, skill, left, right)
-  state.players[0].cargo = 6
-
-  for (const [ordered, recipientHealth, delivered] of [[false, 12, 2], [true, 12, 3], [true, 1, 1]] as const) {
-    const match = structuredClone(state)
-    match.players[0].board[0]!.health = recipientHealth
-    if (ordered) assert.equal(applyCommand(match, 0, { type: 'UseHeroPower', targetId: carrier.id }, 0), null)
-    assert.ok(advanceMatch(match, match.deadline!))
-    const snapshot = snapshotSchema.parse(snapshotFor(match, 0, match.battleStartedAt!))
-    assert.ok(snapshot.battle)
-    assert.deepEqual(captainTargets(snapshot.battle.events, skill), ordered ? [{ id: earlier.id, healthGain: 2 }] : [])
-    assert.ok(advanceMatch(match, match.deadline!))
-    assert.equal(match.players[0].lastVoyage?.delivered, delivered)
-  }
+test('the recruit bot buys a second crew before paying for an optional captain power', () => {
+  const state = createMatch(24, 0)
+  assert.equal(applyCommand(state, 0, { type: 'ChooseHero', heroId: 'harbor-captain-common-1' }, 0), null)
+  const player = state.players[0]
+  const choice = snapshotFor(state, 0, 0).you.choice!
+  assert.equal(applyCommand(state, 0, { type: 'ChooseOption', choiceId: choice.id, optionId: choice.options[0].id }, 0), null)
+  player.board = board([0, crew('original', 'common-1')])
+  player.shop = ['common-2', 'common-1'].map((id, slot) => ({ id: 'offer-' + slot, unitId: 'harbor-crew-' + id, cost: 3 }))
+  recruitBot(state, player)
+  assert.equal(player.board.filter(Boolean).length, 3)
+  const boughtGuard = player.board.find(unit => unit?.unitId === 'harbor-crew-common-2')
+  assert.deepEqual(boughtGuard?.keywords, units['harbor-crew-common-2'].keywords)
+  assert.notEqual(boughtGuard?.keywords, units['harbor-crew-common-2'].keywords)
+  assert.equal(player.gold, 0)
+  assert.equal(player.captainOrder, undefined)
 })

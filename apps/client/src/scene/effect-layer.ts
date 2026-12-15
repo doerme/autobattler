@@ -273,7 +273,7 @@ export class EffectLayer {
         keywords: [...new Set([...(previous.gains.keywords ?? []), ...(target.keywords ?? [])])],
       } : target
       const look = effectTargetLook(effect, gains, flash.look)
-      const content = effectGainNodes(gains, effect)
+      const content = effectGainNodes(gains)
       const targetLabel = previous?.label ?? (content.length ? this.makeLabel('', look.color, true) : undefined)
       if (targetLabel) {
         targetLabel.replaceChildren(...content)
@@ -321,9 +321,8 @@ export class EffectLayer {
         if (drawBursts && source && !same && !flash.reduced && (projectile || flash.effect.outcome === 'buff' || flash.effect.outcome === 'summon')) {
           transfer(drawBursts, body(source), body(mark), flash.look, radius, age, projectile)
         }
-        const delay = projectile && !flash.reduced ? 0.28 : 0
-        const highlightsGrant = captainCue && flash.effect.outcome === 'action' && !target.label
-        if (ctx && age >= delay && (highlightsGrant || (drawBursts && (!same || target.look.pattern !== flash.look.pattern)))) {
+        const delay = projectile && drawBursts && !flash.reduced ? 0.28 : 0
+        if (ctx && age >= delay && (captainCue || !same || target.look.pattern !== flash.look.pattern)) {
           burst(ctx, target.look, mark, radius * (same ? 0.84 : 0.96), (age - delay) / (1 - delay), 0.88)
         }
         if (target.label) this.positionLabel(target.label, target.anchor.id, mark.head, opacity, age, targetLanes, true)

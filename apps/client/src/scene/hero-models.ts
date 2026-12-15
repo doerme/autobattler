@@ -59,13 +59,14 @@ export const heroAttackProfiles: ReadonlyMap<HeroModelId, HeroAttack> = new Map(
 
 const jobs = {
   cargo: 'carrier', repair: 'repair', attack: 'striker', health: 'guard', supply: 'purser',
-} as const satisfies Record<Exclude<HeroDefinition['voyage']['kind'], 'battle'>, CrewRole>
+} as const satisfies Record<CrewAppearance, CrewRole>
+type CrewAppearance = (typeof captainBattleSkills)[keyof typeof captainBattleSkills]['previousAction']
 const profiles = {
   cargo: 'warehouseBroker', repair: 'forgeForeman', attack: 'mossTracker', health: 'towerGuard', supply: 'bellOverseer',
 } satisfies Record<keyof typeof jobs, HeroModelId>
 
 function appearanceAction({ voyage }: HeroDefinition) {
-  return voyage.kind === 'battle' ? captainBattleSkills[voyage.skill].previousAction : voyage.kind
+  return captainBattleSkills[voyage.skill].previousAction
 }
 
 const figures = new Map(heroRoster.map(hero => [hero.id,

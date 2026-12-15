@@ -1,92 +1,189 @@
-import { captainBattleSkills, fleetInitiative, hasRace, units } from '@autobattler/content'
-import type { CrewSkill } from '@autobattler/content'
-import type { BattleView, CombatEvent, UnitEffect, UnitView } from '@autobattler/protocol'
-import { isAlive, isRear, role } from './captain-battle.ts'
-import type { CaptainHit, CaptainOrder, CaptainSettlement, CaptainSkillFactory, CaptainSkillHooks, Crew, Exchange, HitResult, Side, Voyager } from './captain-battle.ts'
-import { earlyCaptainSkills } from './captain-skills-early.ts'
-import { lateCaptainSkills } from './captain-skills-late.ts'
+import { captainBattleSkills, economy, fleetInitiative, hasRace, units } from '@autobattler/content'
+import type { CrewSkill, UnitDefinition } from '@autobattler/content'
+import { BOARD_SIZE } from '@autobattler/protocol'
+import type { BattleView, CombatEvent, Keyword, UnitEffect, UnitView } from '@autobattler/protocol'
+import type { CaptainOrder, Side } from './captain-battle.ts'
+import { nextInt } from './random.ts'
 
 type Board = (UnitView | null)[]
-type Buff = Extract<CrewSkill, { kind: 'buff' }>
-type AttackCondition = Extract<CrewSkill, { kind: 'strike' }>['condition']
-export type { Voyager } from './captain-battle.ts'
-const other = { left: 'right', right: 'left' } as const
+type Trigger = CrewSkill['trigger']
+type Action = CrewSkill['action']
+type SkillState = { skill: CrewSkill; uses: number; deaths: number }
+export type Voyager = { unit: UnitView; slot: number }
+type Crew = Voyager & {
+  side: Side
+  definition: UnitDefinition
+  originSlot?: number
+  ability?: SkillState
+  hasAttacked: boolean
+  killer?: Crew
+}
+type Hit = { source: Crew; target: Crew; amount: number; poisonous?: boolean }
+type Signal = { trigger: Trigger; crew: Crew; subject: Crew; enemy?: Crew; ability: SkillState; heroId?: string }
+
 const sides = ['left', 'right'] as const
-const captainSkills: Record<CaptainOrder['skill'], CaptainSkillFactory> = { ...earlyCaptainSkills, ...lateCaptainSkills }
+const opposite = { left: 'right', right: 'left' } as const
+const maxTurns = 160
+const maxEffects = 512
+const stateFor = (skill: CrewSkill): SkillState => ({ skill, uses: 0, deaths: 0 })
+const occupied = (crew: Crew | null): crew is Crew => crew !== null
+const alive = (crew: Crew | undefined | null): crew is Crew => !!crew && crew.unit.health > 0
+const has = (crew: Crew, keyword: Keyword) => crew.unit.keywords.includes(keyword)
 
-const buffTriggers = {
-  start: 'combatStart', afterAttack: 'afterAttack', afterWound: 'onDamage', afterKill: 'afterAttack', death: 'deathrattle',
-} as const satisfies Record<Buff['when'], UnitEffect['trigger']>
-
-function formation(board: Board, side: Side): Crew[] {
-  return board.flatMap((unit, slot) => unit ? [{
-    unit: { ...unit, keywords: [...unit.keywords] }, side, slot, guarded: false, hasAttacked: false,
-    skill: units[unit.unitId].skill, skillUsed: false,
-  }] : [])
-}
-
-function byDistance(source: Crew, others: Crew[]): Crew[] {
-  return others.toSorted((a, b) => Math.abs(a.slot - source.slot) - Math.abs(b.slot - source.slot) || a.slot - b.slot)
-}
-
-function adjacent(source: Crew, allies: Crew[]): Crew[] {
-  return allies.filter(ally => Math.abs(ally.slot - source.slot) === 1)
-}
-
-function buffTargets(source: Crew, allies: Crew[], target: Buff['target']): Crew[] {
-  if (target === 'self') return [source]
-  const others = allies.filter(ally => ally !== source && ally.unit.health > 0)
-  switch (target) {
-    case 'adjacent': return adjacent(source, others)
-    case 'ahead': return others.filter(ally => ally.slot === source.slot - 1)
-    case 'behind': return others.filter(ally => ally.slot === source.slot + 1)
-    case 'nearest': return byDistance(source, others).slice(0, 1)
-    case 'weakest': return others.toSorted((a, b) => a.unit.health - b.unit.health || a.slot - b.slot).slice(0, 1)
-    case 'front': return others.slice(0, 1)
-    case 'rear': return others.filter(isRear)
-    case 'adjacentRear': return adjacent(source, others).filter(isRear)
-  }
-}
-
-function meetsCondition(condition: AttackCondition, attacker: Crew, target: Crew, allies: Crew[], beat: number): boolean {
-  switch (condition) {
-    case 'always': return true
-    case 'adjacent': return adjacent(attacker, allies).length > 0
-    case 'alone': return adjacent(attacker, allies).length === 0
-    case 'opening': return beat === 0
-    case 'sameBerth': return attacker.slot === target.slot
-    case 'stronger': return target.unit.attack > attacker.unit.attack
-    case 'rear': return isRear(attacker)
-    case 'guard': return role(target).role === 'guard'
+function fighter(unit: UnitView, side: Side, slot: number, originSlot?: number): Crew {
+  const definition = units[unit.unitId]
+  return { unit, side, slot, definition, originSlot, hasAttacked: false,
+    ...(definition.skill && { ability: stateFor(definition.skill) }),
   }
 }
 
 export function simulateBattle(left: Board, right: Board, leftSeat: number, rightSeat: number, seed: number,
   orders: Partial<Record<Side, CaptainOrder>> = {}) {
-  const line = { left: formation(left, 'left'), right: formation(right, 'right') }
+  const formation = (board: Board, side: Side) => board.map((unit, slot) => unit &&
+    fighter({ ...unit, keywords: [...unit.keywords] }, side, slot, slot))
+  const boards = { left: formation(left, 'left'), right: formation(right, 'right') }
   const events: CombatEvent[] = []
-  const living = (side: Side) => line[side].filter(isAlive)
-  const lastSlot = { left: -1, right: -1 }
-  const settlement: Record<Side, CaptainSettlement> = { left: { repair: 0 }, right: { repair: 0 } }
+  const pending: Signal[] = []
+  const living = (side: Side) => boards[side].filter(alive)
+  const neighbors = (side: Side, slot: number) => [boards[side][slot - 1], boards[side][slot + 1]].filter(alive)
+  let random = seed
+  let nextSummonId = 0
+  let effects = 0
+
+  function choose<T>(candidates: readonly T[]): T | undefined {
+    if (candidates.length < 2) return candidates[0]
+    const [index, next] = nextInt(random, candidates.length)
+    random = next
+    return candidates[index]
+  }
+
+  function prepareCaptain(side: Side) {
+    const order = orders[side]
+    const power = order && captainBattleSkills[order.skill]
+    if (!order || !power) return
+    const matches = (crew: Crew) => power.race === 'NONE' || hasRace(crew.definition, power.race)
+    const selected = living(side).find(crew => crew.unit.id === order.targetId && matches(crew))
+    if (power.target === 'board' && !selected) return
+    return { heroId: order.skill, selected, matches, ability: stateFor(power.effect) }
+  }
+
+  const captains = { left: prepareCaptain('left'), right: prepareCaptain('right') }
+
+  function effect(source: Crew, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'], targets: UnitEffect['targets'], signal?: Signal) {
+    const { id, unitId, golden } = source.unit
+    events.push({ type: 'Effect', effect: { trigger, outcome, sourceId: id, unitId, golden, targets,
+      ...(signal?.heroId ? { heroId: signal.heroId } : signal ? { crewSkill: true } : {}),
+    } })
+  }
 
   function update({ unit }: Crew) {
     events.push({ type: 'Update', unitId: unit.id, attack: unit.attack, health: unit.health, keywords: unit.keywords })
   }
 
-  function effect({ unit }: Crew, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'], targets: UnitEffect['targets'],
-    crewSkill = false, heroId?: string) {
-    events.push({ type: 'Effect', effect: {
-      trigger, outcome, sourceId: unit.id, unitId: unit.unitId, golden: unit.golden, targets,
-      ...(crewSkill && { crewSkill: true }), ...(heroId && { heroId }),
-    } })
+  function queue(crew: Crew, trigger: Trigger, subject = crew, enemy?: Crew) {
+    const ability = crew.ability
+    if (ability?.skill.trigger === trigger && ability.uses < (ability.skill.limit ?? 1)) {
+      pending.push({ crew, trigger, subject, enemy, ability })
+    }
   }
 
-  function buff(source: Crew, targets: Crew[], trigger: UnitEffect['trigger'], attack: number, health: number,
-    crewSkill = false, heroId?: string) {
-    if (!targets.length) return
+  function queueCaptain(side: Side, trigger: Trigger, subject: Crew, enemy?: Crew) {
+    const captain = captains[side]
+    if (!captain || captain.ability.skill.trigger !== trigger || !captain.matches(subject)) return
+    const { selected, ability, heroId } = captain
+    const fleetTrigger = trigger === 'combatStart' || trigger === 'onAllyDeath' || trigger === 'onAllyKill' ||
+      trigger === 'onSummon' || trigger === 'avenge'
+    if (selected && !fleetTrigger && selected !== subject) return
+    pending.push({ crew: selected ?? subject, subject, trigger, enemy, ability, heroId })
+  }
+
+  function notify(trigger: Trigger, subject: Crew, enemy?: Crew) {
+    if (trigger === 'onAllyDeath' || trigger === 'avenge' || trigger === 'onAllyKill' || trigger === 'onSummon') {
+      for (const crew of living(subject.side)) queue(crew, trigger, subject, enemy)
+    } else queue(subject, trigger, subject, enemy)
+    queueCaptain(subject.side, trigger, subject, enemy)
+  }
+
+  function hitAll(hits: readonly Hit[]) {
+    const results: { hit: Hit; shield: boolean; killed: boolean }[] = []
+    for (const hit of hits) {
+      const { source, target, amount, poisonous } = hit
+      if (!alive(target) || amount <= 0) continue
+      const { unit } = target
+      if (has(target, 'shield')) {
+        effect(target, 'shield', 'action', [{ id: unit.id }])
+        unit.keywords = unit.keywords.filter(keyword => keyword !== 'shield')
+        events.push({ type: 'ShieldBroken', unitId: unit.id })
+        results.push({ hit, shield: true, killed: false })
+        continue
+      }
+      unit.health = Math.max(0, unit.health - amount)
+      if (poisonous && unit.health) {
+        effect(source, 'poisonous', 'damage', [{ id: unit.id }])
+        unit.health = 0
+      }
+      const killed = !unit.health
+      if (killed) target.killer = source
+      events.push({ type: 'Damage', unitId: unit.id, amount, health: unit.health })
+      results.push({ hit, shield: false, killed })
+    }
+    // Both combatants land their blows before reactions or deathrattles can change the formation.
+    for (const { hit: { source, target }, shield, killed } of results) {
+      notify(shield ? 'onShieldLost' : 'onDamage', target, source)
+      if (killed) notify('onAllyKill', source, target)
+    }
+  }
+
+  function freeSlots(source: Crew): number[] {
+    return boards[source.side].flatMap((crew, slot) => crew ? [] : [slot])
+      .sort((a, b) => Math.abs(a - source.slot) - Math.abs(b - source.slot) || a - b)
+  }
+
+  function summon(source: Crew, definition: UnitDefinition, slot: number, reborn = false): Crew {
+    const keywords = [...definition.keywords ?? []].filter(keyword => !reborn || keyword !== 'reborn')
+    const view = { id: 'combat-' + (++nextSummonId), unitId: definition.id,
+      attack: definition.attack, health: reborn ? 1 : definition.health, golden: false, keywords }
+    const crew = fighter(view, source.side, slot, reborn ? source.originSlot : undefined)
+    boards[crew.side][slot] = crew
+    events.push({ type: 'Summon', side: crew.side, slot, unit: { ...view } })
+    notify('onSummon', crew)
+    return crew
+  }
+
+  function recipients(source: Crew, action: Extract<Action, { kind: 'buff' | 'keyword' }>): Crew[] {
+    const candidates = (action.target === 'adjacent' ? neighbors(source.side, source.slot) : living(source.side))
+      .filter(crew => (!action.race || hasRace(crew.definition, action.race)) &&
+        (action.kind !== 'keyword' || !has(crew, action.keyword)))
+    switch (action.target) {
+      case 'self': return candidates.filter(crew => crew === source)
+      case 'frontAlly': return candidates.slice(0, 1)
+      case 'rearAlly': return candidates.slice(-1)
+      case 'weakestAlly': return candidates.sort((a, b) => a.unit.health - b.unit.health).slice(0, 1)
+      case 'randomAlly': return visit(choose(candidates))
+      case 'adjacent':
+      case 'allAllies': return candidates
+    }
+  }
+
+  function visit(crew: Crew | undefined): Crew[] {
+    return alive(crew) ? [crew] : []
+  }
+
+  function enemiesFor(signal: Signal, target: Extract<Action, { kind: 'damage' }>['target']): Crew[] {
+    const enemies = living(opposite[signal.crew.side])
+    switch (target) {
+      case 'attacker':
+      case 'defender': return visit(signal.enemy)
+      case 'allEnemies': return enemies
+      case 'weakestEnemy': return enemies.sort((a, b) => a.unit.health - b.unit.health).slice(0, 1)
+      case 'randomEnemy': return visit(choose(enemies))
+    }
+  }
+
+  function buff(source: Crew, trigger: Trigger, targets: Crew[], attack: number, health: number, signal?: Signal) {
     effect(source, trigger, 'buff', targets.map(({ unit }) => ({ id: unit.id,
       ...(attack && { attackGain: attack }), ...(health && { healthGain: health }),
-    })), crewSkill, heroId)
+    })), signal)
     for (const target of targets) {
       target.unit.attack += attack
       target.unit.health += health
@@ -94,157 +191,173 @@ export function simulateBattle(left: Board, right: Board, leftSeat: number, righ
     }
   }
 
-  function tryBuff(source: Crew, when: Buff['when'], allies: Crew[]) {
-    const { skill } = source
-    if (skill?.kind !== 'buff' || skill.when !== when || source.skillUsed) return
-    if ((source.unit.health === 0) !== (when === 'death')) return
-    source.skillUsed = true
-    buff(source, buffTargets(source, allies, skill.target), buffTriggers[when], skill.attack, skill.health, true)
-  }
-
-  function captainEffect(side: Side, source: Crew, trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'],
-    targets: Crew[], stats?: Omit<UnitEffect['targets'][number], 'id'>) {
-    effect(source, trigger, outcome, targets.map(({ unit }) => ({ id: unit.id, ...stats })), false, orders[side]?.skill)
-  }
-
-  function prepareCaptain(side: Side): CaptainSkillHooks | undefined {
-    const order = orders[side]
-    if (!order) return
-    const skill = captainBattleSkills[order.skill]
-    const matches = (crew: Crew | undefined): crew is Crew => !!crew && crew.side === side && hasRace(units[crew.unit.unitId], skill.race)
-    const sameRace = () => living(side).filter(matches)
-    const selected = sameRace().find(crew => crew.unit.id === order.targetId && (!skill.role || role(crew).role === skill.role))
-    if (skill.target === 'board' && !selected) return
-    const hooks = captainSkills[order.skill]({
-      selected, allies: () => living(side), matches,
-      at: slot => sameRace().find(crew => crew.slot === slot),
-      neighbors: crew => adjacent(crew, sameRace()),
-      nearest: crew => byDistance(crew, sameRace().filter(ally => ally !== crew))[0],
-      buff: (source, targets, trigger, attack, health) => buff(source, targets, trigger, attack, health, false, order.skill),
-      show: (source, trigger, outcome, targets) => captainEffect(side, source, trigger, outcome, targets),
-      weaken(source, target, trigger, amount) {
-        const loss = Math.min(amount, Math.max(0, target.unit.attack - 1))
-        if (!loss) return
-        target.unit.attack -= loss
-        captainEffect(side, source, trigger, 'action', [target], { attackLoss: loss })
-        update(target)
-      },
-      settlement: settlement[side],
-    })
-    const source = selected ?? sameRace()[0] ?? living(side)[0]
-    if (hooks.initiative && source) captainEffect(side, source, 'combatStart', 'action', [source], { initiativeGain: hooks.initiative })
-    return hooks
-  }
-
-  const captains = { left: prepareCaptain('left'), right: prepareCaptain('right') }
-  const initiative = {
-    left: fleetInitiative(left) + (captains.left?.initiative ?? 0),
-    right: fleetInitiative(right) + (captains.right?.initiative ?? 0),
-  }
-  let turn: Side = initiative.left === initiative.right ? sides[seed & 1] : initiative.left > initiative.right ? 'left' : 'right'
-  for (const side of sides) {
-    const allies = living(side)
-    for (const crew of allies) {
-      const { role: job, strength } = role(crew)
-      if (job === 'rigger') buff(crew, adjacent(crew, allies), 'combatStart', strength, 0)
-      tryBuff(crew, 'start', allies)
+  function perform(signal: Signal): boolean {
+    const { crew, trigger, ability: { skill: { action } } } = signal
+    if (action.kind === 'summon') {
+      const slots = freeSlots(crew).slice(0, action.count)
+      if (!slots.length) return false
+      for (const slot of slots) {
+        const unit = summon(crew, units[action.unitId], slot)
+        effect(crew, trigger, 'summon', [{ id: unit.unit.id }], signal)
+      }
+      return true
     }
-    captains[side]?.start?.()
+    const targets = action.kind === 'damage' ? enemiesFor(signal, action.target) : recipients(crew, action)
+    if (!targets.length) return false
+    switch (action.kind) {
+      case 'buff': buff(crew, trigger, targets, action.attack, action.health, signal); break
+      case 'keyword':
+        effect(crew, trigger, 'buff', targets.map(({ unit }) => ({ id: unit.id, keywords: [action.keyword] })), signal)
+        for (const target of targets) {
+          target.unit.keywords = [...target.unit.keywords, action.keyword]
+          update(target)
+        }
+        break
+      case 'damage':
+        effect(crew, trigger, 'damage', targets.map(({ unit }) => ({ id: unit.id })), signal)
+        hitAll(targets.map(target => ({ source: crew, target, amount: action.amount })))
+        break
+    }
+    return true
   }
 
-  function hit(target: Crew, value: number, blow: CaptainHit['blow'], exchange: Exchange): HitResult {
-    const { unit, skill } = target
-    const { role: job, strength } = role(target)
-    const resistance = job === 'guard' && !target.guarded ? strength : 0
-    target.guarded = true
-    if (resistance) effect(target, 'onAttacked', 'action', [{ id: unit.id }])
-    let damage = value - resistance
-    if (skill?.kind === 'block' && !target.skillUsed &&
-        (skill.when === 'hit' || skill.when === blow || (skill.when === 'attack' && blow === 'intercept'))) {
-      target.skillUsed = true
-      if (damage > 0) {
-        damage -= skill.amount
-        effect(target, blow === 'counter' ? 'afterAttack' : 'onAttacked', 'action', [{ id: unit.id }], true)
+  function resolveSignals() {
+    // Reactions append to the same queue. A limit also bounds unusual recursive summon or damage chains.
+    for (let i = 0; i < pending.length && effects < maxEffects; i += 1) {
+      const signal = pending[i]
+      const { ability, trigger, crew, subject } = signal
+      if (ability.uses >= (ability.skill.limit ?? 1)) continue
+      const mayUseFallenSource = trigger === 'deathrattle' || (signal.heroId && crew === subject &&
+        captains[crew.side]?.selected === undefined && (trigger === 'onAllyDeath' || trigger === 'avenge'))
+      if (!alive(crew) && !mayUseFallenSource) continue
+      if (trigger === 'avenge' && ++ability.deaths % 2 !== 0) continue
+      if (perform(signal)) {
+        ability.uses += 1
+        effects += 1
       }
     }
-    damage = Math.max(0, damage)
-    const crewReduction = value - damage
-    const captainReduction = Math.min(damage, captains[target.side]?.reduce?.({ ...exchange, victim: target, blow, damage }) ?? 0)
-    if (captainReduction) captainEffect(target.side, target, blow === 'counter' ? 'afterAttack' : 'onAttacked', 'action',
-      [target], { damageReduction: captainReduction })
-    damage -= captainReduction
-    if (damage) {
-      unit.health = Math.max(0, unit.health - damage)
-      events.push({ type: 'Damage', unitId: unit.id, amount: damage, health: unit.health })
-      if (!unit.health) events.push({ type: 'Death', unitId: unit.id })
-    }
-    return { damage, crewReduction, captainReduction }
+    pending.length = 0
   }
 
-  // Opposite crews exchange damage on each beat. The next attacker advances one berth.
-  for (let beat = 0; beat < 56; beat += 1) {
-    const allies = living(turn)
-    const opponents = living(other[turn])
-    if (!allies.length || !opponents.length) break
-    const attacker = allies.find(crew => crew.slot > lastSlot[turn]) ?? allies[0]
-    const { skill } = attacker
-    const ordered = byDistance(attacker, opponents)
-    const closest = ordered[0]
-    const guarded = ordered.find(crew => role(crew).role === 'guard' && Math.abs(crew.slot - closest.slot) <= 1) ?? closest
-    const firstAttack = !attacker.hasAttacked
-    const bypass = firstAttack && skill?.kind === 'bypass' && closest !== guarded &&
-      meetsCondition(skill.condition, attacker, closest, allies, beat)
-    const captainBypass = closest === guarded ? undefined : captains[turn]?.bypass?.({ beat, attacker, closest, guarded, firstAttack })
-    const target = bypass || captainBypass !== undefined ? closest : guarded
-    const exchange = { beat, attacker, closest, target, firstAttack }
-    const { role: job, strength } = role(attacker)
-    let bonus = job === 'striker' ? strength : 0
+  function resolve() {
+    resolveSignals()
+    while (true) {
+      const dead = sides.flatMap(side => boards[side].filter(occupied).filter(crew => !crew.unit.health))
+      if (!dead.length) return
+      for (const crew of dead) {
+        boards[crew.side][crew.slot] = null
+        events.push({ type: 'Death', unitId: crew.unit.id })
+      }
+      for (const crew of dead) {
+        notify('deathrattle', crew, crew.killer)
+        notify('onAllyDeath', crew, crew.killer)
+        notify('avenge', crew, crew.killer)
+      }
+      resolveSignals()
+      for (const crew of dead) {
+        if (!has(crew, 'reborn')) continue
+        const slot = freeSlots(crew)[0]
+        if (slot === undefined) continue
+        const replacement = summon(crew, crew.definition, slot, true)
+        effect(crew, 'reborn', 'summon', [{ id: replacement.unit.id }])
+      }
+      resolveSignals()
+    }
+  }
+
+  const initiative = { left: fleetInitiative(left), right: fleetInitiative(right) }
+  const sizeDifference = living('left').length - living('right').length
+  const advantage = sizeDifference || initiative.left - initiative.right
+  const first = advantage ? (advantage > 0 ? 'left' : 'right') : choose(sides)!
+  const opening = { left: living('left'), right: living('right') }
+  const order = [first, opposite[first]] as const
+  for (const side of order) {
+    const captain = captains[side]
+    const source = captain?.selected ?? opening[side].find(crew => captain?.matches(crew))
+    if (alive(source)) queueCaptain(side, 'combatStart', source)
+    resolve()
+  }
+  for (let i = 0; i < Math.max(opening.left.length, opening.right.length); i += 1) {
+    for (const side of order) {
+      const crew = opening[side][i]
+      if (!alive(crew)) continue
+      const { role, strength } = crew.definition.voyage
+      const adjacent = neighbors(side, crew.slot)
+      if (role === 'rigger' && adjacent.length) buff(crew, 'combatStart', adjacent, strength, 0)
+      queue(crew, 'combatStart')
+      resolve()
+    }
+  }
+
+  function targetFor(side: Side): Crew | undefined {
+    const enemies = living(opposite[side])
+    const visible = enemies.filter(crew => !has(crew, 'stealth'))
+    const candidates = visible.length ? visible : enemies
+    const taunts = candidates.filter(crew => has(crew, 'taunt'))
+    return choose(taunts.length ? taunts : candidates)
+  }
+
+  function strike(attacker: Crew, target: Crew, extra: boolean) {
     events.push({ type: 'Attack', attackerId: attacker.unit.id, targetId: target.unit.id })
-    if (captainBypass !== undefined) {
-      bonus += captainBypass
-      captainEffect(turn, attacker, 'attackTarget', captainBypass ? 'damage' : 'action', [target], { damageBonus: captainBypass })
+    if (has(attacker, 'stealth')) {
+      attacker.unit.keywords = attacker.unit.keywords.filter(keyword => keyword !== 'stealth')
+      update(attacker)
     }
-    if (bypass) {
-      bonus += skill.amount
-      effect(attacker, 'attackTarget', skill.amount ? 'damage' : 'action', [{ id: target.unit.id }], true)
-    } else if (firstAttack && (skill?.kind === 'strike' || skill?.kind === 'weaken') &&
-        meetsCondition(skill.condition, attacker, target, allies, beat)) {
-      if (skill.kind === 'strike') {
-        bonus += skill.amount
-        effect(attacker, 'onAttack', 'damage', [{ id: target.unit.id }], true)
-      } else if (target.unit.attack > 1) {
-        target.unit.attack = Math.max(1, target.unit.attack - skill.amount)
-        effect(attacker, 'onAttack', 'action', [{ id: target.unit.id }], true)
-        update(target)
-      }
-    }
-    const attackBonus = captains[turn]?.attack?.(exchange) ?? 0
-    if (attackBonus) captainEffect(turn, attacker, 'onAttack', 'damage', [target], { damageBonus: attackBonus })
-    const counterBonus = captains[other[turn]]?.counter?.(exchange) ?? 0
-    const counter = target.unit.attack + counterBonus
-    const targetHit = hit(target, attacker.unit.attack + bonus + attackBonus, target === closest ? 'attack' : 'intercept', exchange)
-    if (counterBonus) captainEffect(other[turn], target, 'afterAttack', 'damage', [attacker], { damageBonus: counterBonus })
-    const counterHit = hit(attacker, counter, 'counter', exchange)
-    // Resolve the exchange before death and survival skills choose their recipients.
-    if (targetHit.damage) tryBuff(target, target.unit.health ? 'afterWound' : 'death', opponents)
-    if (counterHit.damage) tryBuff(attacker, attacker.unit.health ? 'afterWound' : 'death', allies)
-    if (firstAttack) tryBuff(attacker, 'afterAttack', allies)
-    if (!target.unit.health) tryBuff(attacker, 'afterKill', allies)
-    const result = { ...exchange, targetHit, counterHit }
-    captains[other[turn]]?.after?.(result)
-    captains[turn]?.after?.(result)
+    if (extra) effect(attacker, 'windfury', 'action', [{ id: target.unit.id }])
+    notify('onAttack', attacker, target)
+    resolve()
+    const { role, strength } = attacker.definition.voyage
+    const bonus = !attacker.hasAttacked && role === 'striker' ? strength : 0
     attacker.hasAttacked = true
-    lastSlot[turn] = attacker.slot
-    turn = other[turn]
+    if (alive(attacker) && alive(target)) {
+      if (bonus) effect(attacker, 'onAttack', 'damage', [{ id: target.unit.id, damageBonus: bonus }])
+      const amount = attacker.unit.attack + bonus
+      const poisonous = has(attacker, 'poisonous')
+      const splash = has(attacker, 'cleave') ? neighbors(target.side, target.slot) : []
+      if (splash.length) effect(attacker, 'cleave', 'damage', splash.map(({ unit }) => ({ id: unit.id })))
+      hitAll([
+        { source: attacker, target, amount, poisonous },
+        { source: target, target: attacker, amount: target.unit.attack, poisonous: has(target, 'poisonous') },
+        ...splash.map(crew => ({ source: attacker, target: crew, amount, poisonous })),
+      ])
+      resolve()
+    }
+    if (alive(attacker)) {
+      notify('afterAttack', attacker, target)
+      resolve()
+    }
   }
 
-  const survivingVoyagers = (side: Side): Voyager[] => living(side).map(({ unit, slot, guarded }) => ({ unit, slot, guarded }))
-  const survivors = { left: survivingVoyagers('left'), right: survivingVoyagers('right') }
-  const winner = survivors.left.length && !survivors.right.length ? 'left'
-    : !survivors.left.length && survivors.right.length ? 'right' : 'draw'
-  const playerDamage = winner === 'draw' ? 0 : 2 + Number(survivors[winner].length >= 4)
-  const battle: BattleView = { left, right, leftSeat, rightSeat, ghostSeat: null, events, winner, playerDamage,
-    ...((captains.left?.initiative || captains.right?.initiative) && { initiative }),
+  let turn = first
+  let passes = 0
+  const lastSlot = { left: -1, right: -1 }
+  for (let i = 0; i < maxTurns && effects < maxEffects && passes < 2; i += 1) {
+    const side = turn
+    turn = opposite[side]
+    const allies = living(side)
+    if (!allies.length || !living(turn).length) break
+    const attackers = allies.filter(crew => crew.unit.attack > 0)
+    const attacker = attackers.find(crew => crew.slot > lastSlot[side]) ?? attackers[0]
+    const target = attacker && targetFor(side)
+    if (!attacker || !target) {
+      passes += 1
+      continue
+    }
+    lastSlot[side] = attacker.slot
+    passes = 0
+    strike(attacker, target, false)
+    const extra = alive(attacker) && has(attacker, 'windfury') && effects < maxEffects && targetFor(side)
+    if (extra) strike(attacker, extra, true)
   }
-  return { battle, survivors, settlement }
+
+  const remaining = { left: living('left'), right: living('right') }
+  const winner = remaining.left.length && !remaining.right.length ? 'left'
+    : !remaining.left.length && remaining.right.length ? 'right' : 'draw'
+  const playerDamage = winner === 'draw' ? 0 : Math.min(economy.damageCap,
+    1 + remaining[winner].reduce((damage, crew) => damage + crew.definition.tier, 0))
+  const returning = (side: Side): Voyager[] => remaining[side].flatMap(({ unit, originSlot }) =>
+    originSlot === undefined ? [] : [{ unit, slot: originSlot }])
+  const survivors = { left: returning('left'), right: returning('right') }
+  const battle: BattleView = { left, right, leftSeat, rightSeat, ghostSeat: null, events, winner, playerDamage, initiative }
+  return { battle, survivors }
 }

@@ -1,7 +1,7 @@
 import { hasRace, raceNames, unitRaces, units } from '@autobattler/content'
 import type { ContractDefinition, HeroDefinition, UnitDefinition } from '@autobattler/content'
 import type { UnitView } from '@autobattler/protocol'
-import { cardDesign, designName, harborText, heroIllustration } from './harbor-content'
+import { cardDesign, designName, harborText, heroIllustration } from './harbor-content.ts'
 
 export { raceNames }
 
@@ -41,8 +41,9 @@ export function unitCardText({ unitId, creation, golden }: UnitView): string[] {
   }).filter((text): text is string => !!text)
 }
 
-export function heroPowerLabel(hero: HeroDefinition, name = hero.powerName, cost = hero.kind === 'active' ? hero.cost : undefined): string {
-  return cost === undefined ? harborText(name) : `${harborText(name)} · ${cost} 补给`
+export function heroPowerLabel(hero: HeroDefinition): string {
+  const status = hero.kind === 'passive' ? '被动' : `${hero.cost} 补给`
+  return `${harborText(hero.powerName)} · ${status}`
 }
 
 export function setHeroPortrait(element: HTMLElement, id?: string): void {

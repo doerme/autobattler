@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { captainBattleSkills, contracts, economy, getContent, heroes, minionRaces, parseContent, raceNames, tacticCards, unitRaces, units } from '@autobattler/content'
-import type { CaptainBattleSkillId, CrewRole } from '@autobattler/content'
 import { ACTIVE_RACE_COUNT, HERO_OPTIONS_PER_SEAT, MAX_PLAYERS, snapshotSchema } from '@autobattler/protocol'
 import { advanceMatch, applyCommand, createMatch, snapshotFor } from './index.ts'
 
@@ -16,55 +15,28 @@ test('the original catalog preserves the full roster and every crew belongs to t
   assert.ok(Object.keys(units).every(id => id.startsWith('harbor-')))
 })
 
-test('exactly the 38 planned captains have a two-supply battle skill under their own ID', () => {
-  const captainNumbers = {
-    beast: [1, 2, 8], demon: [1, 5, 7, 9], dragon: [4, 6, 8, 9], elemental: [3, 5, 7, 8],
-    mechanical: [2, 4, 6, 7], murloc: [1, 3, 5, 6], naga: [2, 4, 5, 9], pirate: [1, 3, 4, 8],
-    quilboar: [2, 3, 9], undead: [1, 2, 6, 8],
+test('every captain has a named power, with passive and targeted or untargeted active choices', () => {
+  const captains = parseContent(getContent()).heroes
+  assert.deepEqual(Object.keys(captainBattleSkills).sort(), captains.map(hero => hero.id).sort())
+  for (const hero of captains) {
+    const skill = captainBattleSkills[hero.id]
+    assert.equal(hero.powerName, skill.name, hero.id)
+    assert.equal(hero.description, skill.description, hero.id)
   }
-  const targeting: Partial<Record<CaptainBattleSkillId, CrewRole | 'none'>> = {
-    'harbor-captain-demon-1': 'guard', 'harbor-captain-demon-9': 'rigger',
-    'harbor-captain-dragon-6': 'guard', 'harbor-captain-dragon-8': 'lookout',
-    'harbor-captain-elemental-5': 'rigger', 'harbor-captain-elemental-8': 'repair',
-    'harbor-captain-mechanical-6': 'none', 'harbor-captain-mechanical-7': 'guard',
-    'harbor-captain-murloc-5': 'carrier', 'harbor-captain-murloc-6': 'none',
-    'harbor-captain-naga-4': 'none', 'harbor-captain-pirate-1': 'none',
-    'harbor-captain-quilboar-2': 'guard', 'harbor-captain-quilboar-9': 'guard',
-    'harbor-captain-undead-1': 'none', 'harbor-captain-undead-2': 'guard',
-    'harbor-captain-undead-6': 'purser', 'harbor-captain-undead-8': 'lookout',
-  }
-  const plannedIds = Object.entries(captainNumbers).flatMap(([race, numbers]) =>
-    numbers.map(number => `harbor-captain-${race}-${number}`)).sort()
-  const skillIds = (Object.keys(captainBattleSkills) as CaptainBattleSkillId[]).sort()
-  assert.equal(skillIds.length, 38)
-  assert.deepEqual(skillIds, plannedIds)
-
-  const battleCaptains = parseContent(getContent()).heroes.filter(hero => hero.voyage.kind === 'battle')
-  assert.deepEqual(battleCaptains.map(hero => hero.id).sort(), plannedIds)
-  for (const id of skillIds) {
-    const hero = heroes[id]
-    const skill = captainBattleSkills[id]
-    const restriction = targeting[id]
-    assert.deepEqual(hero.voyage, { kind: 'battle', skill: id }, id)
-    assert.equal(hero.race, skill.race, id)
-    assert.equal(hero.target, skill.target, id)
-    assert.equal(skill.target, restriction === 'none' ? 'none' : 'board', id)
-    assert.equal(skill.role, restriction === 'none' ? undefined : restriction, id)
-    assert.equal(hero.cost, 2, id)
-    assert.equal(hero.powerName, skill.name, id)
-    assert.equal(hero.description, skill.description, id)
-  }
-  assert.equal(new Set(Object.values(captainBattleSkills).map(skill => skill.name)).size, 38)
+  assert.equal(new Set(captains.map(hero => hero.powerName)).size, 92)
+  assert.ok(captains.some(hero => hero.kind === 'passive'))
+  assert.ok(captains.some(hero => hero.kind === 'active' && hero.target === 'board'))
+  assert.ok(captains.some(hero => hero.kind === 'active' && hero.target === 'none'))
 })
 
 test('the catalog rejects invalid captain battle skill assignments', () => {
   const content = getContent()
   const hero = heroes['harbor-captain-dragon-6']
   const invalid = [
-    ['unknown skill', { ...hero, voyage: { kind: 'battle', skill: 'harbor-captain-common-1' } }],
+    ['unknown skill', { ...hero, voyage: { kind: 'battle', skill: 'harbor-captain-unknown' } }],
     ['wrong captain ID', { ...hero, voyage: { kind: 'battle', skill: 'harbor-captain-dragon-8' } }],
-    ['incorrect targeting', { ...hero, target: 'none' }],
-    ['incorrect supply cost', { ...hero, cost: 1 }],
+    ['incorrect targeting', { ...hero, target: hero.target === 'none' ? 'board' : 'none' }],
+    ['incorrect supply cost', { ...hero, cost: hero.cost + 1 }],
   ] as const
   for (const [reason, replacement] of invalid) {
     assert.throws(() => parseContent({
@@ -74,28 +46,13 @@ test('the catalog rejects invalid captain battle skill assignments', () => {
   }
 })
 
-test('every race card has a named skill and cards of the same race have distinct rules', () => {
-  const all = Object.values(units)
-  const names = new Set<string>()
-  for (const race of minionRaces) {
-    const rules = new Set<string>()
-    for (const unit of all.filter(unit => unit.race === race && !unit.races)) {
-      assert.ok(unit.skill, unit.id)
-      const { name, ...rule } = unit.skill
-      assert.ok(!names.has(name), name)
-      assert.ok(!rules.has(JSON.stringify(rule)), unit.id)
-      names.add(name)
-      rules.add(JSON.stringify(rule))
-    }
-    assert.equal(rules.size, 31)
+test('all playable crew have a named skill and valid battle keywords', () => {
+  const playable = Object.values(units).filter(unit => !unit.attachment)
+  for (const unit of playable) {
+    assert.ok(unit.skill?.name, unit.id)
+    if (unit.voyage.role === 'guard') assert.ok(unit.keywords?.includes('taunt'), unit.id)
   }
-  const mixed = all.filter(unit => unit.races?.length === 2)
-  for (const unit of mixed) {
-    assert.ok(unit.skill, unit.id)
-    assert.ok(!names.has(unit.skill.name), unit.skill.name)
-    names.add(unit.skill.name)
-  }
-  assert.equal(names.size, 322)
+  assert.equal(new Set(playable.map(unit => unit.skill!.name)).size, 349)
 })
 
 test('each match drafts unique eligible captains and uses its five races for contract shops and rerolls', () => {
@@ -246,7 +203,7 @@ test('the voyage snapshot keeps the outgoing cargo and returned ship condition a
     match.players[0].health = health
     match.players[0].cargo = 6
     match.battles.forEach(battle => { battle.winner = 'draw' })
-    match.survivors[0] = survives ? [{ unit: crew, slot: 0, guarded: false }] : []
+    match.survivors[0] = survives ? [{ unit: crew, slot: 0 }] : []
     const now = match.deadline!
     assert.ok(advanceMatch(match, now))
     const snapshot = snapshotSchema.parse(snapshotFor(match, 0, now))

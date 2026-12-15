@@ -1,9 +1,11 @@
 import { minionRaces } from '@autobattler/protocol'
 import type { Keyword, MinionRace } from '@autobattler/protocol'
 import type { ContentCatalog } from './catalog.ts'
-export { captainBattleSkills } from './captain-battle-skills.ts'
+import { crewSkillText as formatCrewSkill } from './crew-skill-text.ts'
+import type { CrewSkill } from './catalog.ts'
+export { captainBattleSkills, isCaptainBattleSkillId } from './captain-battle-skills.ts'
 export { CONTENT_VERSION, crewRoles, parseContent } from './catalog.ts'
-export { crewSkillText } from './crew-skill-text.ts'
+export { keywordNames } from './crew-skill-text.ts'
 export { minionRaces }
 export type { CaptainBattleSkill, CaptainBattleSkillId } from './captain-battle-skills.ts'
 export type { ContentCatalog, ContractDefinition, CrewRole, CrewSkill, HeroVoyageAction, VoyageAction } from './catalog.ts'
@@ -20,6 +22,7 @@ export const economy = {
   recruitMs: 55_000,
   battleStartDelayMs: 1_000,
   maxBattleMs: 20_000,
+  damageCap: 4,
   maxRounds: 7,
   cargoCap: 12,
 } as const
@@ -42,7 +45,6 @@ export type UnitDefinition = ContentCatalog['recruits'][number] & {
   goldenTier?: number
   goldenText?: string
   nativeGolden?: true
-  keywords?: Keyword[]
   goldenKeywords?: Keyword[]
   recruitEffects?: unknown
   combatEffects?: unknown
@@ -73,6 +75,10 @@ export function fleetInitiative(board: readonly ({ unitId: string } | null)[]): 
     const { role, strength } = units[unit.unitId].voyage
     return total + (role === 'lookout' ? strength : 0)
   }, 0)
+}
+
+export function crewSkillText(skill: CrewSkill, unitName = (id: string) => units?.[id]?.name ?? '临时队员'): string {
+  return formatCrewSkill(skill, { race: race => raceNames[race], unit: unitName })
 }
 
 export let recruitUnits: readonly UnitDefinition[]

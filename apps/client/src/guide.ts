@@ -1,21 +1,22 @@
-import { crewSkillText, minionRaces, recruitUnits } from '@autobattler/content'
+import { crewSkillText, keywordNames, minionRaces, recruitUnits } from '@autobattler/content'
 import type { MinionRace } from '@autobattler/content'
 import { HOST_SEAT } from '@autobattler/protocol'
 import type { Command, LobbyCommand, LobbySnapshot, Snapshot } from '@autobattler/protocol'
 import { unitPortrait } from './harbor-content'
 import { raceNames } from './presentation'
+import { unitKeywords } from './unit-passives'
 
-const races: Record<MinionRace, { style: string; tip: string }> = {
-  BEAST: { style: '拂树湾的林兽沿索桥结伴狩猎，也擅长运货、侦察和修理。', tip: '值班索桥猎手需要邻位友军，远航领班则适合留出两侧舱位。' },
-  DEMON: { style: '赭岩渡的契魔靠账房调度补给，打手和看守使用炭火与契印。', tip: '燃签账房可给后一舱位加攻击，契印看守则擅长承伤。' },
-  DRAGON: { style: '双翼坡的龙裔善用气流争先，缆工负责整备帆索。', tip: '值班云脊引航员靠先手追加伤害，见习领班能从邻位护卫旁掠过。' },
-  ELEMENTAL: { style: '回响坞的元灵以共振整备，也能集露运货、补缝修船。', tip: '值班共振调律员首次攻击后强化前一舱位，留意谁站在它前面。' },
-  MECHANICAL: { style: '铆灯城的机偶用铆钉补板、齿链装卸、摆臂护船。', tip: '把铆钉维护工放在想加固的队员后面，用摆臂护船员承接邻位攻击。' },
-  MURLOC: { style: '浅沙埠的贝民用浮筒运货，以贝壳和珍珠传讯。', tip: '值班浮筒搬运工加固自己，见习领班能加固相邻友军。' },
-  NAGA: { style: '沉弦湾的潮鳞靠测汐、修补和护卫协作。', tip: '测汐员能在反击前降低敌方攻击，涡流护船员则适合替邻位迎击。' },
-  PIRATE: { style: '盘风台的羽人用风筝领航，以绷索送货和突击。', tip: '风筝领航员可抢先手，空渡信使的部分阶级会从后舱发动突击。' },
-  QUILBOAR: { style: '赤晶关的晶角用晶轨、角盾和压力扳手护航。', tip: '值班晶轨架桥工放在 5 或 6 号舱位时，能加固紧邻的后舱。' },
-  UNDEAD: { style: '长灯岸的灯魂以冷灯、浮灯和雾标交班。', tip: '冷灯接力员的不同阶级会把灯交给最近、后方或生命值最低的友军，排位前先看牌面。' },
+const raceTips: Record<MinionRace, string> = {
+  BEAST: '搭配能召唤的队员与登场触发的鼓舞，让临时援军接续进攻。',
+  DEMON: '用掩护队员吸引攻击，为友军阵亡时能还击或强化的队员争取时间。',
+  DRAGON: '把需要开战强化的队员放在整备员相邻舱位，或放在能获得护罩的排头。',
+  ELEMENTAL: '把靠受伤或主动攻击触发的队员放在要强化的友军旁边。',
+  MECHANICAL: '搭配护罩破裂触发与重新获得护罩的技能，让同一队员反复承伤。',
+  MURLOC: '先靠相邻或全队增益撑起阵容，再用腐蚀对付高生命敌人。',
+  NAGA: '安排好排头和殿后的增益目标，用锁定低生命敌人的技能完成击杀。',
+  PIRATE: '把攻击时强化友军的队员放在靠前舱位，让后续队员接手攻势。',
+  QUILBOAR: '给受伤后能强化己方的护卫增加生命，帮助它在承伤后继续触发。',
+  UNDEAD: '用阵亡召唤和重整补充场上单位，让复仇技能有更多触发机会。',
 }
 
 const steps = [
@@ -57,7 +58,6 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
   const raceTitle = dialog.querySelector('#guide-race-title')!
   const raceStatus = dialog.querySelector<HTMLElement>('#guide-race-status')!
   const raceStyle = dialog.querySelector('#guide-race-style')!
-  const raceTip = dialog.querySelector('#guide-race-tip')!
   const art = dialog.querySelector<HTMLImageElement>('#guide-example-art')!
   const exampleTier = dialog.querySelector('#guide-example-tier')!
   const exampleName = dialog.querySelector('#guide-example-name')!
@@ -145,19 +145,19 @@ export function createGuide(dialog: HTMLDialogElement, renderGame: () => void, c
 
   function selectRace(race: MinionRace) {
     selectedRace = race
-    const lesson = races[race]
-    const unit = recruitUnits.find(entry => entry.race === race && !entry.races)!
+    const examples = recruitUnits.filter(entry => entry.race === race && !entry.races)
+    const unit = examples.find(entry => entry.skill) ?? examples[0]
     const portrait = unitPortrait(unit.id)
     raceDetail.dataset.race = race
     raceTitle.textContent = raceNames[race]
-    raceStyle.textContent = lesson.style
-    raceTip.textContent = lesson.tip
+    raceStyle.textContent = raceTips[race]
     art.hidden = !portrait
     if (portrait) art.src = portrait
     else art.removeAttribute('src')
     exampleTier.textContent = `${unit.tier} 阶示例队员`
     exampleName.textContent = unit.name
-    exampleRules.textContent = unit.text
+    const keywords = unitKeywords(unit).map(keyword => keywordNames[keyword]).join('、')
+    exampleRules.textContent = [keywords, unit.text].filter(Boolean).join(' · ')
     exampleSkill.hidden = !unit.skill
     exampleSkill.textContent = unit.skill ? `「${unit.skill.name}」${crewSkillText(unit.skill)}` : ''
     renderRaceStatus()

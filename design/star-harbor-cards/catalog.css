@@ -102,7 +102,7 @@ button:disabled { opacity: .53; cursor: default; }
 .card h2 { color: #fff3df; font-size: clamp(14px, 1.3vw, 17px); line-height: 1.4; font-weight: 700; }
 .origin { color: #afbbcc; font-size: 11px; margin-top: 2px; }
 .skill { color: var(--warm); margin-top: 5px; font-size: 13px; font-weight: 650; }
-.rules { color: #e3e9ee; margin-top: 2px; font-size: 13px; }
+.rules { color: #e3e9ee; margin-top: 2px; font-size: 13px; white-space: pre-line; }
 .intro { padding-top: 6px; margin-top: 7px; border-top: 1px solid #ffffff20; color: #c5cfd7; font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px; padding-block: 20px 30px; font-variant-numeric: tabular-nums; }

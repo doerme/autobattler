@@ -30,7 +30,7 @@ function fillCard(unit) {
     portrait.hidden = false;
     portrait.src = unit.portrait;
   }
-  field('rules').textContent = [unit.text, unit.assignment].filter(Boolean).join(' ');
+  field('rules').textContent = [unit.text, unit.assignment].filter(Boolean).join('\n');
   field('tier').textContent = unit.tier + ' 阶';
   for (const name of unit.races) {
     const race = document.createElement('span');

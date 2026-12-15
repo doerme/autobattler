@@ -5,7 +5,7 @@ import { ACTIVE_RACE_COUNT, BOARD_SIZE, MAX_PLAYERS, PROTOCOL_VERSION, snapshotS
 import type { BattleView, Snapshot, UnitEffect } from '@autobattler/protocol'
 import { Mesh, Vector3 } from 'three'
 import { effectGains, effectLook } from '../unit-effects.ts'
-import { battleBeats, battleImpact, battleInitiative, battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, heroesOnBoard, impactLoss,
+import { battleBeats, battleImpact, battleInitiative, battleSides, battleTiming, HERO_RECOVERY_MS, HERO_TRAVEL_MS, HERO_WINDUP_MS, IMPACT, heroesOnBoard, impactLoss,
   resolvedBattleBoards } from './battle-presentation.ts'
 import { CharacterLibrary } from './characters.ts'
 import { drawHeroEffects } from './hero-effects.ts'
@@ -83,23 +83,32 @@ const battle: BattleView = {
 test('the displayed initiative follows the viewer and marks the first actual attack even when tied', () => {
   const lookout = recruitUnits.find(unit => unit.voyage.role === 'lookout')!
   const crew = { id: 'left-crew', unitId: lookout.id, attack: lookout.attack, health: lookout.health, golden: false, keywords: [] }
-  const left = [crew, { ...crew, id: 'left-lookout-2' }]
+  const left = [crew, null, { ...crew, id: 'left-lookout-2' }]
   const right = [{ ...crew, id: 'right-crew' }]
   const match: BattleView = {
     ...battle, left, right, events: [{ type: 'Attack', attackerId: 'left-crew', targetId: 'right-crew' }],
   }
   const sides = battleSides(match, match.rightSeat)
   const value = lookout.voyage.strength
-  assert.deepEqual(battleInitiative(match, sides), { near: { value, first: false }, far: { value: value * 2, first: true } })
+  assert.deepEqual(battleInitiative(match, sides), {
+    near: { count: 1, lookout: value, first: false }, far: { count: 2, lookout: value * 2, first: true },
+  })
   match.left = [crew]
   match.events = [{ type: 'Attack', attackerId: 'right-crew', targetId: 'left-crew' }]
-  assert.deepEqual(battleInitiative(match, sides), { near: { value, first: true }, far: { value, first: false } })
+  assert.deepEqual(battleInitiative(match, sides), {
+    near: { count: 1, lookout: value, first: true }, far: { count: 1, lookout: value, first: false },
+  })
   match.initiative = { left: 0, right: value + 1 }
-  assert.deepEqual(battleInitiative(match, sides), { near: { value: value + 1, first: true }, far: { value: 0, first: false } })
-  match.left = match.right = []
-  match.events = []
-  delete match.initiative
-  assert.deepEqual(battleInitiative(match, sides), { near: { value: 0, first: false }, far: { value: 0, first: false } })
+  const summon = { ...crew, id: 'arriving-crew' }
+  match.events = [{ type: 'Summon', side: 'right', slot: 1, unit: summon },
+    { type: 'Attack', attackerId: summon.id, targetId: crew.id }]
+  assert.deepEqual(battleInitiative(match, sides), {
+    near: { count: 1, lookout: value + 1, first: true }, far: { count: 1, lookout: 0, first: false },
+  })
+  match.events.pop()
+  assert.deepEqual(battleInitiative(match, sides), {
+    near: { count: 1, lookout: value + 1, first: false }, far: { count: 1, lookout: 0, first: false },
+  })
 })
 const snapshot = snapshotSchema.parse({
   type: 'Snapshot', round: 1, phase: 'combat', phaseId: 3, serverTime: 0, deadline: 3500, battleStartedAt: 0,
@@ -111,39 +120,58 @@ const snapshot = snapshotSchema.parse({
   battle,
 } satisfies Snapshot)
 
-test('captain attribution follows the approach, strike, counter and post-exchange updates', () => {
-  const effect = (trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'], targets: UnitEffect['targets'],
-    heroId = 'harbor-captain-naga-9') => ({
-    type: 'Effect' as const,
-    effect: { trigger, outcome, sourceId: 'attacker', unitId: 'crew', golden: false, heroId, targets },
+test('replay preserves keyword grants, simultaneous hits, deaths and arrivals within their attack beat', () => {
+  const { id: unitId } = recruitUnits[0]
+  const captain = heroRoster[0]
+  const reinforcements = { id: 'reinforcements', unitId, golden: false, attack: 2, health: 3, keywords: [] }
+  const reborn = { ...reinforcements, id: 'reborn', health: 1 }
+  const effect = (trigger: UnitEffect['trigger'], outcome: UnitEffect['outcome'], sourceId: string,
+    targets: UnitEffect['targets'], heroId?: string) => ({
+    type: 'Effect' as const, effect: { trigger, outcome, sourceId, unitId, golden: false, heroId, targets },
   })
-  const opening = effect('combatStart', 'action', [{ id: 'hero-left', initiativeGain: 1 }], 'harbor-captain-pirate-1')
-  opening.effect.sourceId = 'hero-left'
-  const bypass = effect('attackTarget', 'damage', [{ id: 'defender', damageBonus: 3 }])
-  const weaken = effect('onAttack', 'action', [{ id: 'defender', attackLoss: 2 }], 'harbor-captain-dragon-8')
-  const block = effect('onAttacked', 'action', [{ id: 'defender', damageReduction: 2 }], 'harbor-captain-dragon-6')
-  const counterBlock = effect('afterAttack', 'action', [{ id: 'attacker', damageReduction: 1 }], 'harbor-captain-mechanical-4')
-  const buff = effect('onAttacked', 'buff', [{ id: 'defender', healthGain: 2 }], 'harbor-captain-dragon-6')
-  const events: BattleView['events'] = [opening, { type: 'Attack', attackerId: 'attacker', targetId: 'defender' },
-    bypass, weaken, { type: 'Update', unitId: 'defender', attack: 4, health: 8, keywords: [] },
-    block, { type: 'Damage', unitId: 'defender', amount: 5, health: 3 },
-    counterBlock, { type: 'Damage', unitId: 'attacker', amount: 3, health: 1 },
-    buff, { type: 'Update', unitId: 'defender', attack: 4, health: 5, keywords: [] }]
-  const parsed = snapshotSchema.parse({ ...snapshot, battle: { ...battle, events, initiative: { left: 1, right: 0 } } }).battle!
+  const events: BattleView['events'] = [
+    { type: 'Summon', side: 'left', slot: 1, unit: reinforcements },
+    effect('combatStart', 'summon', 'attacker', [{ id: reinforcements.id }], captain.id),
+    { type: 'Attack', attackerId: 'attacker', targetId: 'defender' },
+    { type: 'Update', unitId: 'attacker', attack: 4, health: 5, keywords: ['reborn'] },
+    effect('onAttack', 'buff', 'attacker', [{ id: 'attacker', keywords: ['cleave'] }], captain.id),
+    { type: 'Update', unitId: 'attacker', attack: 4, health: 5, keywords: ['reborn', 'cleave'] },
+    effect('cleave', 'damage', 'attacker', [{ id: 'neighbor' }]),
+    { type: 'Damage', unitId: 'defender', amount: 4, health: 0 },
+    { type: 'Damage', unitId: 'attacker', amount: 5, health: 0 },
+    { type: 'ShieldBroken', unitId: 'neighbor' },
+    { type: 'Death', unitId: 'attacker' },
+    { type: 'Death', unitId: 'defender' },
+    { type: 'Summon', side: 'left', slot: 0, unit: reborn },
+    effect('reborn', 'summon', 'attacker', [{ id: reborn.id }]),
+    { type: 'Attack', attackerId: reborn.id, targetId: 'neighbor' },
+  ]
+  const attacker = { ...reinforcements, id: 'attacker', attack: 4, health: 5, keywords: ['stealth', 'reborn'] as const }
+  const defender = { ...reinforcements, id: 'defender', attack: 5 }
+  const neighbor = { ...reinforcements, id: 'neighbor', keywords: ['shield'] as const }
+  const parsed = snapshotSchema.parse({ ...snapshot, battle: { ...battle, events,
+    left: [{ ...attacker, keywords: [...attacker.keywords] }, ...board.slice(1)],
+    right: [defender, { ...neighbor, keywords: [...neighbor.keywords] }, ...board.slice(2)],
+  } }).battle!
   const { attacks, outcomes } = battleBeats(parsed.events)
-  assert.deepEqual(attacks, [undefined, events[1]])
-  const [prep, enter, debuff, debuffStats, guard, strike, counterGuard, counter, post, postStats] = outcomes
-  assert.equal(prep.beat, 0)
-  assert.ok(outcomes.slice(1).every(cue => cue.beat === 1))
-  assert.ok(enter.offset < debuff.offset && debuff.offset < guard.offset && guard.offset < strike.offset)
-  assert.equal(debuff.offset, debuffStats.offset)
-  assert.ok(strike.offset < counterGuard.offset && counterGuard.offset < counter.offset && counter.offset < post.offset)
-  assert.equal(post.offset, postStats.offset)
+  assert.deepEqual(attacks, [undefined, events[2], events.at(-1)])
+  assert.deepEqual(outcomes.map(cue => cue.event), parsed.events.filter(event => event.type !== 'Attack'))
+  const [openingSummon, openingPower, reveal, grant, keyword, cleave, strike, counter, shield, death, secondDeath, spawn, rebirth] = outcomes
+  assert.ok(openingSummon.offset <= openingPower.offset && openingPower.beat === 0)
+  assert.ok(outcomes.slice(2).every(cue => cue.beat === 1))
+  assert.ok(reveal.offset === 0 && grant.offset === keyword.offset && grant.offset < cleave.offset && cleave.offset < IMPACT)
+  assert.equal(strike.offset, IMPACT)
+  assert.equal(counter.offset, IMPACT)
+  assert.equal(shield.offset, IMPACT)
+  assert.equal(death.offset, secondDeath.offset)
+  assert.ok(shield.offset < death.offset && death.offset < spawn.offset && spawn.offset <= rebirth.offset)
   assert.deepEqual(outcomes.flatMap(({ event }) => event.type === 'Effect' ? [effectLook(event.effect).label] : []),
-    ['借风齐发', '深槽穿阵', '低空突袭', '双翼卸力', '反冲校验', '双翼卸力'])
+    [captain.powerName, captain.powerName, '横扫', '重整'])
   assert.deepEqual(outcomes.flatMap(({ event }) => event.type === 'Effect'
-    ? event.effect.targets.map(target => effectGains(target, event.effect)) : []),
-    ['先航 +1', '绕过护卫 · 额外伤害 +3', '−2 攻击', '减伤 2', '减伤 1', '+2 ♥︎'])
+    ? event.effect.targets.map(effectGains).filter(Boolean) : []), ['横扫'])
+  const resolved = resolvedBattleBoards(parsed)
+  assert.deepEqual(resolved.left.slice(0, 2), [reborn, reinforcements])
+  assert.deepEqual(resolved.right.slice(0, 2), [null, { ...neighbor, keywords: [] }])
 })
 
 test('the correct combatants appear on each side and actual damage is capped by remaining health', () => {

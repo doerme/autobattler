@@ -60,8 +60,10 @@ export function cardDesign(id: string) {
   const unit = units[id]
   if (!unit) return
   const { skill } = unit
-  const rules = skill ? `${unit.text}\n「${skill.name}」${crewSkillText(skill)}` : unit.text
-  return { name: unit.name, skill: crewRoleNames[unit.voyage.role], intro: '', normal: { rules }, gold: { rules } }
+  const combatText = skill && `「${skill.name}」${crewSkillText(skill)}`
+  const rules = (text: string) => [text, combatText].filter(Boolean).join('\n')
+  return { name: unit.name, skill: crewRoleNames[unit.voyage.role], intro: '',
+    normal: { rules: rules(unit.text) }, gold: { rules: rules(unit.goldenText ?? unit.text) } }
 }
 
 export function designName(id: string): string {

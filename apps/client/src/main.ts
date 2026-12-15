@@ -19,7 +19,7 @@ import { heroPowerIcon, setHeroPowerIcon } from './hero-power-icons'
 import { createStatNumber, createUnitStatBadges, initialUnitStats, renderStatNumber, setStatChange, trackStat, trackUnitStats } from './stat-display'
 import type { DisplayStat, DisplayUnitStats, StatLayout } from './stat-display'
 import { effectGainNodes, effectGains, effectLook, effectTargetLook } from './unit-effects'
-import { keywordNames, passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
+import { passiveBadges, passiveSummary, unitKeywords, unitPassives } from './unit-passives'
 import { combatPassiveStyles } from './combat-passive-styles'
 import { baseUnitStats, contractCategoryBadge, heroPowerLabel, icon, raceNames, setHeroPortrait, setUnitRace, unitCardText, unitName, unitRaceLabel } from './presentation'
 import { readSafeArea, setupSafeArea } from './safe-area'
@@ -68,8 +68,10 @@ const dom = {
   arenaBar: element('arena-bar'), arenaHeading: element('arena-heading'), arenaLocation: element('arena-location'),
   battleOverlay: element('battle-overlay'), battleOverlayMeta: element('battle-overlay-meta'), battleDock: element('battle-dock'),
   battleInitiative: element('battle-initiative'),
-  initiativeNear: { label: element('initiative-near-label'), value: element('initiative-near-value'), first: element('initiative-near-first') },
-  initiativeFar: { label: element('initiative-far-label'), value: element('initiative-far-value'), first: element('initiative-far-first') },
+  initiativeNear: { label: element('initiative-near-label'), count: element('initiative-near-count'),
+    lookout: element('initiative-near-lookout'), first: element('initiative-near-first') },
+  initiativeFar: { label: element('initiative-far-label'), count: element('initiative-far-count'),
+    lookout: element('initiative-far-lookout'), first: element('initiative-far-first') },
   boardFrame: element('board-frame'), boardCount: element('board-count'),
   battleImpactStatus: element('battle-impact-status'),
   slots: element('slots'), enemySlots: element('enemy-slots'),
@@ -656,13 +658,16 @@ function battleReport(state: Snapshot, battle: BattleView): BattleReport {
 
 function captainEffectSummary(battle: BattleView): string {
   const skills = new Map<string, { name: string; outcomes: Set<string> }>()
+  const arrivals = new Map<string, UnitView>()
   for (const event of battle.events) {
+    if (event.type === 'Summon') arrivals.set(event.unit.id, event.unit)
     if (event.type !== 'Effect' || !event.effect.heroId) continue
     const { effect } = event
     const heroId = event.effect.heroId
     const skill = skills.get(heroId) ?? { name: effectLook(effect).label, outcomes: new Set<string>() }
     for (const target of effect.targets) {
-      const text = effectGains(target, effect)
+      const arrival = effect.outcome === 'summon' ? arrivals.get(target.id) : undefined
+      const text = arrival ? `召唤${unitName(arrival)}` : effectGains(target)
       if (text) skill.outcomes.add(text)
     }
     skills.set(heroId, skill)
@@ -1128,9 +1133,8 @@ function unitLabel(name: string, meta: string) {
 }
 
 function unitDetails(unit: UnitView): string[] {
-  const keywords = unit.keywords.map(keyword => keywordNames[keyword]).join('、')
   const deathrattles = unit.deathrattles?.map(unitName).join('、')
-  return [...new Set([...unitCardText(unit), keywords, deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean))]
+  return [...new Set([...unitCardText(unit), deathrattles ? `亡语来源 · ${deathrattles}` : ''].filter(Boolean))]
 }
 
 function renderActiveRaces(list: HTMLElement, races: readonly MinionRace[]) {
@@ -2052,7 +2056,7 @@ function renderHeroSelection(state: Snapshot, entering: boolean) {
   const selection = state.you.heroSelection
   const locked = heroDefinition(selection?.selectedId)
   const focused = (document.activeElement as HTMLElement | null)?.dataset.heroId
-  dom.heroInstructions.textContent = locked ? `你已锁定${locked.name}。` : `从你的 ${selection?.offers.length ?? 3} 名候选中选择一名英雄。`
+  dom.heroInstructions.textContent = locked ? `你已锁定${locked.name}。` : `从你的 ${selection?.offers.length ?? 3} 名候选中选择一名船长。`
   dom.heroSelection.dataset.arena = state.arenaId
   dom.draftArenaMap.textContent = `本局战场 · ${arenaThemes[state.arenaId].name}`
   renderActiveRaces(dom.draftRaces, state.activeRaces)
@@ -2150,8 +2154,8 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   renderArmor(hud.armor, view.ghost ? undefined : impact?.armor ?? view.armor, impact?.armorLost)
   const name = harborText(power?.name ?? hero.powerName)
   hud.skill.title = name
-  const passive = power?.passive === true
-  const cost = passive ? undefined : power?.cost ?? (hero.kind === 'active' ? hero.cost : undefined)
+  const passive = power?.passive === true || hero.kind === 'passive'
+  const cost = passive ? undefined : power?.cost ?? hero.cost
   const showAction = !!power && !passive
   const summaryIcon = hud.skill.querySelector<HTMLElement>('.hero-power-icon')!
   summaryIcon.hidden = showAction
@@ -2159,10 +2163,10 @@ function renderHeroIdentity(view: CombatHero | undefined, domSide: keyof typeof 
   const summaryName = hud.skill.querySelector<HTMLElement>('.hero-power-summary-name')!
   const summaryStatus = hud.skill.querySelector<HTMLElement>('.hero-power-summary-status')!
   summaryName.textContent = showAction ? '说明' : name
-  summaryStatus.textContent = passive ? '常驻' : cost === undefined ? '' : `${cost} 补给`
+  summaryStatus.textContent = passive ? '被动' : cost === undefined ? '' : `${cost} 补给`
   summaryStatus.hidden = showAction || !summaryStatus.textContent
   hud.description.textContent = harborText(power?.description ?? hero.description)
-  return { hero, name, cost }
+  return { hero, name, cost, passive }
 }
 
 function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoard>) {
@@ -2170,23 +2174,22 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   dom.battleNearSide.textContent = figures.near?.seat === state.you.seat && !figures.near.ghost ? '你' : '观战方'
   const skill = renderHeroIdentity(figures.near, 'near', power)
   renderHeroIdentity(figures.far, 'far')
-  const action = skill?.hero.voyage
-  const battleSkill = action?.kind === 'battle' ? captainBattleSkills[action.skill] : undefined
-  const crewType = battleSkill && `${raceNames[battleSkill.race]}${battleSkill.role === 'guard' ? '护卫'
-    : battleSkill.role ? `${crewRoleNames[battleSkill.role]}员` : '队员'}`
-  const available = canUseHeroPower(state)
+  const battleSkill = skill && captainBattleSkills[skill.hero.voyage.skill]
+  const race = battleSkill?.race
+  const crewType = race && race !== 'NONE' ? `${raceNames[race]}队员` : '队员'
+  const available = !!skill && !skill.passive && canUseHeroPower(state)
   const button = dom.useHeroPower
   const buttonIcon = button.querySelector<HTMLElement>('.hero-power-icon')!
   if (!available || !power?.targetIds.length || buttonIcon.dataset.powerIcon !== skill?.hero.powerId) powerTarget = undefined
   if (powerTarget?.first && (power?.maxTargets !== 2 || !power.targetIds.includes(powerTarget.first))) powerTarget = {}
-  button.hidden = !skill || !power || !!power.passive
+  button.hidden = !skill || !power || skill.passive
   button.disabled = !available
-  if (skill && power && !power.passive) {
+  if (skill && power && !skill.passive) {
     const { hero, name, cost } = skill
     let status = '暂不可用'
-    if (power.used) status = battleSkill ? '出航时触发' : '技能已用'
+    if (power.used) status = '已准备'
     else if (powerTarget) status = '取消选择目标'
-    else if (available) status = power.targetIds.length ? '选择目标' : '使用技能'
+    else if (available) status = power.targetIds.length ? '选择目标' : '准备技能'
     else if (cost !== undefined && state.you.gold < cost && canRecruit()) status = '补给不足'
     else if (battleSkill?.target === 'board' && !power.targetIds.length && canRecruit()) status = `需要已上场的${crewType}`
     button.dataset.state = powerTarget ? 'targeting' : available ? 'ready' : 'unavailable'
@@ -2224,17 +2227,12 @@ function renderHeroPower(state: Snapshot, figures: ReturnType<typeof heroesOnBoa
   }
 
   const targets = new Map<string, { label: string; unit: UnitView }>()
-  const addTarget = (unit: UnitView | null, slot: number, area: string) => {
-    if (unit) targets.set(unit.id, { label: `${area} ${slot + 1} · ${unitName(unit)}`, unit })
-  }
-  state.you.board.forEach((unit, slot) => addTarget(unit, slot, battleSkill ? '舱位' : '站位'))
-  if (!battleSkill) {
-    state.you.bench.forEach((unit, slot) => addTarget(unit, slot, '待命'))
-    state.you.shop.forEach((offer, slot) => addTarget(offer && shopUnit(offer), slot, '招募所'))
-  }
+  state.you.board.forEach((unit, slot) => {
+    if (unit) targets.set(unit.id, { label: `舱位 ${slot + 1} · ${unitName(unit)}`, unit })
+  })
   const first = powerTarget.first
   const needsTwo = power.maxTargets === 2
-  const hint = battleSkill ? `请选择一名已上场的${crewType}。所选队员必须留在场上，技能才会在战斗中触发。`
+  const hint = battleSkill ? `选择一名已上场的${crewType}。请让所选队员随队出航。`
     : !needsTwo ? '请选择一个目标。' : first
     ? `已选${targets.get(first)?.label ?? '第一个目标'}，请选择第二个目标。` : '请选择第一个目标。'
   const hintChanged = dom.heroTargetPrompt.textContent !== hint
@@ -2414,12 +2412,13 @@ function renderBattle(state: Snapshot) {
     const ownBattle = nearSeat === state.you.seat && battle.ghostSeat !== nearSeat
     dom.caption.textContent = `${name(nearSeat)} 对阵 ${name(farSeat)}${battle.ghostSeat === null ? '' : ' · 含淘汰者幻影'}`
     const initiative = battleInitiative(battle, sides)
-    dom.initiativeNear.label.textContent = `${name(nearSeat)} · 先航`
-    dom.initiativeFar.label.textContent = `${ownBattle ? '对手' : name(farSeat)} · 先航`
-    dom.initiativeNear.value.textContent = String(initiative.near.value)
-    dom.initiativeFar.value.textContent = String(initiative.far.value)
-    dom.initiativeNear.first.hidden = !initiative.near.first
-    dom.initiativeFar.first.hidden = !initiative.far.first
+    dom.initiativeNear.label.textContent = name(nearSeat)
+    dom.initiativeFar.label.textContent = ownBattle ? '对手' : name(farSeat)
+    for (const [hud, stats] of [[dom.initiativeNear, initiative.near], [dom.initiativeFar, initiative.far]] as const) {
+      hud.count.textContent = String(stats.count)
+      hud.lookout.textContent = String(stats.lookout)
+      hud.first.hidden = !stats.first
+    }
   } else {
     dom.caption.textContent = ''
   }

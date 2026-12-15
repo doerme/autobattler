@@ -107,7 +107,6 @@ dialog.guide {
 .guide-race-heading h4 { margin: 0; font-size: 23px; }
 .guide-race-heading span { padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 10px; }
 .guide-race-lesson p { color: var(--text); font-size: 14px; line-height: 1.6; }
-.guide-race-lesson .guide-race-tip { margin-top: 7px; color: var(--muted); font-size: 13px; }
 .guide-example { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); background: #111b3099; }
 .guide-example img { align-self: stretch; width: min(37%, 160px); height: auto; min-height: 91px; object-fit: cover; object-position: center 32%; }
 .guide-example-copy { display: grid; gap: 4px; padding: 9px 10px 9px 0; }
